@@ -4,6 +4,7 @@ import { echoHandler } from "./echo.ts";
 import { writeHeartbeat } from "./health.ts";
 import { createLogger } from "./logger.ts";
 import { installShutdown } from "./shutdown.ts";
+import { applyProcessTimezone } from "./timezone.ts";
 
 function readConfig(): Config {
   try {
@@ -18,6 +19,7 @@ function readConfig(): Config {
 }
 
 const config = readConfig();
+applyProcessTimezone(config.timezone);
 const logger = createLogger(config.logLevel);
 
 const channel = new TelegramChannel({

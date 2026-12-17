@@ -57,6 +57,14 @@ describe("loadConfig", () => {
     },
   );
 
+  it("rejects an unknown time zone", () => {
+    expect(configErrorOf({ ...validEnv, TZ: "Nowhere/Bogus" }).variables).toEqual(["TZ"]);
+  });
+
+  it("accepts any IANA time zone", () => {
+    expect(loadConfig({ ...validEnv, TZ: "America/Bogota" }).timezone).toBe("America/Bogota");
+  });
+
   it("rejects an unknown log level", () => {
     expect(configErrorOf({ ...validEnv, LOG_LEVEL: "verbose" }).variables).toEqual(["LOG_LEVEL"]);
   });
