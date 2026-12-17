@@ -1,20 +1,25 @@
 #!/bin/sh
 # Escáner de secretos antes de cada commit. Se activa con: npm run hooks:install
 # Usa gitleaks instalado en el sistema o, si no está, su imagen oficial de Docker.
+#
+# El diff de lo que se va a commitear lo genera el git del sistema y gitleaks lo lee
+# por stdin: así se respetan el índice temporal de `git commit -a` / `git commit <ruta>`
+# (GIT_INDEX_FILE) y los worktrees, que un contenedor no vería.
 set -eu
 
 GITLEAKS_IMAGE="ghcr.io/gitleaks/gitleaks:v8.30.1"
-repo_root=$(git rev-parse --show-toplevel)
 
 if command -v gitleaks >/dev/null 2>&1; then
-  exec gitleaks git --pre-commit --staged --redact --no-banner "$repo_root"
+  scan() { gitleaks stdin --redact --no-banner; }
+elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  scan() { docker run --rm -i "$GITLEAKS_IMAGE" stdin --redact --no-banner; }
+else
+  echo "pre-commit: no se encuentra gitleaks ni Docker en marcha." >&2
+  echo "Instala gitleaks (brew install gitleaks) o arranca Docker; el commit queda bloqueado." >&2
+  exit 1
 fi
 
-if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  exec docker run --rm -v "$repo_root:/repo:ro" "$GITLEAKS_IMAGE" \
-    git --pre-commit --staged --redact --no-banner /repo
-fi
-
-echo "pre-commit: no se encuentra gitleaks ni Docker en marcha." >&2
-echo "Instala gitleaks (brew install gitleaks) o arranca Docker; el commit queda bloqueado." >&2
-exit 1
+staged=$(mktemp)
+trap 'rm -f "$staged"' EXIT
+git diff --cached --no-color --no-ext-diff > "$staged"
+scan < "$staged"
