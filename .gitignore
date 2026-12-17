@@ -1,0 +1,31 @@
+# Dependencias y compilación
+node_modules/
+dist/
+coverage/
+
+# Secretos: nunca en git
+.env
+.env.*
+!.env.example
+
+# Datos del usuario: base de datos, copias y exportaciones
+data/
+backups/
+*.sqlite
+*.sqlite-*
+*.db
+
+# Criterios y alimentos reales del autor (en el repo solo van las plantillas .example)
+config/criteria.json
+config/foods.seed.json
+knowledge/criterios-nutricion.md
+knowledge/criterios-entrenamiento.md
+
+# Logs
+logs/
+*.log
+
+# Sistema y editores
+.DS_Store
+.vscode/
+.idea/

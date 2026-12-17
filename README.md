@@ -6,7 +6,7 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-En fase inicial. Todavía no hay código: este repositorio se irá construyendo por fases.
+En fase inicial. Todavía no hay código: el diseño completo está en [`SPEC.md`](SPEC.md) y el repositorio se irá construyendo por fases.
 
 ## Qué hará
 
@@ -34,4 +34,4 @@ TypeScript sobre Node, grammY para Telegram, AI SDK para el modelo de lenguaje, 
 
 ## Licencia
 
-El proyecto se publicará bajo la licencia GPLv3. El archivo `LICENSE` se añadirá junto con el primer código.
+Publicado bajo la licencia [GPLv3](LICENSE).
