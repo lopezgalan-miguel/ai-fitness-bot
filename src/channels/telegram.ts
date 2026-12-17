@@ -36,7 +36,16 @@ export class TelegramChannel implements Channel {
     if (onPoll) {
       this.bot.api.config.use(async (prev, method, payload, signal) => {
         const response = await prev(method, payload, signal);
-        if (method === "getUpdates" && response.ok) onPoll();
+        if (method === "getUpdates" && response.ok) {
+          // A failing heartbeat must never cost the updates it came with.
+          try {
+            onPoll();
+          } catch (error) {
+            logger.warn("heartbeat_failed", {
+              detail: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
         return response;
       });
     }

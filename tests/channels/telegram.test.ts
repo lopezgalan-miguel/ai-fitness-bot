@@ -131,6 +131,65 @@ describe("TelegramChannel", () => {
   });
 });
 
+describe("TelegramChannel resilience", () => {
+  it("keeps polling after a reply fails, and logs the failure without the text", async () => {
+    const update = messageUpdate({ text: "texto-privado" });
+    let getUpdatesCalls = 0;
+    let polledAgain!: () => void;
+    const pollAfterFailure = new Promise<void>((resolve) => (polledAgain = resolve));
+    const telegram = createFakeTelegram(async (call) => {
+      if (call.method === "sendMessage") {
+        return { ok: false, error_code: 403, description: "Forbidden: bot was blocked by the user" };
+      }
+      if (call.method === "getUpdates") {
+        getUpdatesCalls += 1;
+        if (getUpdatesCalls === 1) return { ok: true, result: [update] };
+        polledAgain();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { ok: true, result: [] };
+      }
+      return { ok: true, result: true };
+    });
+    const lines: string[] = [];
+    const channel = new TelegramChannel({
+      token: TEST_TOKEN,
+      allowedUserId: ALLOWED_USER_ID,
+      logger: createLogger("debug", (line) => lines.push(line)),
+      botConfig: telegram.botConfig,
+    });
+
+    const running = channel.start(async (msg) => msg.text);
+    await pollAfterFailure;
+    await channel.stop();
+    await expect(running).resolves.toBeUndefined();
+
+    expect(telegram.sent()).toHaveLength(1);
+    expect(lines.map((line) => JSON.parse(line).msg)).toContain("update_failed");
+    expect(lines.join("")).not.toContain("texto-privado");
+  });
+
+  it("still delivers updates when onPoll throws, and logs a warning", async () => {
+    const lines: string[] = [];
+    const update = messageUpdate({ text: "hola" });
+    const telegram = createFakeTelegram((call) =>
+      call.method === "getUpdates" ? { ok: true, result: [update] } : { ok: true, result: true },
+    );
+    const channel = new TelegramChannel({
+      token: TEST_TOKEN,
+      allowedUserId: ALLOWED_USER_ID,
+      logger: createLogger("debug", (line) => lines.push(line)),
+      botConfig: telegram.botConfig,
+      onPoll: () => {
+        throw new Error("EROFS: read-only file system");
+      },
+    });
+    await expect(channel.bot.api.getUpdates()).resolves.toHaveLength(1);
+    expect(lines.map((line) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({ level: "warn", msg: "heartbeat_failed" }),
+    );
+  });
+});
+
 describe("handleBotError", () => {
   it("logs the error name and description without user content", () => {
     const lines: string[] = [];
