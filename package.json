@@ -1,0 +1,28 @@
+{
+  "name": "ai-fitness-bot",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Agente de IA preparador físico personal por Telegram",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "dev": "node --watch --env-file-if-exists=.env src/index.ts",
+    "hooks:install": "git config core.hooksPath .githooks"
+  },
+  "dependencies": {
+    "grammy": "^1.48.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
