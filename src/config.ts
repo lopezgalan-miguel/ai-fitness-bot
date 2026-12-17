@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_HEARTBEAT_PATH } from "./health.ts";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -25,7 +26,7 @@ const envSchema = z.object({
   TZ: z.preprocess(emptyAsUnset, z.string().default("Europe/Madrid")),
   HEARTBEAT_PATH: z.preprocess(
     emptyAsUnset,
-    z.string().default("/tmp/ai-fitness-bot.heartbeat"),
+    z.string().default(DEFAULT_HEARTBEAT_PATH),
   ),
 });
 
