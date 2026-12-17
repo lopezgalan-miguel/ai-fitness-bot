@@ -1,0 +1,30 @@
+services:
+  coach:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    init: true
+    # Long polling es una conexión saliente: no se publica ningún puerto.
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./data:/app/data
+      - ./knowledge:/app/knowledge:ro
+      - ./config:/app/config:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "node", "dist/healthcheck.js"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
