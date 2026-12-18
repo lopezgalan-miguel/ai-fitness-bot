@@ -1,7 +1,6 @@
 // Phase 1 acceptance: completing /start leaves the profile saved.
 import { describe, expect, it } from "vitest";
-import { createAgent } from "../../src/agent/agent.ts";
-import { loadKnowledge } from "../../src/agent/context.ts";
+import { createAgent, loadManagerKnowledge } from "../../src/agents/manager/agent.ts";
 import { TelegramChannel } from "../../src/channels/telegram.ts";
 import { createCoachHandler, START_DISCLAIMER } from "../../src/coach.ts";
 import { missingProfileFields } from "../../src/domain/profile.ts";
@@ -43,7 +42,7 @@ describe("onboarding through /start", () => {
       model,
       profiles,
       messages: new MessageRepo(db),
-      knowledge: loadKnowledge(new URL("../../knowledge", import.meta.url).pathname),
+      knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
       logger,
       maxSteps: 8,
       historyMaxMessages: 30,

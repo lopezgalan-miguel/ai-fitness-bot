@@ -1,6 +1,6 @@
 import { generateText, type LanguageModel, type ModelMessage } from "ai";
-import type { Logger } from "../logger.ts";
-import { startAtUserMessage, type MessageRepo, type StoredMessage } from "../storage/repos/message-repo.ts";
+import type { Logger } from "../../logger.ts";
+import { startAtUserMessage, type MessageRepo, type StoredMessage } from "../../storage/repos/message-repo.ts";
 
 export type SummarizerDeps = {
   model: LanguageModel;

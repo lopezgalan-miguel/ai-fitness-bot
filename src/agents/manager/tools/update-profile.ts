@@ -1,7 +1,7 @@
 import { tool } from "ai";
-import { mergeProfile, missingProfileFields, profileSchema, type Profile } from "../domain/profile.ts";
+import { mergeProfile, missingProfileFields, profileSchema, type Profile } from "../../../domain/profile.ts";
 import type { ProfileView } from "./get-profile.ts";
-import type { ToolDeps, ToolResult } from "./result.ts";
+import type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
 export function updateProfile(deps: ToolDeps, patch: Profile): ToolResult<ProfileView> {
   const fields = Object.keys(patch);

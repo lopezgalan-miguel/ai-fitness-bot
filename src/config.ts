@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_HEARTBEAT_PATH } from "./health.ts";
 import { isValidTimezone } from "./timezone.ts";
-import { PROVIDER_KEY_ENV, providerOf } from "./agent/model.ts";
+import { PROVIDER_KEY_ENV, providerOf } from "./agents/shared/model.ts";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -12,8 +12,8 @@ export type Config = {
   logLevel: LogLevel;
   timezone: string;
   heartbeatPath: string;
-  llmModel: string;
-  llmVisionModel: string;
+  /** `provider:model` per agent; each falls back to LLM_MODEL. */
+  models: { manager: string; dietitian: string; trainer: string; vision: string };
   dbPath: string;
   maxSteps: number;
   historyMaxMessages: number;
@@ -49,6 +49,9 @@ const envSchema = z.object({
     z.string().default(DEFAULT_HEARTBEAT_PATH),
   ),
   LLM_MODEL: modelId,
+  LLM_MODEL_MANAGER: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_MODEL_DIETITIAN: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_MODEL_TRAINER: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
   DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
   MAX_STEPS: positiveInt(1, 8),
@@ -88,7 +91,13 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new ConfigError(variables);
   }
   const parsed = result.data;
-  const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, parsed.LLM_VISION_MODEL]);
+  const models = {
+    manager: parsed.LLM_MODEL_MANAGER ?? parsed.LLM_MODEL,
+    dietitian: parsed.LLM_MODEL_DIETITIAN ?? parsed.LLM_MODEL,
+    trainer: parsed.LLM_MODEL_TRAINER ?? parsed.LLM_MODEL,
+    vision: parsed.LLM_VISION_MODEL ?? parsed.LLM_MODEL,
+  };
+  const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models)]);
   if (missingKeys.length > 0) throw new ConfigError(missingKeys);
   return {
     telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
@@ -96,8 +105,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     logLevel: parsed.LOG_LEVEL,
     timezone: parsed.TZ,
     heartbeatPath: parsed.HEARTBEAT_PATH,
-    llmModel: parsed.LLM_MODEL,
-    llmVisionModel: parsed.LLM_VISION_MODEL ?? parsed.LLM_MODEL,
+    models,
     dbPath: parsed.DB_PATH,
     maxSteps: parsed.MAX_STEPS,
     historyMaxMessages: parsed.HISTORY_MAX_MESSAGES,

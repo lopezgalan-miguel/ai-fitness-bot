@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Agent } from "../src/agent/agent.ts";
-import { GENERIC_ERROR_REPLY } from "../src/agent/errors.ts";
+import type { Agent } from "../src/agents/manager/agent.ts";
+import { GENERIC_ERROR_REPLY } from "../src/agents/shared/errors.ts";
 import type { IncomingMessage } from "../src/channels/channel.ts";
 import { createCoachHandler, START_DISCLAIMER } from "../src/coach.ts";
 import { createLogger } from "../src/logger.ts";

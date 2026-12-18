@@ -1,20 +1,35 @@
 import { isStepCount, ToolLoopAgent, type LanguageModel, type ModelMessage } from "ai";
-import type { Logger } from "../logger.ts";
-import type { MessageRepo, StoredMessageInput } from "../storage/repos/message-repo.ts";
-import { startAtUserMessage } from "../storage/repos/message-repo.ts";
-import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
-import { createTools } from "../tools/index.ts";
-import { buildInstructions, buildMessages, type Knowledge } from "./context.ts";
+import type { Logger } from "../../logger.ts";
+import type { MessageRepo, StoredMessageInput } from "../../storage/repos/message-repo.ts";
+import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
+import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
+import { createTools } from "./tools/index.ts";
+import { fileURLToPath } from "node:url";
+import {
+  buildInstructions,
+  buildMessages,
+  loadAgentKnowledge,
+  profileSection,
+  type AgentKnowledge,
+} from "../shared/context.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
 export const INCOMPLETE_TURN_REPLY =
   "No he llegado a terminar la respuesta. ¿Me lo puedes repetir o concretar un poco más?";
 
+/** The manager's instructions: shared persona plus its own prompt.md. It has no criteria file of its own. */
+export function loadManagerKnowledge(knowledgeDir: string): AgentKnowledge {
+  return loadAgentKnowledge({
+    knowledgeDir,
+    promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
+  });
+}
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
-  knowledge: Knowledge;
+  knowledge: AgentKnowledge;
   logger: Logger;
   maxSteps: number;
   historyMaxMessages: number;
@@ -43,8 +58,14 @@ export function createAgent(deps: AgentDeps): Agent {
       const history = startAtUserMessage(messages.unsummarized().slice(-historyMaxMessages));
       const instructions = buildInstructions({
         knowledge,
-        profile: profiles.get(),
-        summary: messages.getSummary()?.text ?? null,
+        sections: [
+          profileSection(profiles.get()),
+          { title: "Plan activo", body: "Sin plan activo: la dieta y la rutina llegan con los especialistas." },
+          {
+            title: "Resumen de la conversación anterior",
+            body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",
+          },
+        ],
         now: now(),
         timezone,
       });

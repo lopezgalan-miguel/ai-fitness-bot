@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createLogger } from "../../src/logger.ts";
-import { openDatabase } from "../../src/storage/db.ts";
-import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
-import { createTools, getProfile, updateProfile, type ToolDeps } from "../../src/tools/index.ts";
+import { createLogger } from "../../../logger.ts";
+import { openDatabase } from "../../../storage/db.ts";
+import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
 
 let deps: ToolDeps;
 let lines: string[];

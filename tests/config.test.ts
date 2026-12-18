@@ -26,8 +26,12 @@ describe("loadConfig", () => {
       logLevel: "info",
       timezone: "Europe/Madrid",
       heartbeatPath: "/tmp/ai-fitness-bot.heartbeat",
-      llmModel: "anthropic:claude-sonnet-5-5",
-      llmVisionModel: "anthropic:claude-sonnet-5-5",
+      models: {
+        manager: "anthropic:claude-sonnet-5-5",
+        dietitian: "anthropic:claude-sonnet-5-5",
+        trainer: "anthropic:claude-sonnet-5-5",
+        vision: "anthropic:claude-sonnet-5-5",
+      },
       dbPath: "data/coach.sqlite",
       maxSteps: 8,
       historyMaxMessages: 30,
@@ -112,15 +116,40 @@ describe("loadConfig", () => {
 
     it("accepts another provider when its key is present", () => {
       const config = loadConfig({ ...validEnv, LLM_MODEL: "openai:gpt-test", OPENAI_API_KEY: "k" });
-      expect(config.llmModel).toBe("openai:gpt-test");
+      expect(config.models.manager).toBe("openai:gpt-test");
     });
 
     it("uses its own vision model and requires that provider's key too", () => {
       const env = { ...validEnv, LLM_VISION_MODEL: "google:gemini-test" };
       expect(configErrorOf(env).variables).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY"]);
       const config = loadConfig({ ...env, GOOGLE_GENERATIVE_AI_API_KEY: "k" });
-      expect(config.llmVisionModel).toBe("google:gemini-test");
+      expect(config.models.vision).toBe("google:gemini-test");
     });
+
+    it("lets each agent override LLM_MODEL", () => {
+      const config = loadConfig({
+        ...validEnv,
+        LLM_MODEL_MANAGER: "anthropic:claude-haiku-5-5",
+        LLM_MODEL_TRAINER: "openai:gpt-test",
+        OPENAI_API_KEY: "k",
+      });
+      expect(config.models).toEqual({
+        manager: "anthropic:claude-haiku-5-5",
+        dietitian: "anthropic:claude-sonnet-5-5",
+        trainer: "openai:gpt-test",
+        vision: "anthropic:claude-sonnet-5-5",
+      });
+    });
+
+    it.each(["LLM_MODEL_MANAGER", "LLM_MODEL_DIETITIAN", "LLM_MODEL_TRAINER"])(
+      "validates %s and the key of its provider",
+      (variable) => {
+        expect(configErrorOf({ ...validEnv, [variable]: "mistral:large" }).variables).toEqual([variable]);
+        expect(configErrorOf({ ...validEnv, [variable]: "google:gemini-test" }).variables).toEqual([
+          "GOOGLE_GENERATIVE_AI_API_KEY",
+        ]);
+      },
+    );
 
     it.each(["0", "-1", "abc", "1.5"])("rejects MAX_STEPS=%j", (value) => {
       expect(configErrorOf({ ...validEnv, MAX_STEPS: value }).variables).toEqual(["MAX_STEPS"]);

@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
-import { missingProfileFields, type Profile } from "../domain/profile.ts";
-import type { ToolDeps, ToolResult } from "./result.ts";
+import { missingProfileFields, type Profile } from "../../../domain/profile.ts";
+import type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
 export type ProfileView = { profile: Profile | null; missing: string[] };
 

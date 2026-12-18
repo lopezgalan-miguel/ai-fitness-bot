@@ -1,6 +1,6 @@
 import { APICallError, RetryError } from "ai";
 import { describe, expect, it } from "vitest";
-import { CREDIT_EXHAUSTED_REPLY, GENERIC_ERROR_REPLY, userFacingError } from "../../src/agent/errors.ts";
+import { CREDIT_EXHAUSTED_REPLY, GENERIC_ERROR_REPLY, userFacingError } from "../errors.ts";
 
 function apiError(statusCode: number, responseBody: string) {
   return new APICallError({

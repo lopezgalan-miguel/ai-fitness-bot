@@ -1,5 +1,5 @@
-import type { Agent } from "./agent/agent.ts";
-import { userFacingError } from "./agent/errors.ts";
+import type { Agent } from "./agents/manager/agent.ts";
+import { userFacingError } from "./agents/shared/errors.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";

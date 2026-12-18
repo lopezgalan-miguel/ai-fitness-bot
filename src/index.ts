@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { createAgent } from "./agent/agent.ts";
-import { loadKnowledge } from "./agent/context.ts";
-import { resolveModel } from "./agent/model.ts";
+import { createAgent, loadManagerKnowledge } from "./agents/manager/agent.ts";
+import { resolveModel } from "./agents/shared/model.ts";
 import { TelegramChannel } from "./channels/telegram.ts";
 import { createCoachHandler } from "./coach.ts";
 import { ConfigError, loadConfig, type Config } from "./config.ts";
@@ -31,11 +30,11 @@ applyProcessTimezone(config.timezone);
 const logger = createLogger(config.logLevel);
 
 // knowledge/ sits next to src/ and dist/, so this works from both and from any cwd.
-const knowledge = loadKnowledge(fileURLToPath(new URL("../knowledge", import.meta.url)));
+const knowledge = loadManagerKnowledge(fileURLToPath(new URL("../knowledge", import.meta.url)));
 const db = openDatabase(config.dbPath);
 const profiles = new ProfileRepo(db);
 const agent = createAgent({
-  model: resolveModel(config.llmModel),
+  model: resolveModel(config.models.manager),
   profiles,
   messages: new MessageRepo(db),
   knowledge,
@@ -55,7 +54,7 @@ const channel = new TelegramChannel({
 
 installShutdown(process, () => channel.stop(), logger);
 
-logger.info("starting", { timezone: config.timezone, model: config.llmModel });
+logger.info("starting", { timezone: config.timezone, models: config.models });
 try {
   await channel.start(handler);
   logger.info("stopped");

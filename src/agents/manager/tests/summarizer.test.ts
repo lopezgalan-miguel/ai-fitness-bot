@@ -1,10 +1,10 @@
 import type { ModelMessage } from "ai";
 import { beforeEach, describe, expect, it } from "vitest";
-import { summarizeIfNeeded } from "../../src/agent/summarizer.ts";
-import { createLogger } from "../../src/logger.ts";
-import { openDatabase } from "../../src/storage/db.ts";
-import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
-import { scriptedModel, textResult } from "../helpers/mock-model.ts";
+import { summarizeIfNeeded } from "../summarizer.ts";
+import { createLogger } from "../../../logger.ts";
+import { openDatabase } from "../../../storage/db.ts";
+import { MessageRepo } from "../../../storage/repos/message-repo.ts";
+import { scriptedModel, textResult } from "../../../../tests/helpers/mock-model.ts";
 
 let messages: MessageRepo;
 const logger = createLogger("error", () => {});

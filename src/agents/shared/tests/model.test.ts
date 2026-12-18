@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveModel } from "../../src/agent/model.ts";
+import { resolveModel } from "../model.ts";
 
 // Building a provider model makes no network request, so these run offline.
 describe("resolveModel", () => {

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createAgent, INCOMPLETE_TURN_REPLY, type AgentDeps } from "../../src/agent/agent.ts";
-import { createLogger } from "../../src/logger.ts";
-import { openDatabase } from "../../src/storage/db.ts";
-import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
-import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
-import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
+import { createAgent, INCOMPLETE_TURN_REPLY, type AgentDeps } from "../agent.ts";
+import { createLogger } from "../../../logger.ts";
+import { openDatabase } from "../../../storage/db.ts";
+import { MessageRepo } from "../../../storage/repos/message-repo.ts";
+import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 let lines: string[];
 let base: Omit<AgentDeps, "model">;
@@ -15,7 +15,7 @@ beforeEach(() => {
   base = {
     profiles: new ProfileRepo(db),
     messages: new MessageRepo(db),
-    knowledge: { persona: "PERSONA-DE-PRUEBA", nutritionCriteria: null, trainingCriteria: null },
+    knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,
     historyMaxMessages: 30,
@@ -56,6 +56,7 @@ describe("runTurn", () => {
 
     const system = systemPromptOf(second, 0);
     expect(system).toContain("PERSONA-DE-PRUEBA");
+    expect(system).toContain("PROMPT-DEL-MANAGER");
     expect(system).toContain("Perder grasa");
     const prompt = second.doGenerateCalls[0]?.prompt ?? [];
     const texts = JSON.stringify(prompt.filter((m) => m.role !== "system"));
