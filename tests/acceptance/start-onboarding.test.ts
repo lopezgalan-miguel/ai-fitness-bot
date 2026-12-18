@@ -9,6 +9,7 @@ import { openDatabase } from "../../src/storage/db.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
+import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
@@ -46,6 +47,7 @@ describe("onboarding through /start", () => {
       model,
       profiles,
       messages: new MessageRepo(db, USER_ID),
+      goalPhases: new GoalPhasesRepo(db, USER_ID),
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
       logger,
       maxSteps: 8,

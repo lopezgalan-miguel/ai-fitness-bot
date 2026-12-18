@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
 
 /** Fictitious user id for the tests. */
@@ -68,9 +69,14 @@ describe("updateProfile", () => {
 });
 
 describe("createTools", () => {
-  it("exposes get_profile and update_profile with input schemas", () => {
-    const tools = createTools(deps);
-    expect(Object.keys(tools).sort()).toEqual(["get_profile", "update_profile"]);
+  it("exposes the manager's tools with input schemas", () => {
+    const tools = createTools({ ...deps, goalPhases: new GoalPhasesRepo(openDatabase(":memory:"), USER_ID) });
+    expect(Object.keys(tools).sort()).toEqual([
+      "get_goal_phases",
+      "get_profile",
+      "set_goal_phases",
+      "update_profile",
+    ]);
     expect(tools.update_profile.inputSchema).toBeDefined();
   });
 });

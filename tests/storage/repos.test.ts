@@ -4,6 +4,7 @@ import { openDatabase } from "../../src/storage/db.ts";
 import { MessageRepo, startAtUserMessage } from "../../src/storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
+import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -103,5 +104,25 @@ describe("SettingsRepo", () => {
     repo.set("x", "1");
     repo.set("x", "2");
     expect(repo.get("x")).toBe("2");
+  });
+});
+
+describe("GoalPhasesRepo", () => {
+  it("returns null until phases are saved, then the latest version", () => {
+    const repo = new GoalPhasesRepo(openDatabase(":memory:"), USER_ID);
+    expect(repo.get()).toBeNull();
+    const phases = {
+      finalGoal: "Ganar fuerza",
+      phases: [{ name: "Base", focus: "Técnica y constancia" }],
+      activePhase: 0,
+    };
+    repo.save(phases);
+    repo.save({ ...phases, finalGoal: "Ganar más fuerza" });
+    expect(repo.get()).toEqual({ ...phases, finalGoal: "Ganar más fuerza" });
+  });
+
+  it("refuses invalid phases", () => {
+    const repo = new GoalPhasesRepo(openDatabase(":memory:"), USER_ID);
+    expect(() => repo.save({ finalGoal: "x", phases: [], activePhase: 0 })).toThrow();
   });
 });

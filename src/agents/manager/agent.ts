@@ -3,6 +3,8 @@ import type { Logger } from "../../logger.ts";
 import type { MessageRepo, StoredMessageInput } from "../../storage/repos/message-repo.ts";
 import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
+import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
+import type { GoalPhases } from "../../domain/goal-phases.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -11,6 +13,7 @@ import {
   loadAgentKnowledge,
   profileSection,
   type AgentKnowledge,
+  type Section,
 } from "../shared/context.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
@@ -25,10 +28,26 @@ export function loadManagerKnowledge(knowledgeDir: string): AgentKnowledge {
   });
 }
 
+export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
+  if (goalPhases === null) {
+    return {
+      title: "Objetivo por fases",
+      body: "Sin fases: cuando el perfil esté completo, acuerda con el usuario el objetivo final y sus fases.",
+    };
+  }
+  const phases = goalPhases.phases.map((phase, i) => {
+    const weeks = phase.approxWeeks === undefined ? "" : `, unas ${phase.approxWeeks} semanas`;
+    const active = i === goalPhases.activePhase ? " (activa)" : "";
+    return `${i + 1}. ${phase.name}: ${phase.focus}${weeks}${active}`;
+  });
+  return { title: "Objetivo por fases", body: [`Objetivo final: ${goalPhases.finalGoal}`, ...phases].join("\n") };
+}
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
+  goalPhases: GoalPhasesRepo;
   knowledge: AgentKnowledge;
   logger: Logger;
   maxSteps: number;
@@ -45,9 +64,10 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, knowledge, logger, maxSteps, historyMaxMessages, timezone } = deps;
+  const { model, profiles, messages, goalPhases, knowledge, logger, maxSteps, historyMaxMessages, timezone } =
+    deps;
   const now = deps.now ?? (() => new Date());
-  const tools = createTools({ profiles, logger });
+  const tools = createTools({ profiles, goalPhases, logger });
 
   return {
     async runTurn(text: string): Promise<string> {
@@ -60,6 +80,7 @@ export function createAgent(deps: AgentDeps): Agent {
         knowledge,
         sections: [
           profileSection(profiles.get()),
+          goalPhasesSection(goalPhases.get()),
           { title: "Plan activo", body: "Sin plan activo: la dieta y la rutina llegan con los especialistas." },
           {
             title: "Resumen de la conversación anterior",

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sql as initial } from "./001-initial.ts";
+import { sql as goalPhases } from "./002-goal-phases.ts";
 
 type Migration = { version: number; sql: string };
 
@@ -7,7 +8,10 @@ type Migration = { version: number; sql: string };
  * Numbered SQL migrations. They live in TypeScript modules so they reach `dist/`
  * with the build. Append new ones; never edit an applied one.
  */
-export const MIGRATIONS: readonly Migration[] = [{ version: 1, sql: initial }];
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: initial },
+  { version: 2, sql: goalPhases },
+];
 
 /** Applies pending migrations in order, each in its own transaction. Returns the versions applied. */
 export function migrate(db: DatabaseSync): number[] {

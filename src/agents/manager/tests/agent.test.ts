@@ -4,6 +4,7 @@ import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -18,6 +19,7 @@ beforeEach(() => {
   base = {
     profiles: new ProfileRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
+    goalPhases: new GoalPhasesRepo(db, USER_ID),
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,
@@ -65,6 +67,29 @@ describe("runTurn", () => {
     const texts = JSON.stringify(prompt.filter((m) => m.role !== "system"));
     expect(texts.indexOf("primer mensaje")).toBeLessThan(texts.indexOf("Primera respuesta"));
     expect(texts.indexOf("Primera respuesta")).toBeLessThan(texts.indexOf("segundo mensaje"));
+  });
+
+  it("tells the model the goal phases and which one is active", async () => {
+    base.goalPhases.save({
+      finalGoal: "OBJETIVO-FINAL",
+      phases: [
+        { name: "FASE-UNO", focus: "Perder grasa" },
+        { name: "FASE-DOS", focus: "Ganar músculo" },
+      ],
+      activePhase: 1,
+    });
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    const system = systemPromptOf(model, 0);
+    expect(system).toContain("OBJETIVO-FINAL");
+    expect(system).toMatch(/FASE-DOS.*\(activa\)/);
+    expect(system).not.toMatch(/FASE-UNO.*\(activa\)/);
+  });
+
+  it("asks for phases when none are set", async () => {
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Sin fases/);
   });
 
   it("stops at maxSteps and answers with a fallback when the model never finished", async () => {

@@ -11,6 +11,7 @@ import { openDatabase } from "./storage/db.ts";
 import { MessageRepo } from "./storage/repos/message-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
+import { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
 import { applyProcessTimezone } from "./timezone.ts";
 
 function readConfig(): Config {
@@ -37,6 +38,7 @@ const agent = createAgent({
   model: resolveModel(config.models.manager),
   profiles,
   messages: new MessageRepo(db, config.telegramAllowedUserId),
+  goalPhases: new GoalPhasesRepo(db, config.telegramAllowedUserId),
   knowledge,
   logger,
   maxSteps: config.maxSteps,
