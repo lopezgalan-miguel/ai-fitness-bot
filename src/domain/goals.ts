@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Criteria } from "./criteria.ts";
+import { existingIsoDate } from "./dates.ts";
 
 export const GOAL_AGENTS = ["manager", "dietitian", "trainer"] as const;
 export type GoalAgent = (typeof GOAL_AGENTS)[number];
@@ -8,13 +9,12 @@ export type GoalAgent = (typeof GOAL_AGENTS)[number];
 export const GOAL_STATUSES = ["proposed", "active", "achieved", "missed", "replaced"] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Usa el formato AAAA-MM-DD");
 
 /** What the manager proposes: the body metric of the active phase. Only weight is measurable in v1. */
 export const managerGoalInputSchema = z
   .object({
     targetWeightKg: z.number().min(30).max(300),
-    deadline: isoDate,
+    deadline: existingIsoDate,
   })
   .strict();
 
@@ -38,13 +38,30 @@ export type Goal = {
 const DAY_MS = 86_400_000;
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
 
+const round1Toward = (value: number, start: number) =>
+  // Rounds to 0.1 kg towards the starting weight, so the suggestion stays achievable.
+  value < start ? Math.ceil(value * 10) / 10 : Math.floor(value * 10) / 10;
+
+function addDays(isoDate: string, days: number): string {
+  return new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
 export type WeightGoalCheck =
-  | { ok: true; weeklyRatePct: number }
-  | { ok: false; error: string; weeklyRatePct: number; maxWeeklyRatePct?: number };
+  | { ok: true; weeklyRatePct: number; weeklyRateKg: number }
+  | {
+      ok: false;
+      error: string;
+      weeklyRatePct: number;
+      maxWeeklyRatePct?: number;
+      closestTargetKg?: number;
+      earliestDeadline?: string;
+    };
 
 /**
  * Achievable: the weekly change, as a percentage of the starting weight, must stay within
- * the author's limit for that direction (loss or gain).
+ * the author's limit for that direction (loss or gain). Every number the model may show the
+ * user comes from here: pace in % and kg, and, when the goal is too fast, the closest target
+ * for that deadline and the earliest deadline for that target.
  */
 export function checkWeightGoal(input: {
   startKg: number;
@@ -58,18 +75,26 @@ export function checkWeightGoal(input: {
   if (!(weeks >= 1)) {
     return { ok: false, error: "La fecha límite debe estar al menos a una semana vista.", weeklyRatePct: 0 };
   }
-  const weeklyRatePct = round4((Math.abs(targetKg - startKg) / startKg) * 100 / weeks);
+  const changeKg = Math.abs(targetKg - startKg);
+  const weeklyRatePct = round4(((changeKg / startKg) * 100) / weeks);
+  const weeklyRateKg = Math.round((changeKg / weeks) * 100) / 100;
   const losing = targetKg < startKg;
   const maxWeeklyRatePct = losing ? limits.maxWeeklyWeightLossPct : limits.maxWeeklyWeightGainPct;
-  if (weeklyRatePct > maxWeeklyRatePct) {
-    return {
-      ok: false,
-      error:
-        `Ritmo de ${losing ? "pérdida" : "ganancia"} de ${weeklyRatePct.toFixed(2)} % del peso por semana; ` +
-        `el máximo del autor es ${maxWeeklyRatePct} %. Alarga la fecha límite o ajusta el peso objetivo.`,
-      weeklyRatePct,
-      maxWeeklyRatePct,
-    };
-  }
-  return { ok: true, weeklyRatePct };
+  if (weeklyRatePct <= maxWeeklyRatePct) return { ok: true, weeklyRatePct, weeklyRateKg };
+
+  const maxChangeKg = (startKg * maxWeeklyRatePct * weeks) / 100;
+  const closestTargetKg = round1Toward(losing ? startKg - maxChangeKg : startKg + maxChangeKg, startKg);
+  const weeksNeeded = (changeKg / startKg) * 100 / maxWeeklyRatePct;
+  const earliestDeadline = addDays(today, Math.ceil(weeksNeeded * 7));
+  return {
+    ok: false,
+    error:
+      `Ritmo de ${losing ? "pérdida" : "ganancia"} de ${weeklyRatePct.toFixed(2)} % del peso por semana ` +
+      `(${weeklyRateKg} kg); el máximo del autor es ${maxWeeklyRatePct} %. Para esa fecha, el objetivo más ` +
+      `cercano posible es ${closestTargetKg} kg; para ese peso, la fecha más temprana es ${earliestDeadline}.`,
+    weeklyRatePct,
+    maxWeeklyRatePct,
+    closestTargetKg,
+    earliestDeadline,
+  };
 }

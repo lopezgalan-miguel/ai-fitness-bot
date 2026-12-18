@@ -122,7 +122,14 @@ export function createAgent(deps: AgentDeps): Agent {
         tools,
         stopWhen: isStepCount(maxSteps),
       });
-      const result = await agent.generate({ messages: buildMessages(history, text) });
+      let result: Awaited<ReturnType<typeof agent.generate>>;
+      try {
+        result = await agent.generate({ messages: buildMessages(history, text) });
+      } catch (error) {
+        // The turn is not stored, so the user never saw what it proposed.
+        goals.withdrawProposalsSince(turnStartedAt);
+        throw error;
+      }
 
       const response = result.responseMessages as ModelMessage[];
       const totalTokens = (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0);
@@ -144,8 +151,9 @@ export function createAgent(deps: AgentDeps): Agent {
         durationMs: Date.now() - startedAt,
       });
 
-      const reply = result.text.trim();
-      return reply === "" ? INCOMPLETE_TURN_REPLY : reply;
+      // The final step can be empty after a tool call even though an earlier step wrote the answer.
+      const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
+      return reply ?? INCOMPLETE_TURN_REPLY;
     },
   };
 }

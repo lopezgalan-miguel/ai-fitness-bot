@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { existingIsoDate } from "./dates.ts";
 
 /** Same keys as Corparex (`src/types/activity.ts`), so both apply the same factors. */
 export const ACTIVITY_LEVELS = ["sedentary", "light", "moderate", "intense", "veryIntense"] as const;
@@ -7,13 +8,7 @@ export const SEXES = ["M", "F"] as const;
 export const EXPERIENCE_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Usa el formato AAAA-MM-DD")
-  .refine((value) => {
-    const date = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-  }, "Fecha inexistente")
+const isoDate = existingIsoDate
   .refine((value) => value >= "1900-01-01", "Fecha anterior a 1900")
   .refine((value) => new Date(`${value}T00:00:00Z`).getTime() <= Date.now(), "Fecha futura");
 

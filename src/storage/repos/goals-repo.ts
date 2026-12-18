@@ -33,25 +33,45 @@ export class GoalsRepo {
     this.userId = userId;
   }
 
-  /** Stores a goal as `proposed`; it only counts once the user confirms it. Returns its id. */
+  /**
+   * Stores a goal as `proposed`; it only counts once the user confirms it. A new proposal
+   * replaces the agent's earlier ones, so only the latest can be confirmed. Returns its id.
+   */
   propose(goal: GoalProposal, now: Date = new Date()): number {
-    const result = this.db
-      .prepare(
-        `INSERT INTO goals (user_id, agent, phase_index, metric, start_value, target_value, unit, deadline,
-           status, proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?)`,
-      )
-      .run(
-        this.userId,
-        goal.agent,
-        goal.phaseIndex,
-        goal.metric,
-        goal.startValue,
-        goal.targetValue,
-        goal.unit,
-        goal.deadline,
-        now.toISOString(),
-      );
-    return Number(result.lastInsertRowid);
+    this.db.exec("BEGIN");
+    try {
+      this.db
+        .prepare("UPDATE goals SET status = 'replaced' WHERE user_id = ? AND agent = ? AND status = 'proposed'")
+        .run(this.userId, goal.agent);
+      const result = this.db
+        .prepare(
+          `INSERT INTO goals (user_id, agent, phase_index, metric, start_value, target_value, unit, deadline,
+             status, proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?)`,
+        )
+        .run(
+          this.userId,
+          goal.agent,
+          goal.phaseIndex,
+          goal.metric,
+          goal.startValue,
+          goal.targetValue,
+          goal.unit,
+          goal.deadline,
+          now.toISOString(),
+        );
+      this.db.exec("COMMIT");
+      return Number(result.lastInsertRowid);
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Withdraws proposals made since `since`: used when the turn that made them failed. */
+  withdrawProposalsSince(since: Date): void {
+    this.db
+      .prepare("UPDATE goals SET status = 'replaced' WHERE user_id = ? AND status = 'proposed' AND proposed_at >= ?")
+      .run(this.userId, since.toISOString());
   }
 
   get(id: number): Goal | null {

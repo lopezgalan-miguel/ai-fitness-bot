@@ -9,12 +9,20 @@ describe("checkWeightGoal (hand-calculated cases)", () => {
     expect(checkWeightGoal({ startKg: 80, targetKg: 76, today, deadline: "2026-02-26", limits })).toEqual({
       ok: true,
       weeklyRatePct: 0.625,
+      weeklyRateKg: 0.5,
     });
   });
 
   it("rejects 80 → 72 kg in 8 weeks: 10 % over 8 weeks = 1.25 %/week > 1 %", () => {
     const result = checkWeightGoal({ startKg: 80, targetKg: 72, today, deadline: "2026-02-26", limits });
-    expect(result).toMatchObject({ ok: false, weeklyRatePct: 1.25, maxWeeklyRatePct: 1 });
+    // At most 80 × 1 % × 8 = 6.4 kg → 73.6 kg; 10 % at 1 %/week needs 10 weeks → 2026-03-12.
+    expect(result).toMatchObject({
+      ok: false,
+      weeklyRatePct: 1.25,
+      maxWeeklyRatePct: 1,
+      closestTargetKg: 73.6,
+      earliestDeadline: "2026-03-12",
+    });
   });
 
   it("uses the gain limit when the target is above the start: 70 → 72 kg in 10 weeks = 0.29 %/week > 0.25 %", () => {
@@ -46,5 +54,6 @@ describe("managerGoalInputSchema", () => {
   it("rejects impossible values", () => {
     expect(managerGoalInputSchema.safeParse({ targetWeightKg: 10, deadline: "2026-06-01" }).success).toBe(false);
     expect(managerGoalInputSchema.safeParse({ targetWeightKg: 75, deadline: "junio" }).success).toBe(false);
+    expect(managerGoalInputSchema.safeParse({ targetWeightKg: 75, deadline: "2026-02-30" }).success).toBe(false);
   });
 });

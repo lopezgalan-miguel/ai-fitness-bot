@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Criteria } from "../../../domain/criteria.ts";
-import { checkWeightGoal, managerGoalInputSchema, type Goal, type ManagerGoalInput } from "../../../domain/goals.ts";
+import { checkWeightGoal, managerGoalInputSchema, type Goal } from "../../../domain/goals.ts";
 import type { Logger } from "../../../logger.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -28,25 +28,30 @@ function failed(deps: GoalToolDeps, toolName: string, error: unknown, message: s
   return { ok: false as const, error: message };
 }
 
+function rejected(deps: GoalToolDeps, reason: string, error: string) {
+  deps.logger.info("tool_called", { tool: "propose_goal", ok: false, reason });
+  return { ok: false as const, error };
+}
+
 export function proposeGoal(
   deps: GoalToolDeps,
-  input: ManagerGoalInput,
-): ToolResult<{ goal: Goal; weeklyRatePct: number }> {
+  input: unknown,
+): ToolResult<{ goal: Goal; weeklyRatePct: number; weeklyRateKg: number }> {
   const parsed = managerGoalInputSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`);
-    deps.logger.info("tool_called", { tool: "propose_goal", ok: false });
-    return { ok: false, error: `Objetivo no válido. ${issues.join("; ")}` };
+    return rejected(deps, "invalid_input", `Objetivo no válido. ${issues.join("; ")}`);
   }
-  if (deps.criteria === null) {
-    deps.logger.info("tool_called", { tool: "propose_goal", ok: false, reason: "missing_criteria" });
-    return { ok: false, error: MISSING_CRITERIA_ERROR };
-  }
+  if (deps.criteria === null) return rejected(deps, "missing_criteria", MISSING_CRITERIA_ERROR);
   try {
     const phases = deps.goalPhases.get();
-    if (phases === null) return { ok: false, error: "Primero acuerda y guarda las fases del objetivo." };
+    if (phases === null) {
+      return rejected(deps, "missing_phases", "Primero acuerda y guarda las fases del objetivo.");
+    }
     const startKg = deps.profiles.get()?.weightKg;
-    if (startKg === undefined) return { ok: false, error: "Falta el peso actual del usuario en el perfil." };
+    if (startKg === undefined) {
+      return rejected(deps, "missing_weight", "Falta el peso actual del usuario en el perfil.");
+    }
 
     const today = deps.turnStartedAt.toISOString().slice(0, 10);
     const check = checkWeightGoal({
@@ -56,10 +61,7 @@ export function proposeGoal(
       deadline: parsed.data.deadline,
       limits: deps.criteria.goals,
     });
-    if (!check.ok) {
-      deps.logger.info("tool_called", { tool: "propose_goal", ok: false, reason: "not_achievable" });
-      return { ok: false, error: check.error };
-    }
+    if (!check.ok) return rejected(deps, "not_achievable", check.error);
     const id = deps.goals.propose(
       {
         agent: "manager",
@@ -73,7 +75,12 @@ export function proposeGoal(
       deps.turnStartedAt,
     );
     deps.logger.info("tool_called", { tool: "propose_goal", ok: true });
-    return { ok: true, goal: deps.goals.get(id) as Goal, weeklyRatePct: check.weeklyRatePct };
+    return {
+      ok: true,
+      goal: deps.goals.get(id) as Goal,
+      weeklyRatePct: check.weeklyRatePct,
+      weeklyRateKg: check.weeklyRateKg,
+    };
   } catch (error) {
     return failed(deps, "propose_goal", error, "No se pudo guardar la propuesta de objetivo.");
   }
@@ -115,8 +122,9 @@ export const goalTools = (deps: GoalToolDeps) => ({
     description:
       "Propone el objetivo SMART de la fase activa: peso objetivo en kg y fecha límite (AAAA-MM-DD), " +
       "normalmente el fin de la fase. El peso de partida sale del perfil. Valida que el ritmo sea " +
-      "alcanzable según los criterios del autor y lo guarda como propuesta, sin fijarlo. Después, " +
-      "preséntaselo al usuario con el ritmo semanal y pide su confirmación.",
+      "alcanzable según los criterios del autor y lo guarda como propuesta, sin fijarlo; una propuesta " +
+      "nueva sustituye a las anteriores. Devuelve el ritmo semanal en % y en kg; si no es alcanzable, " +
+      "devuelve el objetivo más cercano posible y la fecha más temprana. Usa esas cifras tal cual.",
     inputSchema: z.object({
       targetWeightKg: z.number().describe("Peso objetivo en kg"),
       deadline: z.string().describe("Fecha límite AAAA-MM-DD"),
@@ -127,7 +135,7 @@ export const goalTools = (deps: GoalToolDeps) => ({
     description:
       "Fija un objetivo propuesto. Úsala solo cuando el usuario haya confirmado de forma explícita, " +
       "en su último mensaje, una propuesta que ya vio en un mensaje anterior.",
-    inputSchema: z.object({ goalId: z.number().int().describe("Id de la propuesta") }),
+    inputSchema: z.object({ goalId: z.number().describe("Id de la propuesta") }),
     execute: async (input) => confirmGoal(deps, input),
   }),
   get_goals: tool({

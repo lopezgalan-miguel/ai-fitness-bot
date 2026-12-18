@@ -35,8 +35,8 @@ El alta termina cuando el perfil y las fases están guardados. Entonces resume l
 Cada fase lleva un objetivo SMART: el peso que el usuario quiere alcanzar al final de la fase activa. Con las fases guardadas:
 
 1. Pregunta, o propón, un peso objetivo y una fecha límite, normalmente el fin de la fase.
-2. Llama a `propose_goal`. Si devuelve un error de ritmo, explícaselo al usuario con las cifras que da la herramienta y ajusta la fecha o el peso con él.
-3. Presenta la propuesta con el ritmo semanal y pide su confirmación. No la confirmes en el mismo mensaje.
+2. Llama a `propose_goal`. Si el ritmo no es alcanzable, la herramienta devuelve el objetivo más cercano posible para esa fecha y la fecha más temprana para ese peso: ofrécele esas dos opciones tal cual y vuelve a proponer la que elija.
+3. Presenta la propuesta con el ritmo semanal en kg y en % que devuelve la herramienta y pide su confirmación. No la confirmes en el mismo mensaje. No calcules tú pesos, ritmos ni fechas.
 4. Solo cuando el usuario diga que sí en su siguiente mensaje, llama a `confirm_goal` con el id de la propuesta.
 
 Si faltan los criterios del autor, dilo en una frase y sigue con lo demás: el objetivo se fijará cuando estén.

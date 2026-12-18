@@ -119,6 +119,50 @@ describe("runTurn", () => {
     expect(systemPromptOf(second, 0)).toMatch(/76 kg.*propuesto/);
   });
 
+  it("gives the model a Spanish error and logs the call when a tool input is impossible", async () => {
+    const model = scriptedModel([
+      toolCallResult("update_profile", { heightCm: 500 }),
+      textResult("¿Me confirmas tu altura?"),
+    ]);
+    await createAgent({ ...base, model }).runTurn("mido 5 metros");
+    expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Datos no válidos");
+    expect(lines.map((l) => JSON.parse(l))).toContainEqual(
+      expect.objectContaining({ msg: "tool_called", tool: "update_profile", ok: false }),
+    );
+    expect(base.profiles.get()).toBeNull();
+  });
+
+  it("keeps the text the model wrote alongside a tool call when the last step is empty", async () => {
+    const model = scriptedModel([
+      {
+        ...toolCallResult("update_profile", { goal: "Ganar fuerza" }),
+        content: [
+          { type: "text", text: "Apuntado, guardo tu objetivo." },
+          ...toolCallResult("update_profile", { goal: "Ganar fuerza" }).content,
+        ],
+      },
+      textResult(""),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("quiero ganar fuerza");
+    expect(reply).toBe("Apuntado, guardo tu objetivo.");
+  });
+
+  it("withdraws the goal proposals of a turn that fails, so they cannot be confirmed later", async () => {
+    base.profiles.save({ weightKg: 80 });
+    base.goalPhases.save({ finalGoal: "Perder grasa", phases: [{ name: "Definición", focus: "Déficit" }] });
+    const clock = new Date("2026-01-01T10:00:00Z");
+    const model = scriptedModel([toolCallResult("propose_goal", { targetWeightKg: 76, deadline: "2026-02-26" })]);
+    const original = model.doGenerate;
+    let calls = 0;
+    model.doGenerate = async (options) => {
+      calls += 1;
+      if (calls === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createAgent({ ...base, model, now: () => clock }).runTurn("ponme un objetivo")).rejects.toThrow();
+    expect(base.goals.get(1)?.status).toBe("replaced");
+  });
+
   it("stops at maxSteps and answers with a fallback when the model never finished", async () => {
     const model = scriptedModel([
       toolCallResult("get_profile", {}),

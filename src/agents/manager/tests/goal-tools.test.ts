@@ -69,7 +69,56 @@ describe("proposeGoal", () => {
   });
 });
 
+describe("proposeGoal, numbers from code", () => {
+  it("returns the weekly pace in kg as well as in %", () => {
+    const result = proposeGoal({ ...deps, turnStartedAt: turn1 }, goal);
+    expect(result).toMatchObject({ ok: true, weeklyRatePct: 0.625, weeklyRateKg: 0.5 });
+  });
+
+  it("on an unachievable pace, offers the closest target and the earliest deadline that fit", () => {
+    // 80 → 72 kg in 8 weeks with a 1 %/week limit: at most 6.4 kg (→ 73.6 kg),
+    // and 10 % needs 10 weeks (→ 2026-03-12).
+    const result = proposeGoal({ ...deps, turnStartedAt: turn1 }, { targetWeightKg: 72, deadline: "2026-02-26" });
+    expect(result).toMatchObject({ ok: false });
+    expect(!result.ok && result.error).toMatch(/73\.6 kg/);
+    expect(!result.ok && result.error).toMatch(/2026-03-12/);
+  });
+
+  it("rejects a deadline that does not exist", () => {
+    const result = proposeGoal({ ...deps, turnStartedAt: turn1 }, { targetWeightKg: 76, deadline: "2026-02-30" });
+    expect(result.ok).toBe(false);
+  });
+
+  it("logs every outcome, including missing phases or weight", () => {
+    const lines: string[] = [];
+    const db = openDatabase(":memory:");
+    const bare = {
+      ...deps,
+      profiles: new ProfileRepo(db, USER_ID),
+      goalPhases: new GoalPhasesRepo(db, USER_ID),
+      logger: createLogger("info", (l) => lines.push(l)),
+      turnStartedAt: turn1,
+    };
+    proposeGoal(bare, goal);
+    bare.goalPhases.save({ finalGoal: "x", phases: [{ name: "a", focus: "b" }] });
+    proposeGoal(bare, goal);
+    const calls = lines.map((l) => JSON.parse(l)).filter((e) => e.msg === "tool_called");
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.ok === false)).toBe(true);
+  });
+});
+
 describe("confirmGoal", () => {
+  it("only the latest proposal can be confirmed: a new one replaces the earlier ones", () => {
+    const first = proposeGoal({ ...deps, turnStartedAt: turn1 }, goal);
+    const second = proposeGoal({ ...deps, turnStartedAt: turn1 }, { targetWeightKg: 77, deadline: "2026-02-26" });
+    const firstId = first.ok ? first.goal.id : -1;
+    const secondId = second.ok ? second.goal.id : -1;
+    expect(deps.goals.get(firstId)?.status).toBe("replaced");
+    expect(confirmGoal({ ...deps, turnStartedAt: turn2 }, { goalId: firstId }).ok).toBe(false);
+    expect(confirmGoal({ ...deps, turnStartedAt: turn2 }, { goalId: secondId }).ok).toBe(true);
+  });
+
   it("refuses to confirm a goal proposed in the same turn: the user has not seen it yet", () => {
     const proposed = proposeGoal({ ...deps, turnStartedAt: turn1 }, goal);
     const id = proposed.ok ? proposed.goal.id : -1;

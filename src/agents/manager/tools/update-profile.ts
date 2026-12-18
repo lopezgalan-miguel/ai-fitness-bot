@@ -1,9 +1,10 @@
 import { tool } from "ai";
+import { z } from "zod";
 import { mergeProfile, missingProfileFields, profileSchema, type Profile } from "../../../domain/profile.ts";
 import type { ProfileView } from "./get-profile.ts";
 import type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
-export function updateProfile(deps: ToolDeps, patch: Profile): ToolResult<ProfileView> {
+export function updateProfile(deps: ToolDeps, patch: Record<string, unknown>): ToolResult<ProfileView> {
   const fields = Object.keys(patch);
   const parsedPatch = profileSchema.safeParse(patch);
   if (!parsedPatch.success) {
@@ -22,12 +23,35 @@ export function updateProfile(deps: ToolDeps, patch: Profile): ToolResult<Profil
   }
 }
 
+/**
+ * Loose on purpose: the AI SDK rejects input that fails `inputSchema` before `execute` runs,
+ * with an English error and no log line. Types and allowed values guide the model here; the
+ * real validation is `profileSchema` inside `updateProfile`, which answers in Spanish.
+ */
+const profileInput = z
+  .object({
+    goal: z.string(),
+    sex: z.string().describe("M o F"),
+    birthDate: z.string().describe("AAAA-MM-DD"),
+    heightCm: z.number(),
+    weightKg: z.number(),
+    activityLevel: z.string().describe("sedentary, light, moderate, intense o veryIntense"),
+    experience: z.string().describe("beginner, intermediate o advanced"),
+    trainingDays: z.array(z.string()).describe("Días: mon, tue, wed, thu, fri, sat, sun"),
+    equipment: z.array(z.string()),
+    foodPreferences: z.array(z.string()),
+    foodExclusions: z.array(z.string()),
+    schedule: z.string(),
+    weeklyFoodBudgetEur: z.number(),
+  })
+  .partial();
+
 export const updateProfileTool = (deps: ToolDeps) =>
   tool({
     description:
       "Guarda en el perfil los datos que el usuario ha dado. Envía solo los campos nuevos o " +
       "corregidos; los demás se conservan. Las listas se sustituyen enteras. Fechas en AAAA-MM-DD, " +
       "altura en cm, peso en kg, presupuesto semanal de comida en euros, días de entreno como mon…sun.",
-    inputSchema: profileSchema,
+    inputSchema: profileInput,
     execute: async (patch) => updateProfile(deps, patch),
   });
