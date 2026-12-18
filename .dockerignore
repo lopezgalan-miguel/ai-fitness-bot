@@ -1,0 +1,23 @@
+# Secretos y datos: nunca en la imagen
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.sqlite
+*.sqlite-*
+*.db
+config/*.json
+knowledge/criterios-*.md
+
+# Compilación y herramientas
+node_modules/
+dist/
+coverage/
+.git/
+.github/
+.githooks/
+.superpowers/
+tests/
+docs/
+*.log

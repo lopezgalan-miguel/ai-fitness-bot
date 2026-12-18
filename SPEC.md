@@ -1,0 +1,399 @@
+# Spec: agente preparador físico en Telegram
+
+Versión del 16 de diciembre de 2026
+
+## Objetivo y alcance
+
+El agente es un preparador físico personal para un único usuario, Miguel, que habla con él por Telegram desde un proceso desplegado en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
+
+Qué hace la primera versión:
+
+- Crea y ajusta una dieta y una rutina de entrenamiento según los objetivos del usuario.
+- Registra los entrenos (ejercicios, series, repeticiones, cargas) y sigue la progresión.
+- Estima calorías y macros de una comida a partir de una foto y la guarda tras confirmación.
+- Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
+
+Qué queda fuera de la primera versión:
+
+- Histórico de peso, medidas y composición corporal: llegará con la integración con Corparex.
+- WhatsApp, notas de voz, varios usuarios e interfaz web.
+
+Principio de diseño: los números los calcula el código y los criterios profesionales los fija Miguel. El LLM conversa, redacta y decide qué herramienta usar.
+
+## Decisiones cerradas
+
+Estas decisiones no se reabren durante la implementación; cualquier cambio pasa antes por Miguel.
+
+| Aspecto | Decisión | Motivo |
+| --- | --- | --- |
+| Canal | Telegram, bot propio creado con BotFather, long polling con [grammY](https://github.com/grammyjs/grammy) | Conexión saliente: sin dominio, HTTPS ni puertos abiertos |
+| Lenguaje | TypeScript en modo estricto sobre Node LTS | Stack habitual de Miguel |
+| LLM | [AI SDK](https://vercel.com/blog/ai-sdk-7), con proveedor y modelo en variables de entorno; proveedor inicial: Claude por API | Agnóstico al LLM; cambiar de modelo no toca código |
+| Persistencia | SQLite en un volumen de Docker | Un solo usuario; la copia de seguridad es un archivo |
+| Tareas programadas | Cron dentro del proceso, zona Europe/Madrid, definiciones guardadas en SQLite | Sobreviven a reinicios sin servicios extra |
+| Validación | Zod para entorno, entradas de herramientas y planes | Un único esquema para tipos y validación |
+| Tests | Vitest con el LLM simulado | Sin llamadas reales ni coste en los tests |
+| Despliegue | Docker Compose, un único servicio | Aislado del resto de webs y agentes del VPS |
+
+Nota de versiones: a 16 de diciembre de 2026 el AI SDK va por la versión 7 (junio de 2026) y su API cambia entre versiones mayores. El bucle de herramientas se construye hoy con `ToolLoopAgent`. Antes de escribir código hay que consultar la documentación vigente del AI SDK y de grammY, no la API recordada.
+
+## Arquitectura
+
+El agente es un único proceso Node dividido en capas; el núcleo no sabe nada de Telegram ni de qué LLM hay detrás.
+
+| Capa | Carpeta | Responsabilidad |
+| --- | --- | --- |
+| Canal | `src/channels/` | Traduce Telegram a un mensaje interno y al revés. Interfaz `Channel`; en v1 solo `TelegramChannel` |
+| Agente | `src/agent/` | Monta el contexto, ejecuta el bucle de herramientas con el LLM y devuelve la respuesta |
+| Herramientas | `src/tools/` | Funciones tipadas con esquema Zod que el LLM puede invocar |
+| Dominio | `src/domain/` | Cálculos puros sin entrada ni salida: requerimientos, macros, volumen de entreno, progresión |
+| Almacenamiento | `src/storage/` | Repositorios sobre SQLite y migraciones |
+| Programador | `src/scheduler/` | Dispara check-ins y recordatorios como eventos internos |
+| Progreso | `src/progress/` | Puerto `ProgressSource` para la futura integración con Corparex |
+
+Estructura del repositorio, autocontenido en una carpeta:
+
+```text
+ai-fitness-bot/
+  src/
+    index.ts              arranque: config, db, canal, programador
+    config.ts             variables de entorno validadas con Zod
+    channels/             channel.ts, telegram.ts
+    agent/                agent.ts, context.ts, model.ts
+    tools/                una herramienta por archivo + index.ts
+    domain/               nutrition.ts, training.ts
+    storage/              db.ts, migrations/, repos/
+    scheduler/            scheduler.ts, jobs.ts
+    progress/             progress-source.ts, profile-source.ts
+  knowledge/              persona.md, criterios-*.example.md (los reales, fuera de git)
+  config/                 criteria.example.json (el real, fuera de git)
+  tests/
+  data/                   SQLite (volumen, fuera de git)
+  Dockerfile
+  docker-compose.yml
+  .env.example
+  .gitignore
+  README.md               abre con el aviso de salud
+  LICENSE
+  AGENTS.md
+  SPEC.md
+```
+
+Ciclo de un mensaje:
+
+1. Telegram entrega la actualización; el canal descarta todo lo que no venga del usuario permitido.
+2. El canal la convierte en `IncomingMessage` (texto, imagen opcional, fecha); si trae foto, la descarga en memoria.
+3. Una cola en memoria procesa los mensajes de uno en uno, para no cruzar turnos.
+4. El agente monta el contexto: persona, criterios, perfil, plan activo resumido, resumen e historial reciente.
+5. El LLM responde o llama herramientas en bucle, con un máximo de pasos por turno.
+6. Se guardan el turno y las llamadas a herramientas; el canal envía la respuesta, troceada si supera los 4096 caracteres de Telegram.
+7. Ante un error, el usuario recibe un aviso breve y el detalle va al log.
+
+Los eventos del programador siguen el mismo ciclo desde el paso 4, con un mensaje interno en lugar de uno del usuario.
+
+## Modelo de datos
+
+Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se aplican al arrancar.
+
+| Tabla | Contenido | Reglas |
+| --- | --- | --- |
+| `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios | Los campos de lista van en JSON |
+| `plans` | Tipo (`diet` o `training`), versión, estado (`draft`, `active`, `archived`), contenido JSON, motivo del cambio, fecha | Un solo plan activo por tipo; nunca se sobrescribe, se versiona |
+| `exercises` | Catálogo: nombre canónico, alias, grupo muscular | Evita duplicados por escribir el mismo ejercicio de formas distintas |
+| `workout_sessions` | Fecha, día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
+| `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg, RPE o RIR opcional | Una fila por serie |
+| `meals` | Fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada | Solo cuentan en los totales las confirmadas |
+| `checkins` | Fecha, respuestas, resumen de la semana, ajustes propuestos y aceptados | Uno por semana |
+| `reminders` | Tipo, expresión cron, texto, activo, última ejecución | El programador las carga al arrancar |
+| `messages` | Rol, contenido, fecha, tokens usados | Historial de conversación |
+| `conversation_summary` | Resumen rodante del historial antiguo | Una fila, se reescribe |
+| `settings` | Pares clave-valor: zona horaria, franja de silencio, pausa de recordatorios | — |
+
+Las fechas se guardan en UTC (ISO 8601) y se muestran en Europe/Madrid. El contenido de cada plan se valida con un esquema Zod antes de guardarse. Las fotos de comidas no se guardan: se analizan en memoria y se descartan.
+
+La composición de alimentos usa tres tablas más: `foods_own` para los alimentos propios de Miguel, `foods_usda` y `foods_off` como caché de cada fuente externa. Todas guardan nombre, alias y valores por 100 g.
+
+## Herramientas del agente
+
+El LLM solo lee y escribe datos a través de estas herramientas; nunca hace aritmética nutricional por su cuenta.
+
+| Herramienta | Qué hace | Escribe |
+| --- | --- | --- |
+| `get_profile`, `update_profile` | Lee y actualiza el perfil | Sí |
+| `calculate_requirements` | Calcula TMB, TDEE, objetivo calórico y macros con el perfil y `criteria.json` | No |
+| `save_plan` | Valida un plan de dieta o de rutina y lo guarda como borrador | Sí |
+| `activate_plan` | Activa un borrador y archiva el plan anterior | Sí, con confirmación |
+| `get_active_plan` | Devuelve el plan activo de un tipo | No |
+| `log_workout` | Guarda una sesión con sus series | Sí |
+| `get_workout_history`, `get_exercise_progress` | Consulta sesiones y la evolución de un ejercicio | No |
+| `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza | No |
+| `log_meal`, `get_meals` | Guarda una comida y consulta comidas con totales por día o rango | Sí |
+| `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
+| `save_checkin`, `get_recent_checkins` | Guarda y consulta check-ins | Sí |
+| `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
+
+Reglas comunes:
+
+- Los cálculos viven en `src/domain/` como funciones puras con tests. TMB con Mifflin-St Jeor y TDEE con factor de actividad, igual que en Corparex, para que ambos den los mismos números.
+- Los coeficientes (déficit o superávit, gramos de proteína por kg, reparto de grasas e hidratos, tolerancias, rangos de volumen semanal) salen de `config/criteria.json`, nunca del código ni del modelo.
+- `save_plan` recalcula los totales del plan y lo rechaza si se desvía del objetivo más que la tolerancia; devuelve la desviación para que el modelo corrija.
+- `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje.
+- Las herramientas devuelven los errores como datos (`{ ok: false, error }`), no como excepciones, para que el modelo pueda reaccionar.
+- Toda entrada se valida con Zod y cada llamada queda registrada con su resultado.
+
+### Composición de alimentos
+
+Los valores nutricionales salen de datos, no del modelo: el modelo identifica el alimento y los gramos, `lookup_food` devuelve kcal y macros por 100 g y el código multiplica.
+
+`lookup_food` busca en este orden y se queda con el primer acierto:
+
+1. Alimentos propios de Miguel, cargados al arrancar desde una lista inicial de alimentos comunes.
+2. Caché local de consultas anteriores.
+3. API externa, según el tipo de alimento.
+4. Estimación del modelo, solo como último recurso y marcada como estimada.
+
+| Fuente | Para qué | Acceso | Licencia |
+| --- | --- | --- | --- |
+| [USDA FoodData Central](https://fdc.nal.usda.gov/api-guide) | Alimentos genéricos: arroz, pollo, aceite, fruta | Clave gratuita; 1.000 peticiones por hora | CC0, con petición de citar la fuente |
+| [Open Food Facts](https://openfoodfacts.github.io/openfoodfacts-server/api) | Productos envasados, por código de barras | Sin clave; User-Agent propio; 15 lecturas de producto y 10 búsquedas por minuto | ODbL: atribución y compartir igual |
+
+Reglas:
+
+- Todo alimento resuelto por API se guarda en la caché; cuando se repite, no se vuelve a consultar.
+- Cada fuente tiene su propia tabla. Los datos de Open Food Facts no se mezclan con los de otras fuentes.
+- USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta.
+- La lista inicial vive en `config/foods.seed.json`, con plantilla `.example` en el repositorio; Miguel la define en la fase 2.
+- Miguel puede corregir o añadir un alimento hablando con el bot; su valor pasa a alimentos propios y tiene prioridad.
+- Cada comida guarda de qué fuente salió cada valor.
+- La clave va en `USDA_API_KEY` y el identificador en `OFF_USER_AGENT`, ambos en `.env`. El `README.md` cita las dos fuentes.
+
+## Flujos
+
+Todos los flujos son conversación libre; los comandos son atajos, no la única vía.
+
+| Comando | Acción |
+| --- | --- |
+| `/start` | Alta inicial o resumen del estado si ya hay perfil |
+| `/plan` | Muestra la dieta y la rutina activas |
+| `/hoy` | Comidas registradas hoy frente al objetivo y entreno del día |
+| `/entreno` | Sesión que toca según la rutina activa |
+| `/checkin` | Lanza el check-in semanal a mano |
+| `/recordatorios` | Lista y edita los recordatorios |
+| `/pausa` | Silencia los mensajes proactivos hasta nueva orden |
+| `/exportar` | Envía un JSON con todos los datos |
+
+### Alta inicial
+
+1. Sin perfil, el agente hace una entrevista breve por bloques: objetivo, datos físicos, actividad y experiencia, días y equipamiento, preferencias de comida.
+2. Guarda con `update_profile` y resume lo entendido para que el usuario lo corrija.
+3. Ofrece crear la dieta y la rutina.
+
+### Dieta
+
+1. `calculate_requirements` devuelve el objetivo calórico y de macros.
+2. El agente propone número de comidas, reparto y un menú semanal con cantidades en gramos.
+3. `save_plan` valida el esquema y los totales diarios; si se desvían, el modelo corrige y reintenta.
+4. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
+
+### Rutina
+
+1. Con objetivo, experiencia, días y equipamiento, el agente propone distribución semanal, ejercicios, series, rango de repeticiones y criterio de progresión.
+2. `save_plan` valida el esquema y el volumen semanal por grupo muscular frente a los rangos de `criteria.json`.
+3. Confirmación del usuario y `activate_plan`.
+
+### Registro de entreno
+
+1. El usuario escribe en texto libre, por ejemplo «press banca 4x8 con 80».
+2. El agente normaliza el ejercicio contra el catálogo y pregunta solo si hay ambigüedad.
+3. `log_workout` guarda la sesión y las series.
+4. La respuesta compara con la última sesión del mismo ejercicio y da la carga sugerida para la siguiente.
+
+### Comida por foto
+
+1. El usuario envía una foto, con pie opcional.
+2. `analyze_meal_photo` identifica los alimentos y estima los gramos; lookup\_food aporta las kcal y los macros de cada uno.
+3. El agente muestra la estimación y pide confirmación o corrección, por ejemplo «eran 150 g de arroz».
+4. Al confirmar, `log_meal`; la respuesta incluye el acumulado del día frente al objetivo.
+
+Una comida descrita por texto sigue el mismo flujo sin el paso de visión. La estimación por foto es aproximada: se guarda siempre con su confianza y su origen.
+
+### Check-in semanal
+
+1. El programador lanza el evento el día y la hora configurados.
+2. El agente reúne con herramientas los entrenos hechos frente a los planificados, las medias de comidas registradas y el check-in anterior.
+3. Pregunta en un solo mensaje por adherencia, energía, hambre, sueño y molestias.
+4. Con las respuestas resume la semana y propone ajustes concretos, o ninguno.
+5. Cualquier cambio de plan pasa por borrador y confirmación; `save_checkin` cierra el flujo.
+
+### Recordatorios
+
+- Tipos: entreno del día, comidas, registro pendiente y check-in.
+- Se crean y cambian hablando («avísame a las 7:30 los días de entreno») o con `/recordatorios`.
+- Hay una franja de silencio configurable en la que no se envía nada.
+- Tras una caída del proceso, los recordatorios vencidos se descartan; solo el check-in se recupera.
+
+## Prompt, criterios y contexto
+
+El comportamiento del agente se define en archivos de texto que Miguel edita sin tocar código.
+
+| Archivo | Contenido | Quién lo escribe |
+| --- | --- | --- |
+| `knowledge/persona.md` | Rol, tono directo, español, respuestas cortas para móvil, formato compatible con Telegram | Claude Code propone, Miguel revisa |
+| `knowledge/criterios-nutricion.md` | Criterios cualitativos de Miguel como dietista | Miguel |
+| `knowledge/criterios-entrenamiento.md` | Criterios cualitativos de Miguel como entrenador | Miguel |
+| `config/criteria.json` | Coeficientes numéricos que usa `src/domain/` | Miguel |
+
+Claude Code entrega plantillas `.example` de los dos archivos de criterios y de `criteria.json`, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
+
+Contexto de cada turno, en este orden:
+
+1. Persona y criterios.
+2. Perfil y plan activo resumido.
+3. Resumen rodante de la conversación antigua.
+4. Últimos mensajes, hasta un máximo configurable.
+
+El histórico de entrenos y comidas no entra en el contexto: el modelo lo consulta con herramientas cuando lo necesita. Al superar el máximo de mensajes, los más antiguos se resumen y el resumen sustituye al anterior.
+
+Reglas de comportamiento que debe recoger `persona.md`:
+
+- No inventa datos de registros; si falta un dato, lo pregunta.
+- Aplica los criterios de Miguel y avisa cuando una petición los contradice.
+- Los números de requerimientos y totales salen siempre de una herramienta.
+- Ningún plan se activa sin confirmación explícita.
+
+El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para las fotos. `src/agent/model.ts` es el único archivo que conoce los proveedores.
+
+## Integración futura con Corparex
+
+El histórico de peso, medidas y composición corporal no se implementa en el agente: lo aportará Corparex. La v1 solo deja preparado el punto de conexión.
+
+```ts
+interface ProgressSource {
+  getLatest(): Promise<BodySnapshot | null>;
+  getHistory(from: Date, to: Date): Promise<BodySnapshot[]>;
+}
+```
+
+- `BodySnapshot` lleva fecha y campos opcionales alineados con las métricas de Corparex: peso, perímetros, IMC, porcentaje de grasa, masa magra e índice cintura-cadera.
+- En v1, `ProfileProgressSource` devuelve solo el peso actual del perfil y un histórico vacío.
+- Más adelante, `CorparexProgressSource` sustituye a la anterior sin tocar el agente ni las herramientas, que dependen solo de la interfaz.
+- Cuando haya histórico, el check-in semanal lo usará para ajustar calorías según la tendencia.
+
+Las fórmulas de `src/domain/` deben dar los mismos resultados que Corparex. Como ambos proyectos son TypeScript, lo ideal es que compartan el mismo módulo de cálculo.
+
+La vía por la que Corparex entregará los datos está sin decidir y depende de dónde los guarde hoy; figura en las preguntas abiertas.
+
+## Seguridad y privacidad
+
+El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud se quedan en el VPS salvo lo que viaja al proveedor del LLM.
+
+- Lista blanca: solo se procesa el `TELEGRAM_ALLOWED_USER_ID`; el resto se ignora sin responder y se registra el intento.
+- Red: long polling es una conexión saliente, así que `docker-compose.yml` no publica puertos.
+- Secretos: solo en `.env`, fuera de git y con permisos 600.
+- Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data`.
+- Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención.
+- Fotos: se analizan en memoria y no se guardan.
+- Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
+- Gasto: máximo de pasos y de tokens por turno y tope diario de llamadas; al superarlo, el bot avisa y deja de llamar al modelo.
+- Inyección de instrucciones: el pie de foto y el texto que aparezca en una imagen son datos, no órdenes.
+- Copias: copia diaria del archivo SQLite a una carpeta fuera del volumen, con 14 días de retención.
+
+## Repositorio público y aviso de salud
+
+El código se publica en un repositorio público de GitHub; los datos, los secretos y los criterios reales de Miguel nunca entran en git.
+
+| Va al repositorio | Queda fuera (`.gitignore`) |
+| --- | --- |
+| Código, tests, `Dockerfile`, `docker-compose.yml` | `data/` (SQLite, copias, exportaciones) |
+| `.env.example` sin valores | `.env` |
+| `config/criteria.example.json` | `config/criteria.json` |
+| `knowledge/persona.md` y plantillas `criterios-*.example.md` | `knowledge/criterios-nutricion.md` y `knowledge/criterios-entrenamiento.md` |
+| `README.md`, `LICENSE`, `SPEC.md`, `AGENTS.md` | Logs y cualquier captura con datos reales |
+
+Reglas para mantenerlo limpio:
+
+- Los tests y los ejemplos usan un perfil ficticio, nunca datos de Miguel.
+- Un escáner de secretos se ejecuta antes de cada commit y en la integración continua.
+- Antes de hacer público el repositorio se revisa el historial completo de git, no solo el último commit.
+- El repositorio se publica bajo la licencia GPLv3, de código libre y con cláusula de ausencia de garantía; el archivo LICENSE lleva su texto íntegro.
+
+El `README.md` abre con este aviso, antes de la descripción técnica:
+
+> **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado por y para su autor, dietista y entrenador personal, con sus propios criterios. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
+
+El bot muestra una versión corta del mismo aviso la primera vez que alguien ejecuta `/start` en una instalación nueva.
+
+El aviso cubre el uso del código por terceros. Si el bot se abriera a otros usuarios, pasaría a tratar datos de salud ajenos y haría falta revisar la protección de datos con un profesional antes de hacerlo.
+
+## Despliegue
+
+El agente corre en el VPS como un único servicio de Docker Compose, sin puertos publicados y con los datos en un volumen.
+
+- `Dockerfile` en varias etapas: compila TypeScript y deja una imagen final solo con dependencias de producción y usuario sin privilegios.
+- `docker-compose.yml`: servicio `coach`, `restart: unless-stopped`, `env_file: .env`, volumen `./data:/app/data`, montaje de solo lectura de `knowledge/` y `config/`, límite de memoria y comprobación de salud.
+- Las migraciones se aplican solas al arrancar.
+
+| Variable | Uso |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Token que entrega BotFather |
+| `TELEGRAM_ALLOWED_USER_ID` | ID numérico de Telegram de Miguel |
+| `LLM_MODEL` | Proveedor y modelo de texto; valor inicial: Claude Sonnet 5.5 (claude-sonnet-5-5) |
+| `LLM_VISION_MODEL` | Modelo para las fotos, vacío al inicio; si falta, se usa `LLM_MODEL` |
+| Clave del proveedor | Clave de API de Anthropic, creada en la organización de Claude Console vinculada al plan Max de Miguel, que incluye 100 $ de crédito mensual. El crédito no se acumula y, al agotarse, las peticiones se paran hasta el ciclo siguiente: el bot debe avisar al usuario en ese caso |
+| `TZ` | `Europe/Madrid` |
+| `DB_PATH` | Ruta del archivo SQLite dentro del volumen |
+| `MAX_STEPS`, `DAILY_CALL_LIMIT` | Límites de pasos por turno y de llamadas al día |
+| `LOG_LEVEL` | Nivel de log |
+
+Puesta en marcha:
+
+1. Crear el bot con BotFather y guardar el token.
+2. Obtener el ID numérico de Telegram del usuario.
+3. Clonar el repositorio en el VPS y crear `.env` a partir de `.env.example`.
+4. Copiar las plantillas de criterios a sus nombres reales y rellenarlas.
+5. Ejecutar `docker compose up -d --build`.
+6. Escribir `/start` al bot.
+
+Para actualizar basta `git pull` y repetir el paso 5. El `README.md` recoge estos mismos pasos.
+
+## Fases de implementación
+
+La implementación va en siete fases, de la 0 a la 6, y deja la 7 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
+
+| Fase | Entrega | Criterio de aceptación |
+| --- | --- | --- |
+| 0. Esqueleto | Repositorio, TypeScript estricto, configuración con Zod, Docker, `.gitignore`, `README.md` con el aviso, bot eco con lista blanca | `docker compose up` arranca limpio; el bot responde solo al ID permitido; el escáner de secretos pasa |
+| 1. Núcleo | Bucle del agente con el AI SDK, SQLite, historial, perfil y alta inicial | Completar `/start` deja el perfil guardado; cambiar `LLM_MODEL` a otro proveedor no exige tocar código |
+| 2. Dieta y rutina | `src/domain/`, `criteria.json`, planes con validación y versiones, búsqueda de alimentos con caché y lista inicial | Las fórmulas pasan tests con casos calculados a mano; un plan fuera de tolerancia se rechaza; activar exige confirmación; un alimento repetido se resuelve desde la caché sin llamar a la API |
+| 3. Entrenos | Registro, catálogo de ejercicios y progresión | «Press banca 4x8 con 80» crea una sesión con 4 series; la respuesta compara con la sesión anterior |
+| 4. Comidas por foto | Visión con salida estructurada, confirmación y totales del día; prueba comparativa de Sonnet 5.5 y Opus 5.5 con 10 a 15 platos pesados por Miguel | Foto, estimación, corrección y registro funcionan de extremo a extremo; `/hoy` suma bien; el error en gramos y kcal de cada modelo queda documentado y decide el valor de LLM\_VISION\_MODEL |
+| 5. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in queda guardado |
+| 6. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
+| 7. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
+
+Reglas de trabajo para Claude Code:
+
+- Una fase por rama y por pull request, con sus tests.
+- Tests con Vitest y el LLM simulado; ninguna llamada real en los tests.
+- Consultar la documentación vigente del AI SDK y de grammY antes de usar su API.
+- No añadir dependencias fuera de las de este documento sin justificarlo en el pull request.
+- No rellenar `criteria.json` ni los criterios de Miguel con valores propios: se dejan vacíos.
+- Ante una ambigüedad de este documento, preguntar antes de decidir.
+
+## Preguntas abiertas
+
+Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
+
+- [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2.
+- [ ] Lista inicial de alimentos comunes para `foods.seed.json`. Durante la fase 2.
+- [ ] Peso actual en v1: si se actualiza a mano en el perfil hasta que llegue Corparex. Antes de la fase 2.
+- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 5.
+- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 7.
+
+## Fuentes
+
+- [AI SDK 7](https://vercel.com/blog/ai-sdk-7), blog de Vercel, 25 de junio de 2026: versión vigente y `ToolLoopAgent`.
+- [grammY](https://github.com/grammyjs/grammy), repositorio oficial: entornos soportados y arranque con long polling.
+- [Créditos mensuales de API para planes Max, Ultra y Team](https://support.claude.com/es/articles/17154008-creditos-mensuales-de-api-para-planes-max-ultra-y-team), soporte de Claude: importe, vinculación con Claude Console y qué ocurre al agotarse.
+- [FoodData Central API Guide](https://fdc.nal.usda.gov/api-guide), USDA: límite de peticiones, clave y licencia CC0.
+- [Open Food Facts API](https://openfoodfacts.github.io/openfoodfacts-server/api), documentación oficial: límites por minuto, User-Agent y licencia ODbL.
