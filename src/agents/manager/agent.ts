@@ -5,6 +5,9 @@ import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
 import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
 import type { GoalPhases } from "../../domain/goal-phases.ts";
+import type { Criteria } from "../../domain/criteria.ts";
+import type { Goal } from "../../domain/goals.ts";
+import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -43,11 +46,30 @@ export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
   return { title: "Objetivo por fases", body: [`Objetivo final: ${goalPhases.finalGoal}`, ...phases].join("\n") };
 }
 
+const STATUS_LABEL: Partial<Record<Goal["status"], string>> = {
+  proposed: "propuesto, pendiente de confirmar",
+  active: "activo",
+};
+
+export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section {
+  const lines = goals.map(
+    (g) =>
+      `- #${g.id} ${g.metric}: de ${g.startValue} a ${g.targetValue} ${g.unit} antes del ${g.deadline} ` +
+      `(${STATUS_LABEL[g.status] ?? g.status})`,
+  );
+  if (lines.length === 0) lines.push("Sin objetivos todavía.");
+  if (!criteriaAvailable) lines.push("Faltan los criterios del autor: aún no se pueden fijar objetivos SMART.");
+  return { title: "Objetivos SMART", body: lines.join("\n") };
+}
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
   goalPhases: GoalPhasesRepo;
+  goals: GoalsRepo;
+  /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
+  criteria: Criteria | null;
   knowledge: AgentKnowledge;
   logger: Logger;
   maxSteps: number;
@@ -64,14 +86,16 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, knowledge, logger, maxSteps, historyMaxMessages, timezone } =
-    deps;
+  const { model, profiles, messages, goalPhases, goals, criteria, knowledge, logger } = deps;
+  const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
-  const tools = createTools({ profiles, goalPhases, logger });
 
   return {
     async runTurn(text: string): Promise<string> {
       const startedAt = Date.now();
+      const turnStartedAt = now();
+      // Built per turn: goal confirmation compares against when this turn began.
+      const tools = createTools({ profiles, goalPhases, goals, criteria, logger, turnStartedAt });
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
 
       // If summarizing failed, the window still never exceeds the configured size.
@@ -81,13 +105,14 @@ export function createAgent(deps: AgentDeps): Agent {
         sections: [
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
+          goalsSection(goals.listCurrent(), criteria !== null),
           { title: "Plan activo", body: "Sin plan activo: la dieta y la rutina llegan con los especialistas." },
           {
             title: "Resumen de la conversación anterior",
             body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",
           },
         ],
-        now: now(),
+        now: turnStartedAt,
         timezone,
       });
 

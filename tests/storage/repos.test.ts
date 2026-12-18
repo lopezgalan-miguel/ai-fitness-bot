@@ -5,6 +5,7 @@ import { MessageRepo, startAtUserMessage } from "../../src/storage/repos/message
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -124,5 +125,36 @@ describe("GoalPhasesRepo", () => {
   it("refuses invalid phases", () => {
     const repo = new GoalPhasesRepo(openDatabase(":memory:"), USER_ID);
     expect(() => repo.save({ finalGoal: "x", phases: [], activePhase: 0 })).toThrow();
+  });
+});
+
+describe("GoalsRepo", () => {
+  const proposal = {
+    agent: "manager" as const,
+    phaseIndex: 0,
+    metric: "weight",
+    startValue: 80,
+    targetValue: 76,
+    unit: "kg",
+    deadline: "2026-03-01",
+  };
+
+  it("stores a proposal and activates it, replacing the previous active goal of the same agent", () => {
+    const repo = new GoalsRepo(openDatabase(":memory:"), USER_ID);
+    const first = repo.propose(proposal, new Date("2026-01-01T10:00:00Z"));
+    expect(repo.get(first)).toMatchObject({ status: "proposed", confirmedAt: null, ...proposal });
+    repo.activate(first, new Date("2026-01-01T11:00:00Z"));
+    const second = repo.propose({ ...proposal, targetValue: 75 }, new Date("2026-01-02T10:00:00Z"));
+    repo.activate(second, new Date("2026-01-02T11:00:00Z"));
+
+    expect(repo.get(first)?.status).toBe("replaced");
+    expect(repo.get(second)).toMatchObject({ status: "active", confirmedAt: "2026-01-02T11:00:00.000Z" });
+    expect(repo.listCurrent().map((g) => g.id)).toEqual([second]);
+  });
+
+  it("returns null for a goal of another user", () => {
+    const db = openDatabase(":memory:");
+    const id = new GoalsRepo(db, USER_ID).propose(proposal);
+    expect(new GoalsRepo(db, 333333333).get(id)).toBeNull();
   });
 });

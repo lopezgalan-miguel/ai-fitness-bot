@@ -1,0 +1,138 @@
+import { tool } from "ai";
+import { z } from "zod";
+import type { Criteria } from "../../../domain/criteria.ts";
+import { checkWeightGoal, managerGoalInputSchema, type Goal, type ManagerGoalInput } from "../../../domain/goals.ts";
+import type { Logger } from "../../../logger.ts";
+import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import type { ToolResult } from "../../shared/types.ts";
+
+export type GoalToolDeps = {
+  profiles: ProfileRepo;
+  goalPhases: GoalPhasesRepo;
+  goals: GoalsRepo;
+  /** null while config/criteria.json is missing or invalid. */
+  criteria: Criteria | null;
+  logger: Logger;
+  /** When the current turn began: a goal proposed before it is one the user has already seen. */
+  turnStartedAt: Date;
+};
+
+export const MISSING_CRITERIA_ERROR =
+  "Faltan los criterios del autor (config/criteria.json), así que todavía no se pueden fijar objetivos. " +
+  "Díselo al usuario y sigue con lo demás.";
+
+function failed(deps: GoalToolDeps, toolName: string, error: unknown, message: string) {
+  deps.logger.error("tool_failed", { tool: toolName, detail: (error as Error).message });
+  return { ok: false as const, error: message };
+}
+
+export function proposeGoal(
+  deps: GoalToolDeps,
+  input: ManagerGoalInput,
+): ToolResult<{ goal: Goal; weeklyRatePct: number }> {
+  const parsed = managerGoalInputSchema.safeParse(input);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`);
+    deps.logger.info("tool_called", { tool: "propose_goal", ok: false });
+    return { ok: false, error: `Objetivo no válido. ${issues.join("; ")}` };
+  }
+  if (deps.criteria === null) {
+    deps.logger.info("tool_called", { tool: "propose_goal", ok: false, reason: "missing_criteria" });
+    return { ok: false, error: MISSING_CRITERIA_ERROR };
+  }
+  try {
+    const phases = deps.goalPhases.get();
+    if (phases === null) return { ok: false, error: "Primero acuerda y guarda las fases del objetivo." };
+    const startKg = deps.profiles.get()?.weightKg;
+    if (startKg === undefined) return { ok: false, error: "Falta el peso actual del usuario en el perfil." };
+
+    const today = deps.turnStartedAt.toISOString().slice(0, 10);
+    const check = checkWeightGoal({
+      startKg,
+      targetKg: parsed.data.targetWeightKg,
+      today,
+      deadline: parsed.data.deadline,
+      limits: deps.criteria.goals,
+    });
+    if (!check.ok) {
+      deps.logger.info("tool_called", { tool: "propose_goal", ok: false, reason: "not_achievable" });
+      return { ok: false, error: check.error };
+    }
+    const id = deps.goals.propose(
+      {
+        agent: "manager",
+        phaseIndex: phases.activePhase,
+        metric: "weight",
+        startValue: startKg,
+        targetValue: parsed.data.targetWeightKg,
+        unit: "kg",
+        deadline: parsed.data.deadline,
+      },
+      deps.turnStartedAt,
+    );
+    deps.logger.info("tool_called", { tool: "propose_goal", ok: true });
+    return { ok: true, goal: deps.goals.get(id) as Goal, weeklyRatePct: check.weeklyRatePct };
+  } catch (error) {
+    return failed(deps, "propose_goal", error, "No se pudo guardar la propuesta de objetivo.");
+  }
+}
+
+export function confirmGoal(deps: GoalToolDeps, input: { goalId: number }): ToolResult<{ goal: Goal }> {
+  try {
+    const goal = deps.goals.get(input.goalId);
+    if (goal === null || goal.status !== "proposed") {
+      deps.logger.info("tool_called", { tool: "confirm_goal", ok: false });
+      return { ok: false, error: "No hay ninguna propuesta de objetivo con ese id." };
+    }
+    if (Date.parse(goal.proposedAt) >= deps.turnStartedAt.getTime()) {
+      deps.logger.info("tool_called", { tool: "confirm_goal", ok: false, reason: "same_turn" });
+      return {
+        ok: false,
+        error: "El objetivo se acaba de proponer: preséntaselo al usuario y espera a que lo confirme.",
+      };
+    }
+    deps.goals.activate(goal.id, deps.turnStartedAt);
+    deps.logger.info("tool_called", { tool: "confirm_goal", ok: true });
+    return { ok: true, goal: deps.goals.get(goal.id) as Goal };
+  } catch (error) {
+    return failed(deps, "confirm_goal", error, "No se pudo confirmar el objetivo.");
+  }
+}
+
+export function getGoals(deps: GoalToolDeps): ToolResult<{ goals: Goal[] }> {
+  try {
+    deps.logger.info("tool_called", { tool: "get_goals", ok: true });
+    return { ok: true, goals: deps.goals.listCurrent() };
+  } catch (error) {
+    return failed(deps, "get_goals", error, "No se pudieron leer los objetivos.");
+  }
+}
+
+export const goalTools = (deps: GoalToolDeps) => ({
+  propose_goal: tool({
+    description:
+      "Propone el objetivo SMART de la fase activa: peso objetivo en kg y fecha límite (AAAA-MM-DD), " +
+      "normalmente el fin de la fase. El peso de partida sale del perfil. Valida que el ritmo sea " +
+      "alcanzable según los criterios del autor y lo guarda como propuesta, sin fijarlo. Después, " +
+      "preséntaselo al usuario con el ritmo semanal y pide su confirmación.",
+    inputSchema: z.object({
+      targetWeightKg: z.number().describe("Peso objetivo en kg"),
+      deadline: z.string().describe("Fecha límite AAAA-MM-DD"),
+    }),
+    execute: async (input) => proposeGoal(deps, input),
+  }),
+  confirm_goal: tool({
+    description:
+      "Fija un objetivo propuesto. Úsala solo cuando el usuario haya confirmado de forma explícita, " +
+      "en su último mensaje, una propuesta que ya vio en un mensaje anterior.",
+    inputSchema: z.object({ goalId: z.number().int().describe("Id de la propuesta") }),
+    execute: async (input) => confirmGoal(deps, input),
+  }),
+  get_goals: tool({
+    description: "Lista los objetivos propuestos y activos del usuario.",
+    inputSchema: z.object({}),
+    execute: async () => getGoals(deps),
+  }),
+});

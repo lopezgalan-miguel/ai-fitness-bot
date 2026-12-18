@@ -3,6 +3,7 @@ import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
 
 /** Fictitious user id for the tests. */
@@ -70,10 +71,20 @@ describe("updateProfile", () => {
 
 describe("createTools", () => {
   it("exposes the manager's tools with input schemas", () => {
-    const tools = createTools({ ...deps, goalPhases: new GoalPhasesRepo(openDatabase(":memory:"), USER_ID) });
+    const db = openDatabase(":memory:");
+    const tools = createTools({
+      ...deps,
+      goalPhases: new GoalPhasesRepo(db, USER_ID),
+      goals: new GoalsRepo(db, USER_ID),
+      criteria: null,
+      turnStartedAt: new Date(),
+    });
     expect(Object.keys(tools).sort()).toEqual([
+      "confirm_goal",
       "get_goal_phases",
+      "get_goals",
       "get_profile",
+      "propose_goal",
       "set_goal_phases",
       "update_profile",
     ]);

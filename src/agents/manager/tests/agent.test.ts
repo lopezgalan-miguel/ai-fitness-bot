@@ -5,6 +5,7 @@ import { openDatabase } from "../../../storage/db.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -20,6 +21,8 @@ beforeEach(() => {
     profiles: new ProfileRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
     goalPhases: new GoalPhasesRepo(db, USER_ID),
+    goals: new GoalsRepo(db, USER_ID),
+    criteria: { goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 } },
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,
@@ -90,6 +93,30 @@ describe("runTurn", () => {
     const model = scriptedModel([textResult("ok")]);
     await createAgent({ ...base, model }).runTurn("hola");
     expect(systemPromptOf(model, 0)).toMatch(/Sin fases/);
+  });
+
+  it("only fixes a SMART goal after the user confirms it in a later turn", async () => {
+    base.profiles.save({ weightKg: 80 });
+    base.goalPhases.save({ finalGoal: "Perder grasa", phases: [{ name: "Definición", focus: "Déficit" }] });
+    let clock = new Date("2026-01-01T10:00:00Z");
+    const deps = { ...base, now: () => clock };
+
+    // Turn 1: the model proposes and, wrongly, tries to confirm straight away.
+    const first = scriptedModel([
+      toolCallResult("propose_goal", { targetWeightKg: 76, deadline: "2026-02-26" }),
+      toolCallResult("confirm_goal", { goalId: 1 }),
+      textResult("Te propongo llegar a 76 kg el 26 de febrero. ¿Te parece bien?"),
+    ]);
+    await createAgent({ ...deps, model: first }).runTurn("ponme un objetivo");
+    expect(base.goals.get(1)?.status).toBe("proposed");
+    expect(JSON.stringify(first.doGenerateCalls[2]?.prompt)).toContain("espera a que lo confirme");
+
+    // Turn 2: the user says yes, so the confirmation goes through.
+    clock = new Date("2026-01-01T10:05:00Z");
+    const second = scriptedModel([toolCallResult("confirm_goal", { goalId: 1 }), textResult("Hecho.")]);
+    await createAgent({ ...deps, model: second }).runTurn("Sí, adelante");
+    expect(base.goals.get(1)?.status).toBe("active");
+    expect(systemPromptOf(second, 0)).toMatch(/76 kg.*propuesto/);
   });
 
   it("stops at maxSteps and answers with a fallback when the model never finished", async () => {

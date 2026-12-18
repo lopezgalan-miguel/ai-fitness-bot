@@ -12,6 +12,8 @@ import { MessageRepo } from "./storage/repos/message-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
 import { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "./storage/repos/goals-repo.ts";
+import { loadCriteria } from "./domain/criteria.ts";
 import { applyProcessTimezone } from "./timezone.ts";
 
 function readConfig(): Config {
@@ -32,6 +34,10 @@ const logger = createLogger(config.logLevel);
 
 // knowledge/ sits next to src/ and dist/, so this works from both and from any cwd.
 const knowledge = loadManagerKnowledge(fileURLToPath(new URL("../knowledge", import.meta.url)));
+const criteria = loadCriteria(fileURLToPath(new URL("../config/criteria.json", import.meta.url)));
+if (!criteria.ok) {
+  logger.warn("criteria_unavailable", { reason: criteria.reason, detail: criteria.detail });
+}
 const db = openDatabase(config.dbPath);
 const profiles = new ProfileRepo(db, config.telegramAllowedUserId);
 const agent = createAgent({
@@ -39,6 +45,8 @@ const agent = createAgent({
   profiles,
   messages: new MessageRepo(db, config.telegramAllowedUserId),
   goalPhases: new GoalPhasesRepo(db, config.telegramAllowedUserId),
+  goals: new GoalsRepo(db, config.telegramAllowedUserId),
+  criteria: criteria.ok ? criteria.criteria : null,
   knowledge,
   logger,
   maxSteps: config.maxSteps,

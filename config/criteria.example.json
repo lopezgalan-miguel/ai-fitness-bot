@@ -1,0 +1,9 @@
+{
+  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART.",
+  "goals": {
+    "_maxWeeklyWeightLossPct": "Ritmo máximo de pérdida de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
+    "maxWeeklyWeightLossPct": null,
+    "_maxWeeklyWeightGainPct": "Ritmo máximo de ganancia de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
+    "maxWeeklyWeightGainPct": null
+  }
+}
