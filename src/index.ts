@@ -32,18 +32,18 @@ const logger = createLogger(config.logLevel);
 // knowledge/ sits next to src/ and dist/, so this works from both and from any cwd.
 const knowledge = loadManagerKnowledge(fileURLToPath(new URL("../knowledge", import.meta.url)));
 const db = openDatabase(config.dbPath);
-const profiles = new ProfileRepo(db);
+const profiles = new ProfileRepo(db, config.telegramAllowedUserId);
 const agent = createAgent({
   model: resolveModel(config.models.manager),
   profiles,
-  messages: new MessageRepo(db),
+  messages: new MessageRepo(db, config.telegramAllowedUserId),
   knowledge,
   logger,
   maxSteps: config.maxSteps,
   historyMaxMessages: config.historyMaxMessages,
   timezone: config.timezone,
 });
-const handler = createCoachHandler({ agent, settings: new SettingsRepo(db), logger });
+const handler = createCoachHandler({ agent, settings: new SettingsRepo(db, config.telegramAllowedUserId), logger });
 
 const channel = new TelegramChannel({
   token: config.telegramBotToken,

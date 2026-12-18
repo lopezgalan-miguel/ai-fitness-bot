@@ -30,20 +30,22 @@ export function startAtUserMessage(messages: StoredMessage[]): StoredMessage[] {
 
 export class MessageRepo {
   private readonly db: DatabaseSync;
+  private readonly userId: number;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, userId: number) {
     this.db = db;
+    this.userId = userId;
   }
 
   /** Appends the messages of one turn atomically. */
   append(messages: StoredMessageInput[], now: Date = new Date()): void {
     const insert = this.db.prepare(
-      "INSERT INTO messages (role, content, created_at, tokens) VALUES (?, ?, ?, ?)",
+      "INSERT INTO messages (user_id, role, content, created_at, tokens) VALUES (?, ?, ?, ?, ?)",
     );
     this.db.exec("BEGIN");
     try {
       for (const { role, message, tokens } of messages) {
-        insert.run(role, JSON.stringify(message), now.toISOString(), tokens ?? null);
+        insert.run(this.userId, role, JSON.stringify(message), now.toISOString(), tokens ?? null);
       }
       this.db.exec("COMMIT");
     } catch (error) {
@@ -56,8 +58,10 @@ export class MessageRepo {
   unsummarized(): StoredMessage[] {
     const coversUpTo = this.getSummary()?.coversUpToId ?? 0;
     return this.db
-      .prepare("SELECT id, role, content, created_at, tokens FROM messages WHERE id > ? ORDER BY id")
-      .all(coversUpTo)
+      .prepare(
+        "SELECT id, role, content, created_at, tokens FROM messages WHERE user_id = ? AND id > ? ORDER BY id",
+      )
+      .all(this.userId, coversUpTo)
       .map((row) => ({
         id: Number(row.id),
         role: row.role as MessageRole,
@@ -69,8 +73,8 @@ export class MessageRepo {
 
   getSummary(): ConversationSummary | null {
     const row = this.db
-      .prepare("SELECT text, covers_up_to_id, updated_at FROM conversation_summary WHERE id = 1")
-      .get();
+      .prepare("SELECT text, covers_up_to_id, updated_at FROM conversation_summary WHERE user_id = ?")
+      .get(this.userId);
     if (row === undefined) return null;
     return {
       text: String(row.text),
@@ -82,10 +86,10 @@ export class MessageRepo {
   saveSummary(text: string, coversUpToId: number, now: Date = new Date()): void {
     this.db
       .prepare(
-        `INSERT INTO conversation_summary (id, text, covers_up_to_id, updated_at) VALUES (1, ?, ?, ?)
-         ON CONFLICT (id) DO UPDATE SET text = excluded.text,
+        `INSERT INTO conversation_summary (user_id, text, covers_up_to_id, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET text = excluded.text,
            covers_up_to_id = excluded.covers_up_to_id, updated_at = excluded.updated_at`,
       )
-      .run(text, coversUpToId, now.toISOString());
+      .run(this.userId, text, coversUpToId, now.toISOString());
   }
 }

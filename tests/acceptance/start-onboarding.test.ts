@@ -12,6 +12,9 @@ import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 // Fictitious profile, never the author's data.
 const fictitiousProfile = {
   goal: "Ganar fuerza en seis meses",
@@ -25,12 +28,13 @@ const fictitiousProfile = {
   equipment: ["barra", "mancuernas"],
   foodPreferences: ["legumbres"],
   foodExclusions: [],
+  weeklyFoodBudgetEur: 60,
 };
 
 describe("onboarding through /start", () => {
   it("interviews the user and saves the profile", async () => {
     const db = openDatabase(":memory:");
-    const profiles = new ProfileRepo(db);
+    const profiles = new ProfileRepo(db, USER_ID);
     const logger = createLogger("error", () => {});
     const model = scriptedModel([
       toolCallResult("get_profile", {}),
@@ -41,7 +45,7 @@ describe("onboarding through /start", () => {
     const agent = createAgent({
       model,
       profiles,
-      messages: new MessageRepo(db),
+      messages: new MessageRepo(db, USER_ID),
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
       logger,
       maxSteps: 8,
@@ -55,7 +59,7 @@ describe("onboarding through /start", () => {
       logger,
       botConfig: telegram.botConfig,
     });
-    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db), logger }));
+    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), logger }));
 
     await channel.bot.handleUpdate(messageUpdate({ text: "/start" }));
     await channel.bot.handleUpdate(

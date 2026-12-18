@@ -6,6 +6,9 @@ import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 let lines: string[];
 let base: Omit<AgentDeps, "model">;
 
@@ -13,8 +16,8 @@ beforeEach(() => {
   const db = openDatabase(":memory:");
   lines = [];
   base = {
-    profiles: new ProfileRepo(db),
-    messages: new MessageRepo(db),
+    profiles: new ProfileRepo(db, USER_ID),
+    messages: new MessageRepo(db, USER_ID),
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,

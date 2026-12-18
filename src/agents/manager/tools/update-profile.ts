@@ -27,7 +27,7 @@ export const updateProfileTool = (deps: ToolDeps) =>
     description:
       "Guarda en el perfil los datos que el usuario ha dado. Envía solo los campos nuevos o " +
       "corregidos; los demás se conservan. Las listas se sustituyen enteras. Fechas en AAAA-MM-DD, " +
-      "altura en cm, peso en kg, días de entreno como mon…sun.",
+      "altura en cm, peso en kg, presupuesto semanal de comida en euros, días de entreno como mon…sun.",
     inputSchema: profileSchema,
     execute: async (patch) => updateProfile(deps, patch),
   });

@@ -34,6 +34,8 @@ export const profileSchema = z
     foodPreferences: textList,
     foodExclusions: textList,
     schedule: z.string().trim().min(1).max(500),
+    /** Weekly food budget in euros; the dietitian plans and builds the shopping list within it. */
+    weeklyFoodBudgetEur: z.number().min(0).max(1000),
   })
   .partial()
   .strict();
@@ -53,6 +55,7 @@ export const INTERVIEW_FIELDS = [
   "equipment",
   "foodPreferences",
   "foodExclusions",
+  "weeklyFoodBudgetEur",
 ] as const satisfies readonly (keyof Profile)[];
 
 /** Applies a partial update: given fields replace the old ones whole, lists included. */

@@ -6,6 +6,9 @@ import { openDatabase } from "../../../storage/db.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { scriptedModel, textResult } from "../../../../tests/helpers/mock-model.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 let messages: MessageRepo;
 const logger = createLogger("error", () => {});
 
@@ -21,7 +24,7 @@ function addExchanges(count: number) {
 const contents = () => messages.unsummarized().map((m) => (m.message as ModelMessage).content);
 
 beforeEach(() => {
-  messages = new MessageRepo(openDatabase(":memory:"));
+  messages = new MessageRepo(openDatabase(":memory:"), USER_ID);
 });
 
 describe("summarizeIfNeeded", () => {

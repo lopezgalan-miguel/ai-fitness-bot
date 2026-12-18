@@ -16,6 +16,8 @@ describe("profileSchema", () => {
     ["birthDate", "1990-13-01"],
     ["birthDate", "1899-12-31"],
     ["birthDate", "2027-01-01"],
+    ["weeklyFoodBudgetEur", -5],
+    ["weeklyFoodBudgetEur", 5000],
   ])("rejects %s=%j", (field, value) => {
     const result = profileSchema.safeParse({ [field]: value });
     expect(result.success).toBe(false);
@@ -45,7 +47,8 @@ describe("mergeProfile", () => {
 describe("missingProfileFields", () => {
   it("lists every interview field when there is no profile", () => {
     expect(missingProfileFields(null)).toContain("birthDate");
-    expect(missingProfileFields(null)).toHaveLength(11);
+    expect(missingProfileFields(null)).toContain("weeklyFoodBudgetEur");
+    expect(missingProfileFields(null)).toHaveLength(12);
   });
 
   it("treats an empty exclusions list as answered", () => {

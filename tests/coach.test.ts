@@ -7,6 +7,9 @@ import { createLogger } from "../src/logger.ts";
 import { openDatabase } from "../src/storage/db.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 const msg = (text: string): IncomingMessage => ({
   userId: 111111111,
   chatId: 111111111,
@@ -20,7 +23,7 @@ const logger = () => createLogger("debug", (line) => lines.push(line));
 const echoAgent: Agent = { runTurn: async (text) => `respuesta a ${text}` };
 
 beforeEach(() => {
-  settings = new SettingsRepo(openDatabase(":memory:"));
+  settings = new SettingsRepo(openDatabase(":memory:"), USER_ID);
   lines = [];
 });
 

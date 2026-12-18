@@ -4,13 +4,16 @@ import { openDatabase } from "../../../storage/db.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 let deps: ToolDeps;
 let lines: string[];
 
 beforeEach(() => {
   lines = [];
   deps = {
-    profiles: new ProfileRepo(openDatabase(":memory:")),
+    profiles: new ProfileRepo(openDatabase(":memory:"), USER_ID),
     logger: createLogger("debug", (line) => lines.push(line)),
   };
 });

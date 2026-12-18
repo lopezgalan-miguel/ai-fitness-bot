@@ -5,6 +5,9 @@ import { MessageRepo, startAtUserMessage } from "../../src/storage/repos/message
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
 const user = (text: string): ModelMessage => ({ role: "user", content: text });
 const assistant = (text: string): ModelMessage => ({ role: "assistant", content: text });
 const toolCall: ModelMessage = {
@@ -26,7 +29,7 @@ const toolResult: ModelMessage = {
 describe("ProfileRepo", () => {
   let repo: ProfileRepo;
   beforeEach(() => {
-    repo = new ProfileRepo(openDatabase(":memory:"));
+    repo = new ProfileRepo(openDatabase(":memory:"), USER_ID);
   });
 
   it("returns null before the first save", () => {
@@ -48,7 +51,7 @@ describe("ProfileRepo", () => {
 describe("MessageRepo", () => {
   let repo: MessageRepo;
   beforeEach(() => {
-    repo = new MessageRepo(openDatabase(":memory:"));
+    repo = new MessageRepo(openDatabase(":memory:"), USER_ID);
   });
 
   it("stores model messages with their role and returns them in order", () => {
@@ -95,7 +98,7 @@ describe("startAtUserMessage", () => {
 
 describe("SettingsRepo", () => {
   it("returns null for an unknown key and overwrites values", () => {
-    const repo = new SettingsRepo(openDatabase(":memory:"));
+    const repo = new SettingsRepo(openDatabase(":memory:"), USER_ID);
     expect(repo.get("x")).toBeNull();
     repo.set("x", "1");
     repo.set("x", "2");
