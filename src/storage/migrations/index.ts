@@ -1,0 +1,42 @@
+import type { DatabaseSync } from "node:sqlite";
+import { sql as initial } from "./001-initial.ts";
+
+type Migration = { version: number; sql: string };
+
+/**
+ * Numbered SQL migrations. They live in TypeScript modules so they reach `dist/`
+ * with the build. Append new ones; never edit an applied one.
+ */
+export const MIGRATIONS: readonly Migration[] = [{ version: 1, sql: initial }];
+
+/** Applies pending migrations in order, each in its own transaction. Returns the versions applied. */
+export function migrate(db: DatabaseSync): number[] {
+  db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  )`);
+  const applied = new Set(
+    db
+      .prepare("SELECT version FROM schema_migrations")
+      .all()
+      .map((row) => Number(row.version)),
+  );
+  const done: number[] = [];
+  for (const migration of MIGRATIONS) {
+    if (applied.has(migration.version)) continue;
+    db.exec("BEGIN");
+    try {
+      db.exec(migration.sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(
+        migration.version,
+        new Date().toISOString(),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    done.push(migration.version);
+  }
+  return done;
+}
