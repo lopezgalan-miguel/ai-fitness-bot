@@ -97,3 +97,39 @@
 - [ ] Imagen: comprobar que `node:sqlite` funciona sin avisos que rompan y que `knowledge/persona.md` llega al contenedor (montado en solo lectura por compose; copiado en la imagen como respaldo).
 - [ ] README: variables nuevas, elección de proveedor y modelo, plantillas de criterios.
 - [ ] Verificación: `typecheck`, `test`, `build`, `docker build`, gitleaks. PR.
+
+---
+
+## Ampliación por la spec del 18 de diciembre de 2026
+
+La fase 1 pasa a ser «Núcleo y manager». Aceptación: completar `/start` deja guardados el perfil y las fases; cambiar `LLM_MODEL` a otro proveedor no exige tocar código. Decisiones de Miguel: el prompt se reparte entre `knowledge/persona.md` (tono y reglas, lo edita él) y `src/agents/manager/prompt.md` (instrucciones técnicas, van con el código); sin `config/criteria.json` válido el bot arranca, pero fijar un objetivo SMART devuelve «faltan los criterios del autor».
+
+### Task 7: Reestructurar en `src/agents/`
+
+- [ ] `src/agent/model.ts` → `src/agents/shared/model.ts`; `context.ts` y `errors.ts` → `src/agents/shared/`; tipos comunes (`ToolResult`) → `src/agents/shared/types.ts`.
+- [ ] `agent.ts` y `summarizer.ts` → `src/agents/manager/`; herramientas → `src/agents/manager/tools/`; tests de cada agente → `src/agents/<agente>/tests/` (Vitest los incluye; la compilación los excluye).
+- [ ] `src/agents/manager/prompt.md` con las instrucciones técnicas (herramientas, entrevista, fases, objetivos); `persona.md` se queda con tono y reglas. El build copia los `.md` de `src/` a `dist/`.
+- [ ] Config: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, que caen a `LLM_MODEL`; las claves de todos los proveedores en uso son obligatorias.
+
+### Task 8: `user_id` en todas las tablas y presupuesto en el perfil
+
+- [ ] Migración 001 reescrita (ninguna base de datos real la ha aplicado): `user_id` en todas las tablas, las de fila única pasan a una fila por usuario. `user_id` es el ID de Telegram del usuario permitido. `schema_migrations` es metadato y queda fuera.
+- [ ] Los repositorios reciben el `userId` y filtran por él. Test: dos usuarios no ven los datos del otro.
+- [ ] Perfil: `weeklyFoodBudgetEur` opcional (0–1000), preguntado en el bloque de comida.
+
+### Task 9: Fases del objetivo
+
+- [ ] Tabla `goal_phases` (una fila por usuario): objetivo final, fases en JSON (`name`, `focus`, `approxWeeks` opcional) y fase activa.
+- [ ] Herramientas `get_goal_phases` y `set_goal_phases`: 1–6 fases, la primera queda activa; solo tras el acuerdo del usuario (descripción y prompt).
+- [ ] Contexto: el manager recibe las fases y la fase activa en sus instrucciones.
+
+### Task 10: Objetivos SMART del manager y criterios
+
+- [ ] `config/criteria.example.json` y su esquema en `src/domain/criteria.ts`, de momento con `goals.maxWeeklyWeightLossPct` y `goals.maxWeeklyWeightGainPct` (porcentaje del peso corporal por semana), vacíos. `loadCriteria(path)` devuelve los criterios o `null` con el motivo.
+- [ ] `src/domain/goals.ts`: esquema del objetivo (agente, fase, métrica, valor de partida, valor objetivo, unidad, fecha límite, estado) y `checkAchievable(...)` pura con tests calculados a mano.
+- [ ] Tabla `goals`; herramientas `propose_goal` (valida y guarda como `proposed`; el valor de partida sale del perfil, no del modelo) y `confirm_goal` (solo activa un objetivo propuesto en un turno anterior, como garantía de que el usuario lo ha visto). Sin criterios → `{ ok: false, error: "faltan los criterios del autor" }`.
+
+### Task 11: Aceptación, Docker y documentación
+
+- [ ] Test de aceptación: `/start` → entrevista → `update_profile` → `set_goal_phases` → perfil y fases guardados.
+- [ ] Imagen con `knowledge/` y los `prompt.md`; README y `.env.example` con los modelos por agente; verificación completa y PR.
