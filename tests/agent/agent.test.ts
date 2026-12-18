@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createAgent, INCOMPLETE_TURN_REPLY, type AgentDeps } from "../../src/agent/agent.ts";
+import { createLogger } from "../../src/logger.ts";
+import { openDatabase } from "../../src/storage/db.ts";
+import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
+import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
+import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
+
+let lines: string[];
+let base: Omit<AgentDeps, "model">;
+
+beforeEach(() => {
+  const db = openDatabase(":memory:");
+  lines = [];
+  base = {
+    profiles: new ProfileRepo(db),
+    messages: new MessageRepo(db),
+    knowledge: { persona: "PERSONA-DE-PRUEBA", nutritionCriteria: null, trainingCriteria: null },
+    logger: createLogger("debug", (line) => lines.push(line)),
+    maxSteps: 8,
+    historyMaxMessages: 30,
+    timezone: "Europe/Madrid",
+    now: () => new Date("2026-01-15T12:00:00Z"),
+  };
+});
+
+describe("runTurn", () => {
+  it("lets the model save the profile with a tool and returns its final text", async () => {
+    const model = scriptedModel([
+      toolCallResult("update_profile", { goal: "Ganar fuerza", heightCm: 178 }),
+      textResult("Apuntado. ¿Qué días puedes entrenar?"),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("Quiero ganar fuerza, mido 1,78");
+
+    expect(reply).toBe("Apuntado. ¿Qué días puedes entrenar?");
+    expect(base.profiles.get()).toEqual({ goal: "Ganar fuerza", heightCm: 178 });
+  });
+
+  it("stores the user message, the tool call, its result and the answer", async () => {
+    const model = scriptedModel([toolCallResult("get_profile", {}), textResult("Hola")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+
+    const stored = base.messages.unsummarized();
+    expect(stored.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    expect(stored[0]?.message).toEqual({ role: "user", content: "hola" });
+    expect(stored.at(-1)?.tokens).toBe(230);
+  });
+
+  it("sends the persona and the profile as instructions and the history as messages", async () => {
+    base.profiles.save({ goal: "Perder grasa" });
+    const first = scriptedModel([textResult("Primera respuesta")]);
+    await createAgent({ ...base, model: first }).runTurn("primer mensaje");
+
+    const second = scriptedModel([textResult("Segunda respuesta")]);
+    await createAgent({ ...base, model: second }).runTurn("segundo mensaje");
+
+    const system = systemPromptOf(second, 0);
+    expect(system).toContain("PERSONA-DE-PRUEBA");
+    expect(system).toContain("Perder grasa");
+    const prompt = second.doGenerateCalls[0]?.prompt ?? [];
+    const texts = JSON.stringify(prompt.filter((m) => m.role !== "system"));
+    expect(texts.indexOf("primer mensaje")).toBeLessThan(texts.indexOf("Primera respuesta"));
+    expect(texts.indexOf("Primera respuesta")).toBeLessThan(texts.indexOf("segundo mensaje"));
+  });
+
+  it("stops at maxSteps and answers with a fallback when the model never finished", async () => {
+    const model = scriptedModel([
+      toolCallResult("get_profile", {}),
+      toolCallResult("get_profile", {}),
+      toolCallResult("get_profile", {}),
+    ]);
+    const reply = await createAgent({ ...base, model, maxSteps: 2 }).runTurn("hola");
+    expect(model.doGenerateCalls).toHaveLength(2);
+    expect(reply).toBe(INCOMPLETE_TURN_REPLY);
+  });
+
+  it("logs steps, tokens and tool names without any message text", async () => {
+    const model = scriptedModel([
+      toolCallResult("update_profile", { goal: "texto-privado" }),
+      textResult("respuesta-privada"),
+    ]);
+    await createAgent({ ...base, model }).runTurn("mensaje-privado");
+
+    const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "turn_completed");
+    expect(entry).toMatchObject({ steps: 2, inputTokens: 200, outputTokens: 30, tools: ["update_profile"] });
+    const all = lines.join("");
+    for (const secret of ["texto-privado", "respuesta-privada", "mensaje-privado"]) {
+      expect(all).not.toContain(secret);
+    }
+  });
+
+  it("stores nothing when the model call fails", async () => {
+    const model = scriptedModel([]);
+    model.doGenerate = async () => {
+      throw new Error("boom");
+    };
+    await expect(createAgent({ ...base, model }).runTurn("hola")).rejects.toThrow();
+    expect(base.messages.unsummarized()).toEqual([]);
+  });
+});
