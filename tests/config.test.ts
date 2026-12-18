@@ -4,6 +4,8 @@ import { ConfigError, loadConfig } from "../src/config.ts";
 const validEnv = {
   TELEGRAM_BOT_TOKEN: "test-token",
   TELEGRAM_ALLOWED_USER_ID: "111111111",
+  LLM_MODEL: "anthropic:claude-sonnet-5-5",
+  ANTHROPIC_API_KEY: "test-key",
 };
 
 function configErrorOf(env: Record<string, string | undefined>): ConfigError {
@@ -24,6 +26,11 @@ describe("loadConfig", () => {
       logLevel: "info",
       timezone: "Europe/Madrid",
       heartbeatPath: "/tmp/ai-fitness-bot.heartbeat",
+      llmModel: "anthropic:claude-sonnet-5-5",
+      llmVisionModel: "anthropic:claude-sonnet-5-5",
+      dbPath: "data/coach.sqlite",
+      maxSteps: 8,
+      historyMaxMessages: 30,
     });
   });
 
@@ -71,6 +78,7 @@ describe("loadConfig", () => {
 
   it("lists every invalid variable at once", () => {
     expect(configErrorOf({ LOG_LEVEL: "verbose" }).variables.sort()).toEqual([
+      "LLM_MODEL",
       "LOG_LEVEL",
       "TELEGRAM_ALLOWED_USER_ID",
       "TELEGRAM_BOT_TOKEN",
@@ -79,8 +87,63 @@ describe("loadConfig", () => {
 
   it("never includes variable values in the error message", () => {
     const secret = "123456:SECRET-VALUE";
-    const error = configErrorOf({ TELEGRAM_BOT_TOKEN: secret, TELEGRAM_ALLOWED_USER_ID: secret });
+    const error = configErrorOf({ ...validEnv, TELEGRAM_BOT_TOKEN: secret, TELEGRAM_ALLOWED_USER_ID: secret });
     expect(error.message).not.toContain("SECRET-VALUE");
     expect(error.message).toContain("TELEGRAM_ALLOWED_USER_ID");
+  });
+
+  describe("language model", () => {
+    it.each(["", "claude-sonnet-5-5", "anthropic:", ":claude", "mistral:large"])(
+      "rejects LLM_MODEL=%j",
+      (value) => {
+        expect(configErrorOf({ ...validEnv, LLM_MODEL: value }).variables).toEqual(["LLM_MODEL"]);
+      },
+    );
+
+    it.each([
+      ["openai:gpt-test", "OPENAI_API_KEY"],
+      ["google:gemini-test", "GOOGLE_GENERATIVE_AI_API_KEY"],
+      ["anthropic:claude-test", "ANTHROPIC_API_KEY"],
+    ])("requires the key of the chosen provider for %s", (model, keyVar) => {
+      const env: Record<string, string> = { ...validEnv, LLM_MODEL: model };
+      delete env.ANTHROPIC_API_KEY;
+      expect(configErrorOf(env).variables).toEqual([keyVar]);
+    });
+
+    it("accepts another provider when its key is present", () => {
+      const config = loadConfig({ ...validEnv, LLM_MODEL: "openai:gpt-test", OPENAI_API_KEY: "k" });
+      expect(config.llmModel).toBe("openai:gpt-test");
+    });
+
+    it("uses its own vision model and requires that provider's key too", () => {
+      const env = { ...validEnv, LLM_VISION_MODEL: "google:gemini-test" };
+      expect(configErrorOf(env).variables).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY"]);
+      const config = loadConfig({ ...env, GOOGLE_GENERATIVE_AI_API_KEY: "k" });
+      expect(config.llmVisionModel).toBe("google:gemini-test");
+    });
+
+    it.each(["0", "-1", "abc", "1.5"])("rejects MAX_STEPS=%j", (value) => {
+      expect(configErrorOf({ ...validEnv, MAX_STEPS: value }).variables).toEqual(["MAX_STEPS"]);
+    });
+
+    it.each(["0", "3", "x"])("rejects HISTORY_MAX_MESSAGES=%j", (value) => {
+      expect(configErrorOf({ ...validEnv, HISTORY_MAX_MESSAGES: value }).variables).toEqual([
+        "HISTORY_MAX_MESSAGES",
+      ]);
+    });
+
+    it("reads DB_PATH, MAX_STEPS and HISTORY_MAX_MESSAGES", () => {
+      const config = loadConfig({
+        ...validEnv,
+        DB_PATH: "/app/data/test.sqlite",
+        MAX_STEPS: "5",
+        HISTORY_MAX_MESSAGES: "40",
+      });
+      expect([config.dbPath, config.maxSteps, config.historyMaxMessages]).toEqual([
+        "/app/data/test.sqlite",
+        5,
+        40,
+      ]);
+    });
   });
 });
