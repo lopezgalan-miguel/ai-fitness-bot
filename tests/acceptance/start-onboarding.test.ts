@@ -1,4 +1,4 @@
-// Phase 1 acceptance: completing /start leaves the profile saved.
+// Phase 1 acceptance: completing /start leaves the profile and the goal phases saved.
 import { describe, expect, it } from "vitest";
 import { createAgent, loadManagerKnowledge } from "../../src/agents/manager/agent.ts";
 import { TelegramChannel } from "../../src/channels/telegram.ts";
@@ -33,22 +33,33 @@ const fictitiousProfile = {
   weeklyFoodBudgetEur: 60,
 };
 
+const fictitiousPhases = {
+  finalGoal: "Ganar fuerza sin ganar grasa",
+  phases: [
+    { name: "Recomposición", focus: "Fuerza con mantenimiento calórico", approxWeeks: 12 },
+    { name: "Fuerza", focus: "Subir cargas con superávit ligero", approxWeeks: 12 },
+  ],
+};
+
 describe("onboarding through /start", () => {
-  it("interviews the user and saves the profile", async () => {
+  it("interviews the user and saves the profile and the goal phases", async () => {
     const db = openDatabase(":memory:");
     const profiles = new ProfileRepo(db, USER_ID);
+    const goalPhases = new GoalPhasesRepo(db, USER_ID);
     const logger = createLogger("error", () => {});
     const model = scriptedModel([
       toolCallResult("get_profile", {}),
       textResult("¡Hola! Vamos a crear tu perfil. ¿Cuál es tu objetivo?"),
       toolCallResult("update_profile", fictitiousProfile),
-      textResult("Perfil guardado. ¿Preparamos tu dieta y tu rutina?"),
+      textResult("Perfil guardado. Te propongo dos fases: recomposición y fuerza. ¿Te encajan?"),
+      toolCallResult("set_goal_phases", fictitiousPhases),
+      textResult("Fases guardadas. ¿Preparamos tu dieta y tu rutina?"),
     ]);
     const agent = createAgent({
       model,
       profiles,
       messages: new MessageRepo(db, USER_ID),
-      goalPhases: new GoalPhasesRepo(db, USER_ID),
+      goalPhases,
       goals: new GoalsRepo(db, USER_ID),
       criteria: null,
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
@@ -70,12 +81,15 @@ describe("onboarding through /start", () => {
     await channel.bot.handleUpdate(
       messageUpdate({ text: "Quiero ganar fuerza. Mujer, 10/04/1992, 1,68 y 61 kg..." }),
     );
+    await channel.bot.handleUpdate(messageUpdate({ text: "Sí, me encajan" }));
 
     const replies = telegram.sent().map((c) => c.payload.text);
     expect(replies[0]).toContain(START_DISCLAIMER);
     expect(replies[0]).toContain("¿Cuál es tu objetivo?");
-    expect(replies[1]).toBe("Perfil guardado. ¿Preparamos tu dieta y tu rutina?");
+    expect(replies[1]).toMatch(/dos fases/);
+    expect(replies[2]).toBe("Fases guardadas. ¿Preparamos tu dieta y tu rutina?");
     expect(profiles.get()).toEqual(fictitiousProfile);
+    expect(goalPhases.get()).toEqual({ ...fictitiousPhases, activePhase: 0 });
     expect(missingProfileFields(profiles.get())).toEqual([]);
     expect(systemPromptOf(model, 0)).toMatch(/Sin perfil/);
   });

@@ -6,7 +6,7 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 0 (esqueleto): el bot arranca, valida su configuración y responde con eco solo al usuario autorizado. El diseño completo está en [`SPEC.md`](SPEC.md) y el resto se construye por fases.
+Fase 1 (núcleo y manager): el bot conversa con un modelo de lenguaje, guarda el historial en SQLite y, con `/start`, hace el alta inicial. Recoge el perfil, acuerda el objetivo por fases y propone un objetivo SMART de peso para la fase activa, que solo se fija cuando el usuario lo confirma. El dietista y el entrenador llegan en las fases siguientes. El diseño completo está en [`SPEC.md`](SPEC.md).
 
 ## Qué hará
 
@@ -40,7 +40,13 @@ Requisitos: Docker con Docker Compose.
    chmod 600 .env
    ```
 
-   Rellena `TELEGRAM_BOT_TOKEN` y `TELEGRAM_ALLOWED_USER_ID`; el resto de variables llegan con las fases siguientes.
+   Rellena como mínimo:
+
+   - `TELEGRAM_BOT_TOKEN` y `TELEGRAM_ALLOWED_USER_ID`.
+   - `LLM_MODEL`, con el formato `proveedor:modelo`; por ejemplo `anthropic:claude-sonnet-5-5`. Los proveedores disponibles son `anthropic`, `openai` y `google`, y cambiar de uno a otro no exige tocar código.
+   - La clave del proveedor elegido: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GOOGLE_GENERATIVE_AI_API_KEY`.
+
+   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`; si falta alguno, usa `LLM_MODEL`. El resto de variables están explicadas en `.env.example`.
 4. Crea la carpeta de datos. En Linux, el contenedor corre con el usuario sin privilegios `node` (UID 1000), que debe poder escribir en ella:
 
    ```sh
@@ -48,15 +54,27 @@ Requisitos: Docker con Docker Compose.
    sudo chown 1000:1000 data
    ```
 
-5. Arranca el servicio:
+5. Copia las plantillas de criterios a sus nombres reales y rellénalas con los tuyos. Los archivos reales quedan fuera de git:
+
+   ```sh
+   cp config/criteria.example.json config/criteria.json
+   cp knowledge/criterios-nutricion.example.md knowledge/criterios-nutricion.md
+   cp knowledge/criterios-entrenamiento.example.md knowledge/criterios-entrenamiento.md
+   ```
+
+   Mientras `config/criteria.json` falte o no valide, el bot funciona pero no fija objetivos SMART, y lo avisa en el log al arrancar (`criteria_unavailable`).
+
+6. Arranca el servicio:
 
    ```sh
    docker compose up -d --build
    ```
 
-6. Escribe al bot desde tu cuenta de Telegram. En esta fase responde con el mismo texto; cualquier otra cuenta, grupo o canal se ignora sin respuesta.
+7. Escribe `/start` al bot desde tu cuenta de Telegram. La primera vez muestra un aviso breve y empieza el alta. Cualquier otra cuenta, grupo o canal se ignora sin respuesta.
 
-Para actualizar: `git pull` y repite el paso 5. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
+Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
+
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes) y en tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
@@ -67,7 +85,7 @@ Requisitos: Node 26 LTS (ver `.nvmrc`) y npm.
 ```sh
 npm install
 npm run hooks:install   # activa el escáner de secretos antes de cada commit
-npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos
+npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos (modelo simulado)
 npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
 ```
