@@ -1,6 +1,6 @@
 # ai-fitness-bot
 
-Agente de IA preparador físico personal por Telegram, para un único usuario. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
+Equipo de agentes de preparación física por Telegram, para un único usuario: un manager que coordina a un dietista y a un entrenador personal. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
 
 ## Reglas de trabajo
 
@@ -16,7 +16,12 @@ Agente de IA preparador físico personal por Telegram, para un único usuario. L
 - Los criterios profesionales son del autor. No rellenes `config/criteria.json`, `config/foods.seed.json` ni los archivos de criterios con valores propios: entrega solo las plantillas `.example` vacías.
 - Ningún plan se activa sin confirmación explícita del usuario.
 - El bot solo atiende al `TELEGRAM_ALLOWED_USER_ID`.
-- `src/agent/model.ts` es el único archivo que conoce los proveedores del modelo de lenguaje.
+- `src/agents/shared/model.ts` es el único archivo que conoce los proveedores del modelo de lenguaje.
+- Cada agente vive en su carpeta dentro de `src/agents/`, con su definición, su prompt, sus herramientas y sus tests.
+- Los especialistas se invocan como herramientas del manager, con entrada y salida estructuradas. Hay un solo nivel de delegación y los agentes no conversan entre sí.
+- Los objetivos SMART se validan por esquema y contra `config/criteria.json`; ninguno se fija sin confirmación del usuario.
+- Qué alimento es alternativa de otro lo deciden los grupos de intercambio del autor, no el modelo.
+- Todas las tablas llevan `user_id`, aunque la v1 tenga un solo usuario.
 
 ## Repositorio público
 

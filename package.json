@@ -9,7 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "start": "node dist/index.js",
@@ -17,6 +17,10 @@
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.125",
+    "@ai-sdk/google": "^4.0.145",
+    "@ai-sdk/openai": "^4.0.140",
+    "ai": "^7.1.14",
     "grammy": "^1.48.0",
     "zod": "^4.6.7"
   },

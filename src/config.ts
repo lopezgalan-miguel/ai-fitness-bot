@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_HEARTBEAT_PATH } from "./health.ts";
 import { isValidTimezone } from "./timezone.ts";
+import { PROVIDER_KEY_ENV, providerOf } from "./agents/shared/model.ts";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -11,10 +12,28 @@ export type Config = {
   logLevel: LogLevel;
   timezone: string;
   heartbeatPath: string;
+  /** `provider:model` per agent; each falls back to LLM_MODEL. */
+  models: { manager: string; dietitian: string; trainer: string; vision: string };
+  dbPath: string;
+  maxSteps: number;
+  historyMaxMessages: number;
 };
 
 /** An empty variable in `.env` (`LOG_LEVEL=`) counts as unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
+
+const positiveInt = (min: number, fallback: number) =>
+  z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .regex(/^\d+$/)
+      .transform(Number)
+      .pipe(z.number().int().min(min))
+      .default(fallback),
+  );
+
+const modelId = z.string().refine((id) => providerOf(id) !== null);
 
 const envSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().trim().min(1),
@@ -29,7 +48,30 @@ const envSchema = z.object({
     emptyAsUnset,
     z.string().default(DEFAULT_HEARTBEAT_PATH),
   ),
+  LLM_MODEL: modelId,
+  LLM_MODEL_MANAGER: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_MODEL_DIETITIAN: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_MODEL_TRAINER: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
+  DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
+  MAX_STEPS: positiveInt(1, 8),
+  HISTORY_MAX_MESSAGES: positiveInt(10, 30),
 });
+
+/** The API key of every provider in use must be set; the provider package reads it from the environment. */
+function missingProviderKeys(
+  env: Record<string, string | undefined>,
+  models: (string | undefined)[],
+): string[] {
+  const keys = new Set<string>();
+  for (const model of models) {
+    const provider = model === undefined ? null : providerOf(model);
+    if (provider === null) continue;
+    const keyVar = PROVIDER_KEY_ENV[provider];
+    if (!env[keyVar]?.trim()) keys.add(keyVar);
+  }
+  return [...keys];
+}
 
 /** Invalid environment. The message names the variables, never their values. */
 export class ConfigError extends Error {
@@ -49,11 +91,23 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     throw new ConfigError(variables);
   }
   const parsed = result.data;
+  const models = {
+    manager: parsed.LLM_MODEL_MANAGER ?? parsed.LLM_MODEL,
+    dietitian: parsed.LLM_MODEL_DIETITIAN ?? parsed.LLM_MODEL,
+    trainer: parsed.LLM_MODEL_TRAINER ?? parsed.LLM_MODEL,
+    vision: parsed.LLM_VISION_MODEL ?? parsed.LLM_MODEL,
+  };
+  const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models)]);
+  if (missingKeys.length > 0) throw new ConfigError(missingKeys);
   return {
     telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
     telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
     logLevel: parsed.LOG_LEVEL,
     timezone: parsed.TZ,
     heartbeatPath: parsed.HEARTBEAT_PATH,
+    models,
+    dbPath: parsed.DB_PATH,
+    maxSteps: parsed.MAX_STEPS,
+    historyMaxMessages: parsed.HISTORY_MAX_MESSAGES,
   };
 }

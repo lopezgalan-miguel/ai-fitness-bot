@@ -93,7 +93,38 @@ describe("TelegramChannel", () => {
   it("sends nothing when the handler returns null", async () => {
     const { channel, telegram } = setup(async () => null);
     await channel.bot.handleUpdate(messageUpdate({ text: "hola" }));
-    expect(telegram.calls).toEqual([]);
+    expect(telegram.sent()).toEqual([]);
+  });
+
+  it("shows the typing indicator before replying", async () => {
+    const { channel, telegram } = setup();
+    await channel.bot.handleUpdate(messageUpdate({ text: "hola" }));
+    expect(telegram.calls.map((c) => c.method)).toEqual(["sendChatAction", "sendMessage"]);
+    expect(telegram.calls[0]?.payload).toMatchObject({ chat_id: ALLOWED_USER_ID, action: "typing" });
+  });
+
+  it("still replies when the typing indicator fails", async () => {
+    const telegram = createFakeTelegram((call) =>
+      call.method === "sendChatAction"
+        ? { ok: false, error_code: 429, description: "Too Many Requests" }
+        : { ok: true, result: { message_id: 1, date: 0, chat: { id: ALLOWED_USER_ID, type: "private" } } },
+    );
+    const channel = new TelegramChannel({
+      token: TEST_TOKEN,
+      allowedUserId: ALLOWED_USER_ID,
+      logger: createLogger("error", () => {}),
+      botConfig: telegram.botConfig,
+    });
+    channel.install(async () => "hola");
+    await channel.bot.handleUpdate(messageUpdate({ text: "hola" }));
+    expect(telegram.sent()).toHaveLength(1);
+  });
+
+  it("splits a reply longer than 4096 characters into several messages", async () => {
+    const long = `${"a".repeat(4000)}\n\n${"b".repeat(200)}`;
+    const { channel, telegram } = setup(async () => long);
+    await channel.bot.handleUpdate(messageUpdate({ text: "hola" }));
+    expect(telegram.sent().map((c) => c.payload.text)).toEqual(["a".repeat(4000), "b".repeat(200)]);
   });
 
   it("calls onPoll after each successful getUpdates and not after a failed one", async () => {
