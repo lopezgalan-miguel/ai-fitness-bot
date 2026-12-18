@@ -1,8 +1,12 @@
 import { Bot, BotError, type BotConfig, type Context } from "grammy";
 import type { Logger } from "../logger.ts";
 import type { Channel, MessageHandler } from "./channel.ts";
+import { splitMessage } from "./split.ts";
 
 export const NON_TEXT_REPLY = "Por ahora solo entiendo mensajes de texto.";
+
+/** Telegram shows "typing…" for about 5 s per request, so it is renewed while the turn runs. */
+const TYPING_INTERVAL_MS = 4_000;
 
 export type TelegramChannelOptions = {
   token: string;
@@ -74,13 +78,26 @@ export class TelegramChannel implements Channel {
     this.installed = true;
 
     this.bot.on("message:text", async (ctx) => {
-      const reply = await handler({
-        userId: ctx.from.id,
-        chatId: ctx.chat.id,
-        text: ctx.message.text,
-        receivedAt: new Date(ctx.message.date * 1000),
-      });
-      if (reply !== null) await ctx.reply(reply);
+      const showTyping = () => {
+        ctx.replyWithChatAction("typing").catch(() => {
+          // Cosmetic only: a failed indicator must never block the reply.
+        });
+      };
+      showTyping();
+      const typing = setInterval(showTyping, TYPING_INTERVAL_MS);
+      let reply: string | null;
+      try {
+        reply = await handler({
+          userId: ctx.from.id,
+          chatId: ctx.chat.id,
+          text: ctx.message.text,
+          receivedAt: new Date(ctx.message.date * 1000),
+        });
+      } finally {
+        clearInterval(typing);
+      }
+      if (reply === null) return;
+      for (const chunk of splitMessage(reply)) await ctx.reply(chunk);
     });
 
     this.bot.on("message", (ctx) => ctx.reply(NON_TEXT_REPLY));
