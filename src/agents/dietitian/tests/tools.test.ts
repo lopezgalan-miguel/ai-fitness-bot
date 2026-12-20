@@ -78,6 +78,40 @@ describe("save_plan", () => {
   });
 });
 
+describe("interview pending: a generic diet only if the user accepted it", () => {
+  it("save_plan refuses the diet and says the manager must ask the user first", async () => {
+    const { deps } = dietFixture({ smartGoal: false });
+    expect(await savePlan(deps, { plan: weekOf(1000), reason: "x" })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/entrevista.*objetivo SMART.*genérica/s),
+    });
+    expect(deps.plans.getLatestDraft("diet")).toBeNull();
+  });
+
+  it("with the user's yes, saves it marked as generic", async () => {
+    const { deps } = dietFixture({ smartGoal: false });
+    const saved = await savePlan({ ...deps, generic: true }, { plan: weekOf(1000), reason: "x" });
+    expect(saved).toMatchObject({ ok: true, generic: true });
+    expect(deps.plans.getLatestDraft("diet")?.content).toMatchObject({ generic: true });
+  });
+
+  it("without agreed phases, a generic diet is a maintenance diet", async () => {
+    const { deps } = dietFixture({ phases: false });
+    expect(calculateRequirementsTool(deps)).toMatchObject({ ok: false });
+    expect(calculateRequirementsTool({ ...deps, generic: true })).toMatchObject({
+      ok: true,
+      energy: "maintenance",
+      phase: expect.stringMatching(/genérica/i),
+      targetKcal: 2162,
+    });
+  });
+
+  it("is not generic once the interview is complete, whatever the flag says", async () => {
+    const { deps } = dietFixture();
+    expect(await savePlan({ ...deps, generic: true }, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: true, generic: false });
+  });
+});
+
 describe("plan tools", () => {
   it("gives the shopping list and cost of the latest draft", async () => {
     const { deps } = dietFixture();

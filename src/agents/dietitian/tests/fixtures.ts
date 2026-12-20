@@ -5,6 +5,7 @@ import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { PricesRepo } from "../../../storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
@@ -19,11 +20,16 @@ export const TODAY = new Date("2026-01-15T10:00:00Z");
  * 2162 kcal, 122 g protein, 283 g carbs, 60 g fat (see tests/domain/nutrition.test.ts).
  * "Mezcla de prueba" is made so that 1000 g a day hits those targets exactly.
  */
-export function dietFixture() {
+export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}) {
   const db = openDatabase(":memory:");
   const lines: string[] = [];
   const profiles = new ProfileRepo(db, USER_ID);
   profiles.save({
+    goal: "Ganar fuerza",
+    experience: "beginner",
+    trainingDays: ["mon", "thu"],
+    equipment: ["mancuernas"],
+    foodPreferences: ["legumbres"],
     sex: "F",
     birthDate: "1992-04-10",
     heightCm: 168,
@@ -33,7 +39,14 @@ export function dietFixture() {
     weeklyFoodBudgetEur: 60,
   });
   const goalPhases = new GoalPhasesRepo(db, USER_ID);
-  goalPhases.save({ finalGoal: "Ganar fuerza", phases: [{ name: "Recomposición", focus: "Fuerza", energy: "maintenance" }] });
+  if (opts.phases !== false) {
+    goalPhases.save({ finalGoal: "Ganar fuerza", phases: [{ name: "Recomposición", focus: "Fuerza", energy: "maintenance" }] });
+  }
+  const goals = new GoalsRepo(db, USER_ID);
+  if (opts.phases !== false && opts.smartGoal !== false) {
+    const id = goals.propose({ agent: "manager", phaseIndex: 0, metric: "peso", startValue: 61, targetValue: 60, unit: "kg", deadline: "2026-04-01" }, TODAY);
+    goals.activate(id, TODAY);
+  }
   const foods = new FoodsRepo(db, USER_ID);
   foods.upsertSeed([
     {
@@ -57,6 +70,7 @@ export function dietFixture() {
   const deps: DietitianToolDeps = {
     profiles,
     goalPhases,
+    goals,
     foods,
     plans: new PlansRepo(db, USER_ID),
     lookup: createLookup({ foods, usda: null, off: null, logger }),

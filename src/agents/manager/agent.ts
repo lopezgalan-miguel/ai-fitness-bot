@@ -21,6 +21,7 @@ import {
   type AgentKnowledge,
   type Section,
 } from "../shared/context.ts";
+import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
 export const INCOMPLETE_TURN_REPLY =
@@ -72,14 +73,25 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
   return { title: "Objetivos SMART", body: lines.join("\n") };
 }
 
+/** Computed by code: whether a diet or a routine can be specific or only generic. */
+export function onboardingSection(status: OnboardingStatus): Section {
+  return {
+    title: "Entrevista",
+    body: status.complete ? "Entrevista: completa." : `Entrevista pendiente: falta ${status.missing.join("; ")}.`,
+  };
+}
+
 /** Active plans and pending drafts, for the manager to present and to confirm. */
 export function planSection(plans: PlansRepo): Section {
   const lines: string[] = [];
   const active = plans.getActive("diet");
   if (active === null) lines.push("Sin dieta activa.");
   else {
-    const { targets, phase } = active.content as StoredDietPlan;
-    lines.push(`Dieta activa: versión ${active.version} (${phase}), ${targets.targetKcal} kcal al día.`);
+    const { targets, phase, generic } = active.content as StoredDietPlan;
+    lines.push(
+      `Dieta activa: versión ${active.version} (${phase}), ${targets.targetKcal} kcal al día` +
+        (generic === true ? ", genérica: se hizo antes de terminar la entrevista." : "."),
+    );
   }
   const draft = plans.getLatestDraft("diet");
   if (draft !== null && (active === null || draft.version > active.version)) {
@@ -97,7 +109,7 @@ export type AgentDeps = {
   goals: GoalsRepo;
   plans: PlansRepo;
   /** Specialists are tools of the manager: one level of delegation. */
-  dietitian: { ask(request: string): Promise<DietitianAnswer> };
+  dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
   criteria: Criteria | null;
   knowledge: AgentKnowledge;
@@ -136,6 +148,7 @@ export function createAgent(deps: AgentDeps): Agent {
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
+          onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
           planSection(plans),
           {
             title: "Resumen de la conversación anterior",

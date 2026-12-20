@@ -11,15 +11,18 @@ const turn2 = new Date("2026-01-15T10:05:00Z");
 let lines: string[];
 let deps: Omit<PlanToolDeps, "turnStartedAt">;
 let requests: string[];
+let options: unknown[];
 
 beforeEach(() => {
   lines = [];
   requests = [];
+  options = [];
   deps = {
     plans: new PlansRepo(openDatabase(":memory:"), USER_ID),
     dietitian: {
-      ask: async (request) => {
+      ask: async (request, opts) => {
         requests.push(request);
+        options.push(opts);
         return { reply: "Borrador listo.", draftPlanId: 7 };
       },
     },
@@ -48,6 +51,12 @@ describe("ask_dietitian", () => {
       ok: false,
       error: expect.stringMatching(/crédito/),
     });
+  });
+
+  it("passes on whether the user accepted a generic diet", async () => {
+    await askDietitian({ ...deps, turnStartedAt: turn1 }, { request: "Dieta", generic: true });
+    await askDietitian({ ...deps, turnStartedAt: turn1 }, { request: "¿Proteína del pollo?" });
+    expect(options).toEqual([{ generic: true }, { generic: false }]);
   });
 
   it("rejects an empty request", async () => {

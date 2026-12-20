@@ -13,11 +13,13 @@ import {
 } from "../../../domain/diet.ts";
 import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
 import { calculateRequirements } from "../../../domain/nutrition.ts";
+import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
 import type { Logger } from "../../../logger.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
@@ -25,6 +27,7 @@ import type { ToolResult } from "../../shared/types.ts";
 export type DietitianToolDeps = {
   profiles: ProfileRepo;
   goalPhases: GoalPhasesRepo;
+  goals: GoalsRepo;
   foods: FoodsRepo;
   plans: PlansRepo;
   lookup: FoodLookup;
@@ -34,10 +37,13 @@ export type DietitianToolDeps = {
   logger: Logger;
   timezone: string;
   now: () => Date;
+  /** The user accepted a generic diet although the interview is not complete. Per request. */
+  generic?: boolean;
 };
 
 /** What a stored diet plan holds: the menu and the targets it was checked against. */
-export type StoredDietPlan = { plan: DietPlan; targets: Targets; phase: string };
+/** `generic`: made before the interview was complete, with the user's yes (absent in older plans). */
+export type StoredDietPlan = { plan: DietPlan; targets: Targets; phase: string; generic?: boolean };
 
 const MISSING_CRITERIA =
   "Faltan los criterios del autor (config/criteria.json): no puedo calcular requerimientos ni validar planes. " +
@@ -67,16 +73,19 @@ type RequirementsView = Targets & {
 function requirements(deps: DietitianToolDeps): ToolResult<RequirementsView> {
   if (deps.criteria === null) return { ok: false, error: MISSING_CRITERIA };
   const phases = deps.goalPhases.get();
-  if (phases === null) return { ok: false, error: "No hay fases del objetivo: el manager debe acordarlas antes." };
-  const phase = phases.phases[phases.activePhase];
+  const phase = phases === null ? undefined : phases.phases[phases.activePhase];
+  // A generic diet, accepted by the user before the phases are agreed, keeps the weight.
+  const generic = deps.generic === true && phase?.energy === undefined;
+  if (phases === null && !generic) return { ok: false, error: "No hay fases del objetivo: el manager debe acordarlas antes." };
   const result = calculateRequirements({
     profile: deps.profiles.get() ?? {},
-    energy: phase?.energy,
+    energy: generic ? "maintenance" : phase?.energy,
     criteria: deps.criteria.nutrition,
     today: localIsoDate(deps.now(), deps.timezone),
   });
   if (!result.ok) return result;
   const { age: _age, ...numbers } = result;
+  if (generic) return { ...numbers, phase: "Genérica (mantenimiento)", energy: "maintenance" };
   return { ...numbers, phase: phase?.name ?? "", energy: phase?.energy ?? "" };
 }
 
@@ -109,7 +118,7 @@ async function shoppingAndCost(deps: DietitianToolDeps, plan: DietPlan, foods: M
 }
 
 export type SavePlanResult =
-  | { ok: true; planId: number; version: number; cost: ReturnType<typeof estimateCost>; budgetEur: number | null }
+  | { ok: true; planId: number; version: number; cost: ReturnType<typeof estimateCost>; budgetEur: number | null; generic: boolean }
   | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; cost?: ReturnType<typeof estimateCost> };
 
 /**
@@ -129,6 +138,24 @@ export async function savePlan(
   if (!parsed.success) return log({ ok: false, error: `Plan no válido. ${issuesOf(parsed.error)}` }, "invalid_input");
   const reason = typeof input.reason === "string" && input.reason.trim() !== "" ? input.reason.trim() : "Sin motivo";
   try {
+    const status = onboardingStatus({
+      profile: deps.profiles.get(),
+      phases: deps.goalPhases.get(),
+      goals: deps.goals.listCurrent(),
+      criteriaAvailable: deps.criteria !== null,
+    });
+    if (!status.complete && deps.generic !== true) {
+      return log(
+        {
+          ok: false,
+          error:
+            `La entrevista con el usuario no está completa (falta: ${status.missing.join("; ")}). No guardes la dieta: ` +
+            "responde que el manager debe preguntar al usuario si quiere una dieta genérica mientras tanto.",
+        },
+        "onboarding",
+      );
+    }
+    const generic = !status.complete;
     const targets = requirements(deps);
     if (!targets.ok) return log(targets, "requirements");
     const plan = parsed.data;
@@ -167,10 +194,15 @@ export async function savePlan(
         "budget",
       );
     }
-    const content: StoredDietPlan = { plan, targets: { targetKcal: targets.targetKcal, proteinG: targets.proteinG, carbsG: targets.carbsG, fatG: targets.fatG }, phase: targets.phase };
+    const content: StoredDietPlan = {
+      plan,
+      targets: { targetKcal: targets.targetKcal, proteinG: targets.proteinG, carbsG: targets.carbsG, fatG: targets.fatG },
+      phase: targets.phase,
+      generic,
+    };
     const { id, version } = deps.plans.saveDraft("diet", content, reason, deps.now());
     onDraftSaved?.(id);
-    return log({ ok: true, planId: id, version, cost, budgetEur });
+    return log({ ok: true, planId: id, version, cost, budgetEur, generic });
   } catch (error) {
     return failed(deps, "save_plan", error, "No se pudo guardar el plan.");
   }

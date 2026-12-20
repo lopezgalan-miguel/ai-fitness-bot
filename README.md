@@ -6,18 +6,21 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 2 (dietista): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, el manager delega la nutrición en un dietista. El dietista calcula los requerimientos, compone la dieta semanal con alimentos de datos (los tuyos, USDA y Open Food Facts), la valida por código contra tus tolerancias y tu presupuesto, y prepara la lista de la compra con su coste aproximado. Una dieta solo se activa cuando el usuario la confirma. El entrenador llega en la fase siguiente. El diseño completo está en [`SPEC.md`](SPEC.md).
+Fase 2 (dietista): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, el manager delega la nutrición en un dietista. El dietista calcula los requerimientos, compone la dieta semanal con alimentos de datos (los tuyos, USDA y Open Food Facts), la valida por código contra tus tolerancias y tu presupuesto, y prepara la lista de la compra con su coste aproximado. Si la entrevista no está completa, el bot lo avisa y ofrece una dieta genérica. Una dieta solo se activa cuando el usuario la confirma. El entrenador y el fisioterapeuta llegan en la fase siguiente. El diseño completo está en [`SPEC.md`](SPEC.md).
 
 ## Qué hará
 
 - Crear y ajustar una dieta y una rutina según los objetivos del usuario.
+- Registrar lesiones y molestias, recomendar siempre acudir a un profesional sanitario y adaptar la rutina a ellas.
 - Registrar entrenos (ejercicios, series, repeticiones, cargas) y seguir la progresión.
 - Estimar calorías y macros de una comida a partir de una foto, con confirmación del usuario.
 - Escribir por iniciativa propia: check-in semanal y recordatorios configurables.
 
 ## Cómo está planteado
 
+- **Un equipo de agentes.** Un manager conversa y delega en un dietista, un entrenador y un fisioterapeuta.
 - **Un solo usuario.** El bot atiende únicamente al ID de Telegram autorizado.
+- **Primero la entrevista.** Una dieta o una rutina a medida exige el perfil, las fases y el objetivo SMART; mientras falten, el bot avisa y ofrece una genérica.
 - **Los números los calcula el código.** El modelo conversa y decide qué herramienta usar; los requerimientos, los totales y las validaciones salen de funciones deterministas con tests.
 - **Los criterios profesionales son del autor.** Viven en archivos de configuración fuera del repositorio; aquí solo hay plantillas.
 - **Agnóstico al modelo.** El proveedor y el modelo de lenguaje se eligen con variables de entorno.

@@ -70,12 +70,14 @@ const off = config.offUserAgent === null ? null : createOffClient({ userAgent: c
 const priceSource = config.offUserAgent === null ? null : createOpenPricesSource({ userAgent: config.offUserAgent });
 logger.info("food_sources", { usda: usda !== null, openFoodFacts: off !== null, openPrices: priceSource !== null });
 
+const goals = new GoalsRepo(db, userId);
 const dietitian = createDietitian({
   model: resolveModel(config.models.dietitian),
   knowledge: dietitianKnowledge,
   maxSteps: config.specialistMaxSteps,
   profiles,
   goalPhases,
+  goals,
   foods,
   plans,
   lookup: createLookup({ foods, usda, off, logger }),
@@ -91,7 +93,7 @@ const agent = createAgent({
   profiles,
   messages: new MessageRepo(db, userId),
   goalPhases,
-  goals: new GoalsRepo(db, userId),
+  goals,
   plans,
   dietitian,
   criteria: criteria.ok ? criteria.criteria : null,

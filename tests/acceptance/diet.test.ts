@@ -84,6 +84,59 @@ describe("diet flow through Telegram", () => {
     expect(replies).toEqual(["Tu dieta: 2162 kcal al día, unos 14 € a la semana. ¿La activo?", "Dieta activada."]);
   });
 
+  it("with the interview pending, warns first and makes a generic diet only after the user's yes", async () => {
+    const { db, deps } = dietFixture({ smartGoal: false });
+    let clock = new Date("2026-01-15T10:00:00Z");
+    const now = () => clock;
+    const dietitianModel = scriptedModel([
+      // Turn 1: the manager skipped the warning; save_plan refuses.
+      toolCallResult("save_plan", { plan: weekOf(1000), reason: "Primera dieta" }),
+      textResult("No guardo la dieta: falta el objetivo SMART. Pregunta si quiere una genérica."),
+      // Turn 2: the user accepted a generic diet.
+      toolCallResult("save_plan", { plan: weekOf(1000), reason: "Dieta genérica" }),
+      textResult("Borrador genérico listo."),
+    ]);
+    const dietitian = createDietitian({ ...deps, now, model: dietitianModel, knowledge: { persona: "P", prompt: "D", criteria: null }, maxSteps: 6 });
+    const managerModel = scriptedModel([
+      toolCallResult("ask_dietitian", { request: "Dieta semanal" }),
+      textResult("Aún no hemos fijado tu objetivo SMART. ¿Te preparo una dieta genérica mientras tanto?"),
+      toolCallResult("ask_dietitian", { request: "Dieta semanal genérica", generic: true }),
+      textResult("Aquí tienes una dieta genérica. ¿La activo?"),
+    ]);
+    const agent = createAgent({
+      model: managerModel,
+      profiles: deps.profiles,
+      messages: new MessageRepo(db, USER_ID),
+      goalPhases: deps.goalPhases,
+      goals: deps.goals,
+      plans: deps.plans,
+      dietitian,
+      criteria: TEST_CRITERIA,
+      knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
+      logger: deps.logger,
+      maxSteps: 8,
+      historyMaxMessages: 30,
+      timezone: "Europe/Madrid",
+      now,
+    });
+    const telegram = createFakeTelegram();
+    const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: deps.logger, botConfig: telegram.botConfig });
+    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), logger: deps.logger }));
+
+    await channel.bot.handleUpdate(messageUpdate({ text: "Hazme la dieta" }));
+    expect(JSON.stringify(managerModel.doGenerateCalls[0]?.prompt)).toContain("Entrevista pendiente: falta objetivo SMART confirmado");
+    expect(JSON.stringify(dietitianModel.doGenerateCalls[1]?.prompt)).toContain("entrevista con el usuario no está completa");
+    expect(deps.plans.getLatestDraft("diet")).toBeNull();
+
+    clock = new Date("2026-01-15T10:05:00Z");
+    await channel.bot.handleUpdate(messageUpdate({ text: "Sí, una genérica" }));
+    expect(deps.plans.getLatestDraft("diet")?.content).toMatchObject({ generic: true });
+    expect(telegram.sent().map((c) => c.payload.text)).toEqual([
+      "Aún no hemos fijado tu objetivo SMART. ¿Te preparo una dieta genérica mientras tanto?",
+      "Aquí tienes una dieta genérica. ¿La activo?",
+    ]);
+  });
+
   it("rejects a plan over the weekly budget", async () => {
     const { deps } = dietFixture();
     deps.profiles.save({ ...deps.profiles.get(), weeklyFoodBudgetEur: 10 });

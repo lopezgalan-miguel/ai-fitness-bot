@@ -8,20 +8,23 @@ import type { ToolResult } from "../../shared/types.ts";
 
 export type PlanToolDeps = {
   plans: PlansRepo;
-  dietitian: { ask(request: string): Promise<DietitianAnswer> };
+  dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   logger: Logger;
   /** When the current turn began: a draft made before it is one the user has already seen. */
   turnStartedAt: Date;
 };
 
-export async function askDietitian(deps: PlanToolDeps, input: { request?: unknown }): Promise<ToolResult<DietitianAnswer>> {
+export async function askDietitian(
+  deps: PlanToolDeps,
+  input: { request?: unknown; generic?: unknown },
+): Promise<ToolResult<DietitianAnswer>> {
   const request = typeof input.request === "string" ? input.request.trim() : "";
   if (request === "") {
     deps.logger.info("tool_called", { tool: "ask_dietitian", ok: false });
     return { ok: false, error: "Escribe la petición para el dietista con los datos que necesite." };
   }
   try {
-    const answer = await deps.dietitian.ask(request);
+    const answer = await deps.dietitian.ask(request, { generic: input.generic === true });
     deps.logger.info("tool_called", { tool: "ask_dietitian", ok: true, draft: answer.draftPlanId !== null });
     return { ok: true, ...answer };
   } catch (error) {
@@ -70,7 +73,13 @@ export const planTools = (deps: PlanToolDeps) => ({
       "Delega en el dietista: requerimientos, dieta, alimentos, comidas, presupuesto, coste y lista de la compra. " +
       "No ve la conversación: escribe una petición completa con lo que el usuario ha pedido o cambiado. Devuelve su " +
       "respuesta y, si ha guardado un borrador de dieta, su id.",
-    inputSchema: z.object({ request: z.string().describe("Petición completa para el dietista") }),
+    inputSchema: z.object({
+      request: z.string().describe("Petición completa para el dietista"),
+      generic: z
+        .boolean()
+        .optional()
+        .describe("true solo si la entrevista está pendiente y el usuario ha aceptado una dieta genérica"),
+    }),
     execute: async (input) => askDietitian(deps, input),
   }),
   activate_plan: tool({

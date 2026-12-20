@@ -57,9 +57,9 @@ export type DietitianAnswer = { reply: string; draftPlanId: number | null };
  */
 export function createDietitian(deps: DietitianDeps) {
   return {
-    async ask(request: string): Promise<DietitianAnswer> {
+    async ask(request: string, options: { generic?: boolean } = {}): Promise<DietitianAnswer> {
       let draftPlanId: number | null = null;
-      const tools = createDietitianTools(deps, (id) => {
+      const tools = createDietitianTools({ ...deps, generic: options.generic === true }, (id) => {
         draftPlanId = id;
       });
       const instructions = buildInstructions({

@@ -213,6 +213,20 @@ describe("runTurn", () => {
     expect(systemPromptOf(model, 0)).toMatch(/Dieta activa: versión 1.*2162 kcal/);
   });
 
+  it("says in the context whether the interview is complete and what is missing", async () => {
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Entrevista pendiente: falta datos del perfil: goal.*fases del objetivo/s);
+  });
+
+  it("marks a generic diet in the context", async () => {
+    const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Genérica", generic: true }, "x");
+    base.plans.activate(id);
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Dieta activa: versión 1.*genérica/);
+  });
+
   it("archives the diet drafts of a turn that fails", async () => {
     const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" })]);
     const original = model.doGenerate;
