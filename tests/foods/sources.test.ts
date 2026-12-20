@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import { createOffClient } from "../../src/foods/off.ts";
+import { SlidingWindowLimiter } from "../../src/foods/rate-limit.ts";
+import { createUsdaClient } from "../../src/foods/usda.ts";
+import { fakeFetch } from "../helpers/fake-fetch.ts";
+
+const usdaBody = {
+  totalHits: 2,
+  foods: [
+    {
+      fdcId: 171477,
+      description: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw",
+      dataType: "SR Legacy",
+      // Legacy field names, as the live API has returned them.
+      foodNutrients: [
+        { nutrientId: 1008, nutrientNumber: "208", nutrientName: "Energy", unitName: "KCAL", value: 120 },
+        { nutrientId: 1003, nutrientNumber: "203", nutrientName: "Protein", unitName: "G", value: 22.5 },
+        { nutrientId: 1004, nutrientNumber: "204", nutrientName: "Total lipid (fat)", unitName: "G", value: 2.62 },
+        { nutrientId: 1005, nutrientNumber: "205", nutrientName: "Carbohydrate, by difference", unitName: "G", value: 0 },
+      ],
+    },
+    {
+      fdcId: 999,
+      description: "Rice, white, raw",
+      dataType: "Foundation",
+      // Field names from the OpenAPI spec; energy only as Atwater general factors (957).
+      foodNutrients: [
+        { number: 957, name: "Energy (Atwater General Factors)", unitName: "KCAL", amount: 360 },
+        { number: 203, name: "Protein", unitName: "G", amount: 6.5 },
+        { number: 204, name: "Total lipid (fat)", unitName: "G", amount: 0.5 },
+        { number: 205, name: "Carbohydrate, by difference", unitName: "G", amount: 80 },
+      ],
+    },
+    { fdcId: 1, description: "No energy", dataType: "Foundation", foodNutrients: [] },
+  ],
+};
+
+describe("SlidingWindowLimiter", () => {
+  it("allows max calls per window", () => {
+    let t = 0;
+    const limiter = new SlidingWindowLimiter(2, 60_000, () => t);
+    expect([limiter.tryTake(), limiter.tryTake(), limiter.tryTake()]).toEqual([true, true, false]);
+    t = 60_001;
+    expect(limiter.tryTake()).toBe(true);
+  });
+});
+
+describe("USDA client", () => {
+  it("searches generic foods with the key and reads both nutrient formats per 100 g", async () => {
+    const { fetch, calls } = fakeFetch([{ match: /foods\/search/, body: usdaBody }]);
+    const usda = createUsdaClient({ apiKey: "test-key", fetch });
+    const result = await usda.search("chicken breast raw");
+    expect(calls[0]?.url).toMatch(/^https:\/\/api\.nal\.usda\.gov\/fdc\/v1\/foods\/search\?/);
+    expect(calls[0]?.url).toContain("query=chicken+breast+raw");
+    expect(calls[0]?.url).toContain("api_key=test-key");
+    expect(new URL(calls[0]!.url).searchParams.get("dataType")).toBe("Foundation,SR Legacy");
+    expect(result).toEqual({
+      ok: true,
+      foods: [
+        { fdcId: 171477, name: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw", per100g: { kcal: 120, proteinG: 22.5, carbsG: 0, fatG: 2.62 } },
+        { fdcId: 999, name: "Rice, white, raw", per100g: { kcal: 360, proteinG: 6.5, carbsG: 80, fatG: 0.5 } },
+      ],
+    });
+  });
+
+  it("turns HTTP errors, network errors and its own rate limit into errors as data", async () => {
+    const down = createUsdaClient({ apiKey: "k", fetch: fakeFetch([{ match: /./, status: 429, body: {} }]).fetch });
+    expect(await down.search("rice")).toMatchObject({ ok: false, error: expect.stringMatching(/USDA/) });
+    const broken = createUsdaClient({ apiKey: "k", fetch: fakeFetch([{ match: /./, error: new Error("ECONNRESET") }]).fetch });
+    expect(await broken.search("rice")).toMatchObject({ ok: false });
+    const limited = createUsdaClient({
+      apiKey: "k",
+      fetch: fakeFetch([{ match: /./, body: usdaBody }]).fetch,
+      limiter: new SlidingWindowLimiter(0, 1000),
+    });
+    expect(await limited.search("rice")).toMatchObject({ ok: false, error: expect.stringMatching(/límite/) });
+  });
+});
+
+describe("Open Food Facts client", () => {
+  const product = {
+    code: "3017624010701",
+    status: 1,
+    status_verbose: "product found",
+    product: {
+      product_name: "Crema de cacao",
+      product_quantity: 400,
+      product_quantity_unit: "g",
+      nutriments: { "energy-kcal_100g": 539, proteins_100g: 6.3, carbohydrates_100g: 57.5, fat_100g: 30.9 },
+    },
+  };
+
+  it("reads a product by barcode with its own User-Agent", async () => {
+    const { fetch, calls } = fakeFetch([{ match: /api\/v2\/product\/3017624010701/, body: product }]);
+    const off = createOffClient({ userAgent: "TestApp/1.0 (test@example.com)", fetch });
+    expect(await off.product("3017624010701")).toEqual({
+      ok: true,
+      food: { barcode: "3017624010701", name: "Crema de cacao", quantityG: 400, per100g: { kcal: 539, proteinG: 6.3, carbsG: 57.5, fatG: 30.9 } },
+    });
+    expect(calls[0]?.headers["user-agent"]).toBe("TestApp/1.0 (test@example.com)");
+    expect(calls[0]?.url).toMatch(/^https:\/\/world\.openfoodfacts\.org\/api\/v2\/product\/3017624010701\?fields=/);
+  });
+
+  it("returns null for an unknown product or one without nutrition data", async () => {
+    const off = createOffClient({
+      userAgent: "T/1",
+      fetch: fakeFetch([
+        { match: /product\/111/, body: { status: 0, status_verbose: "product not found" } },
+        { match: /product\/222/, body: { status: 1, product: { product_name: "x", nutriments: {} } } },
+      ]).fetch,
+    });
+    expect(await off.product("111")).toEqual({ ok: true, food: null });
+    expect(await off.product("222")).toEqual({ ok: true, food: null });
+  });
+
+  it("treats impossible values (kJ stored as kcal, typos) as no data", async () => {
+    const off = createOffClient({
+      userAgent: "T/1",
+      fetch: fakeFetch([
+        { match: /product\/333/, body: { status: 1, product: { product_name: "x", nutriments: { "energy-kcal_100g": 2250, proteins_100g: 6, carbohydrates_100g: 57, fat_100g: 31 } } } },
+      ]).fetch,
+    });
+    expect(await off.product("333")).toEqual({ ok: true, food: null });
+    const usda = createUsdaClient({
+      apiKey: "k",
+      fetch: fakeFetch([{ match: /./, body: { foods: [{ fdcId: 5, description: "Bad", foodNutrients: [{ nutrientNumber: "208", value: 1500 }] }] } }]).fetch,
+    });
+    expect(await usda.search("bad")).toEqual({ ok: true, foods: [] });
+  });
+});

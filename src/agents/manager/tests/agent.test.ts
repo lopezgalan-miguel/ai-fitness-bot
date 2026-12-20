@@ -6,6 +6,8 @@ import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
+import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -13,16 +15,26 @@ const USER_ID = 111111111;
 
 let lines: string[];
 let base: Omit<AgentDeps, "model">;
+let dietitianRequests: string[];
 
 beforeEach(() => {
   const db = openDatabase(":memory:");
   lines = [];
+  dietitianRequests = [];
   base = {
     profiles: new ProfileRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
     goalPhases: new GoalPhasesRepo(db, USER_ID),
     goals: new GoalsRepo(db, USER_ID),
-    criteria: { goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 } },
+    plans: new PlansRepo(db, USER_ID),
+    dietitian: {
+      ask: async (request: string) => {
+        dietitianRequests.push(request);
+        const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Recomposición" }, "Primera dieta", base.now!());
+        return { reply: "Borrador de dieta listo: 2162 kcal.", draftPlanId: id };
+      },
+    },
+    criteria: TEST_CRITERIA,
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,
@@ -40,7 +52,7 @@ describe("runTurn", () => {
     ]);
     const reply = await createAgent({ ...base, model }).runTurn("Quiero ganar fuerza, mido 1,78");
 
-    expect(reply).toBe("Apuntado. ¿Qué días puedes entrenar?");
+    expect(reply).toEqual({ text: "Apuntado. ¿Qué días puedes entrenar?", speaker: "manager" });
     expect(base.profiles.get()).toEqual({ goal: "Ganar fuerza", heightCm: 178 });
   });
 
@@ -76,8 +88,8 @@ describe("runTurn", () => {
     base.goalPhases.save({
       finalGoal: "OBJETIVO-FINAL",
       phases: [
-        { name: "FASE-UNO", focus: "Perder grasa" },
-        { name: "FASE-DOS", focus: "Ganar músculo" },
+        { name: "FASE-UNO", focus: "Perder grasa", energy: "deficit" },
+        { name: "FASE-DOS", focus: "Ganar músculo", energy: "surplus" },
       ],
       activePhase: 1,
     });
@@ -87,6 +99,7 @@ describe("runTurn", () => {
     expect(system).toContain("OBJETIVO-FINAL");
     expect(system).toMatch(/FASE-DOS.*\(activa\)/);
     expect(system).not.toMatch(/FASE-UNO.*\(activa\)/);
+    expect(system).toMatch(/FASE-DOS.*superávit/);
   });
 
   it("asks for phases when none are set", async () => {
@@ -144,7 +157,7 @@ describe("runTurn", () => {
       textResult(""),
     ]);
     const reply = await createAgent({ ...base, model }).runTurn("quiero ganar fuerza");
-    expect(reply).toBe("Apuntado, guardo tu objetivo.");
+    expect(reply.text).toBe("Apuntado, guardo tu objetivo.");
   });
 
   it("withdraws the goal proposals of a turn that fails, so they cannot be confirmed later", async () => {
@@ -163,6 +176,76 @@ describe("runTurn", () => {
     expect(base.goals.get(1)?.status).toBe("replaced");
   });
 
+  it("routes a diet request to the dietitian and relays its answer", async () => {
+    const model = scriptedModel([
+      toolCallResult("ask_dietitian", { request: "Dieta semanal para la fase activa" }),
+      textResult("Tu dietista ha preparado la dieta: 2162 kcal. ¿La activo?"),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("hazme la dieta");
+    expect(dietitianRequests).toEqual(["Dieta semanal para la fase activa"]);
+    expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Borrador de dieta listo");
+    expect(reply).toEqual({ text: expect.stringMatching(/¿La activo\?/), speaker: "dietitian" });
+  });
+
+  it("answers as the manager when the dietitian could not answer", async () => {
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" }), textResult("El dietista no está disponible.")]);
+    const reply = await createAgent({ ...base, model, dietitian: { ask: async () => Promise.reject(new Error("x")) } }).runTurn("dieta");
+    expect(reply.speaker).toBe("manager");
+  });
+
+  it("only activates the diet after the user confirms it in a later turn", async () => {
+    let clock = new Date("2026-01-15T12:00:00Z");
+    const deps = { ...base, now: () => clock };
+    const first = scriptedModel([
+      toolCallResult("ask_dietitian", { request: "Dieta" }),
+      toolCallResult("activate_plan", { planId: 1 }),
+      textResult("¿La activo?"),
+    ]);
+    await createAgent({ ...deps, model: first }).runTurn("hazme la dieta");
+    expect(base.plans.getActive("diet")).toBeNull();
+
+    clock = new Date("2026-01-15T12:05:00Z");
+    const second = scriptedModel([toolCallResult("activate_plan", { planId: 1 }), textResult("Activada.")]);
+    await createAgent({ ...deps, model: second }).runTurn("Sí, actívala");
+    expect(base.plans.getActive("diet")?.id).toBe(1);
+    expect(systemPromptOf(second, 0)).toMatch(/Borrador de dieta pendiente.*plan 1/);
+  });
+
+  it("shows the active diet in the context", async () => {
+    const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Recomposición" }, "x");
+    base.plans.activate(id);
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Dieta activa: versión 1.*2162 kcal/);
+  });
+
+  it("says in the context whether the interview is complete and what is missing", async () => {
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Entrevista pendiente: falta datos del perfil: goal.*fases del objetivo/s);
+  });
+
+  it("marks a generic diet in the context", async () => {
+    const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Genérica", generic: true }, "x");
+    base.plans.activate(id);
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Dieta activa: versión 1.*genérica/);
+  });
+
+  it("archives the diet drafts of a turn that fails", async () => {
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" })]);
+    const original = model.doGenerate;
+    let calls = 0;
+    model.doGenerate = async (options) => {
+      calls += 1;
+      if (calls === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createAgent({ ...base, model }).runTurn("dieta")).rejects.toThrow();
+    expect(base.plans.get(1)?.status).toBe("archived");
+  });
+
   it("stops at maxSteps and answers with a fallback when the model never finished", async () => {
     const model = scriptedModel([
       toolCallResult("get_profile", {}),
@@ -171,7 +254,7 @@ describe("runTurn", () => {
     ]);
     const reply = await createAgent({ ...base, model, maxSteps: 2 }).runTurn("hola");
     expect(model.doGenerateCalls).toHaveLength(2);
-    expect(reply).toBe(INCOMPLETE_TURN_REPLY);
+    expect(reply.text).toBe(INCOMPLETE_TURN_REPLY);
   });
 
   it("logs steps, tokens and tool names without any message text", async () => {

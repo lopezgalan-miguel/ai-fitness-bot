@@ -12,6 +12,8 @@ import type { StoredMessage } from "../../storage/repos/message-repo.ts";
  */
 export type AgentKnowledge = {
   persona: string;
+  /** The specialist's role in the author's words (knowledge/dietista.md, …); the manager has none. */
+  role?: string | null;
   prompt: string;
   criteria: string | null;
 };
@@ -19,6 +21,7 @@ export type AgentKnowledge = {
 export type KnowledgeSource = {
   knowledgeDir: string;
   promptPath: string;
+  roleFile?: string;
   criteriaFile?: string;
 };
 
@@ -27,10 +30,11 @@ function readRequired(path: string): string {
   return readFileSync(path, "utf8").trim();
 }
 
-export function loadAgentKnowledge({ knowledgeDir, promptPath, criteriaFile }: KnowledgeSource): AgentKnowledge {
+export function loadAgentKnowledge({ knowledgeDir, promptPath, roleFile, criteriaFile }: KnowledgeSource): AgentKnowledge {
   const criteriaPath = criteriaFile === undefined ? null : join(knowledgeDir, criteriaFile);
   return {
     persona: readRequired(join(knowledgeDir, "persona.md")),
+    role: roleFile === undefined ? null : readRequired(join(knowledgeDir, roleFile)),
     prompt: readRequired(promptPath),
     criteria: criteriaPath !== null && existsSync(criteriaPath) ? readFileSync(criteriaPath, "utf8").trim() : null,
   };
@@ -72,6 +76,7 @@ export function buildInstructions({ knowledge, sections, now, timezone }: Instru
   }).format(now);
   return [
     knowledge.persona,
+    ...(knowledge.role ? [knowledge.role] : []),
     knowledge.prompt,
     ...(knowledge.criteria === null ? [] : [render({ title: "Criterios del autor", body: knowledge.criteria })]),
     ...sections.map(render),
@@ -79,6 +84,18 @@ export function buildInstructions({ knowledge, sections, now, timezone }: Instru
   ].join("\n\n");
 }
 
+/**
+ * The reasoning of earlier turns is dropped: providers sign it against the system prompt of its own
+ * turn (Anthropic rejects it once the prompt changes, and ours carries the time and the profile),
+ * and the model does not need it. Within a turn the tool loop keeps it in memory.
+ */
+function withoutReasoning(message: ModelMessage): ModelMessage | null {
+  if (message.role !== "assistant" || typeof message.content === "string") return message;
+  const content = message.content.filter((part) => part.type !== "reasoning");
+  return content.length === 0 ? null : { ...message, content };
+}
+
 export function buildMessages(history: StoredMessage[], incoming: string): ModelMessage[] {
-  return [...history.map((m) => m.message), { role: "user", content: incoming }];
+  const past = history.map((m) => withoutReasoning(m.message)).filter((m): m is ModelMessage => m !== null);
+  return [...past, { role: "user", content: incoming }];
 }

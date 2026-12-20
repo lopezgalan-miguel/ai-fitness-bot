@@ -43,6 +43,9 @@ const profileInput = z
     foodExclusions: z.array(z.string()),
     schedule: z.string(),
     weeklyFoodBudgetEur: z.number(),
+    otherNotes: z
+      .string()
+      .describe("Otros datos duraderos que importan para la dieta o el entreno; texto completo, con lo anterior incluido"),
   })
   .partial();
 

@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { mergeProfile, missingProfileFields, profileSchema } from "../../src/domain/profile.ts";
 
 describe("profileSchema", () => {
+  it("keeps other lasting facts as one free text, which the interview does not require", () => {
+    expect(profileSchema.safeParse({ otherNotes: "Intolerancia leve a la lactosa; cena antes de las 21:00." }).success).toBe(true);
+    expect(profileSchema.safeParse({ otherNotes: "x".repeat(1001) }).success).toBe(false);
+    expect(missingProfileFields({ otherNotes: "x" })).not.toContain("otherNotes");
+  });
+
   it("accepts a partial profile", () => {
     expect(profileSchema.safeParse({ goal: "Ganar fuerza" }).success).toBe(true);
   });

@@ -31,6 +31,8 @@ export const profileSchema = z
     schedule: z.string().trim().min(1).max(500),
     /** Weekly food budget in euros; the dietitian plans and builds the shopping list within it. */
     weeklyFoodBudgetEur: z.number().min(0).max(1000),
+    /** Other lasting facts that matter for the diet or the training and fit no other field. */
+    otherNotes: z.string().trim().min(1).max(1000),
   })
   .partial()
   .strict();

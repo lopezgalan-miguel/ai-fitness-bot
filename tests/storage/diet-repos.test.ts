@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { openDatabase } from "../../src/storage/db.ts";
+import { FoodsRepo } from "../../src/storage/repos/foods-repo.ts";
+import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
+import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
+
+const USER_ID = 111111111;
+const OTHER = 333333333;
+const per100g = { kcal: 165, proteinG: 31, carbsG: 0, fatG: 3.6 };
+
+describe("FoodsRepo", () => {
+  it("loads the seed and finds foods by name or alias, ignoring accents", () => {
+    const repo = new FoodsRepo(openDatabase(":memory:"), USER_ID);
+    repo.upsertSeed([{ name: "Pechuga de pollo", aliases: ["pollo"], per100g, exchangeGroup: "carnes", shopSection: "Carnicería" }]);
+    const [found] = repo.findOwn("POLLO");
+    expect(found).toMatchObject({ source: "own", name: "Pechuga de pollo", per100g, exchangeGroup: "carnes", origin: "seed" });
+    expect(repo.getByRef(found!.ref)).toEqual(found);
+  });
+
+  it("keeps the user's correction when the seed is loaded again", () => {
+    const repo = new FoodsRepo(openDatabase(":memory:"), USER_ID);
+    repo.upsertSeed([{ name: "Pechuga de pollo", aliases: [], per100g }]);
+    repo.saveOwn({ name: "pechuga de pollo", per100g: { ...per100g, kcal: 120 }, origin: "user" });
+    repo.upsertSeed([{ name: "Pechuga de pollo", aliases: [], per100g }]);
+    expect(repo.findOwn("pechuga de pollo")[0]).toMatchObject({ origin: "user", per100g: { kcal: 120 } });
+  });
+
+  it("caches searches and external foods per source", () => {
+    const repo = new FoodsRepo(openDatabase(":memory:"), USER_ID);
+    expect(repo.getCachedSearch("usda", "chicken breast")).toBeNull();
+    repo.saveUsda([{ fdcId: 171477, name: "Chicken, broiler, breast, raw", per100g }]);
+    repo.saveSearch("usda", "Chicken  Breast", ["usda:171477"]);
+    expect(repo.getCachedSearch("usda", "chicken breast")).toEqual(["usda:171477"]);
+    expect(repo.getByRef("usda:171477")).toMatchObject({ source: "usda", name: "Chicken, broiler, breast, raw" });
+    repo.saveOff({ barcode: "3017624010701", name: "Crema de cacao", quantityG: 400, per100g });
+    expect(repo.getByRef("off:3017624010701")).toMatchObject({ source: "off", quantityG: 400 });
+  });
+
+  it("keeps users apart", () => {
+    const db = openDatabase(":memory:");
+    new FoodsRepo(db, USER_ID).upsertSeed([{ name: "Arroz", aliases: [], per100g }]);
+    new FoodsRepo(db, USER_ID).saveSearch("usda", "rice", []);
+    expect(new FoodsRepo(db, OTHER).findOwn("arroz")).toEqual([]);
+    expect(new FoodsRepo(db, OTHER).getCachedSearch("usda", "rice")).toBeNull();
+  });
+});
+
+describe("PlansRepo", () => {
+  const content = { any: "plan" };
+
+  it("versions drafts and keeps a single active plan per type, never overwriting", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const v1 = repo.saveDraft("diet", content, "Primera dieta", new Date("2026-01-01T10:00:00Z"));
+    const v2 = repo.saveDraft("diet", { ...content, v: 2 }, "Menos arroz", new Date("2026-01-02T10:00:00Z"));
+    expect([v1.version, v2.version]).toEqual([1, 2]);
+
+    repo.activate(v1.id, new Date("2026-01-01T11:00:00Z"));
+    repo.activate(v2.id, new Date("2026-01-02T11:00:00Z"));
+    expect(repo.get(v1.id)).toMatchObject({ status: "archived", content });
+    expect(repo.getActive("diet")).toMatchObject({ id: v2.id, version: 2, status: "active", reason: "Menos arroz" });
+    expect(repo.getActive("training")).toBeNull();
+  });
+
+  it("activating a plan retires every other draft of its type, so none can come back", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const v1 = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));
+    const v2 = repo.saveDraft("diet", content, "y", new Date("2026-01-01T10:01:00Z"));
+    repo.activate(v2.id);
+    expect(repo.get(v1.id)?.status).toBe("archived");
+    expect(repo.getLatestDraft("diet")).toBeNull();
+  });
+
+  it("archives one draft by id", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const v1 = repo.saveDraft("diet", content, "x");
+    repo.archiveDraft(v1.id);
+    expect(repo.get(v1.id)?.status).toBe("archived");
+  });
+
+  it("archives the drafts made since a moment, for a turn that failed", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const before = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));
+    const during = repo.saveDraft("diet", content, "y", new Date("2026-01-02T10:00:01Z"));
+    repo.discardDraftsSince(new Date("2026-01-02T10:00:00Z"));
+    expect(repo.get(before.id)?.status).toBe("draft");
+    expect(repo.get(during.id)?.status).toBe("archived");
+  });
+
+  it("does not show one user's plans to another", () => {
+    const db = openDatabase(":memory:");
+    const { id } = new PlansRepo(db, USER_ID).saveDraft("diet", content, "x");
+    expect(new PlansRepo(db, OTHER).get(id)).toBeNull();
+  });
+});
+
+describe("PricesRepo", () => {
+  it("returns fresh prices, including a remembered miss, and forgets stale ones", () => {
+    const repo = new PricesRepo(openDatabase(":memory:"), USER_ID);
+    repo.save("category:en:bananas", 1.8, 12, new Date("2026-01-01T00:00:00Z"));
+    repo.save("product:123", null, 0, new Date("2026-01-01T00:00:00Z"));
+    const soon = new Date("2026-01-10T00:00:00Z");
+    expect(repo.get("category:en:bananas", 30, soon)).toEqual({ pricePerKg: 1.8, samples: 12 });
+    expect(repo.get("product:123", 30, soon)).toEqual({ pricePerKg: null, samples: 0 });
+    expect(repo.get("category:en:bananas", 30, new Date("2026-03-01T00:00:00Z"))).toBeUndefined();
+  });
+});

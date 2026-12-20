@@ -3,12 +3,13 @@ import { getGoalPhasesTool, setGoalPhasesTool, type GoalPhasesDeps } from "./goa
 import type { ToolDeps } from "../../shared/types.ts";
 import { updateProfileTool } from "./update-profile.ts";
 import { goalTools, type GoalToolDeps } from "./goals.ts";
+import { planTools, type PlanToolDeps } from "./plans.ts";
 
 export { getProfile } from "./get-profile.ts";
 export { updateProfile } from "./update-profile.ts";
 export type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
-export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps;
+export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToolDeps;
 
 export function createTools(deps: ManagerToolDeps) {
   return {
@@ -17,5 +18,6 @@ export function createTools(deps: ManagerToolDeps) {
     get_goal_phases: getGoalPhasesTool(deps),
     set_goal_phases: setGoalPhasesTool(deps),
     ...goalTools(deps),
+    ...planTools(deps),
   };
 }

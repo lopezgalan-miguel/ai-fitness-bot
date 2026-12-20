@@ -1,5 +1,6 @@
 import type { Agent } from "./agents/manager/agent.ts";
 import { userFacingError } from "./agents/shared/errors.ts";
+import { formatReply } from "./agents/shared/speakers.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";
@@ -30,7 +31,8 @@ export function createCoachHandler({ agent, settings, logger }: CoachDeps): Mess
         prefix = `${START_DISCLAIMER}\n\n`;
       }
       try {
-        return prefix + (await agent.runTurn(msg.text));
+        const reply = await agent.runTurn(msg.text);
+        return prefix + formatReply(reply.speaker, reply.text);
       } catch (error) {
         logger.error("turn_failed", {
           error: error instanceof Error ? error.name : typeof error,

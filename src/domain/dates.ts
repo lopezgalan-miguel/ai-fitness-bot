@@ -8,3 +8,8 @@ export const existingIsoDate = z
     const date = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
   }, "Fecha inexistente");
+
+/** The calendar date (AAAA-MM-DD) of an instant in a time zone, e.g. Europe/Madrid. */
+export function localIsoDate(date: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}

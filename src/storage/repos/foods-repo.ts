@@ -1,0 +1,236 @@
+import type { DatabaseSync } from "node:sqlite";
+import {
+  foodKey,
+  parseFoodRef,
+  type Food,
+  type FoodOrigin,
+  type FoodRef,
+  type Per100g,
+  type SeedFood,
+} from "../../domain/foods.ts";
+
+type Row = Record<string, unknown>;
+
+const nullableText = (value: unknown) => (value === null || value === undefined ? null : String(value));
+const nullableNumber = (value: unknown) => (value === null || value === undefined ? null : Number(value));
+
+const per100gOf = (row: Row): Per100g => ({
+  kcal: Number(row.kcal),
+  proteinG: Number(row.protein_g),
+  carbsG: Number(row.carbs_g),
+  fatG: Number(row.fat_g),
+});
+
+const empty = {
+  pricePerKg: null,
+  exchangeGroup: null,
+  shopSection: null,
+  rawFood: null,
+  openPricesCategory: null,
+  origin: null,
+  barcode: null,
+  quantityG: null,
+} as const;
+
+function ownFood(row: Row): Food {
+  const rawName = nullableText(row.raw_food_name);
+  return {
+    ...empty,
+    ref: `own:${Number(row.id)}`,
+    source: "own",
+    name: String(row.name),
+    aliases: JSON.parse(String(row.aliases)) as string[],
+    per100g: per100gOf(row),
+    pricePerKg: nullableNumber(row.price_per_kg),
+    exchangeGroup: nullableText(row.exchange_group),
+    shopSection: nullableText(row.shop_section),
+    rawFood: rawName === null ? null : { name: rawName, cookedYield: Number(row.cooked_yield) },
+    openPricesCategory: nullableText(row.open_prices_category),
+    origin: String(row.origin) as FoodOrigin,
+  };
+}
+
+const usdaFood = (row: Row): Food => ({
+  ...empty,
+  ref: `usda:${Number(row.fdc_id)}`,
+  source: "usda",
+  name: String(row.name),
+  aliases: [],
+  per100g: per100gOf(row),
+});
+
+const offFood = (row: Row): Food => ({
+  ...empty,
+  ref: `off:${String(row.barcode)}`,
+  source: "off",
+  name: String(row.name),
+  aliases: [],
+  per100g: per100gOf(row),
+  barcode: String(row.barcode),
+  quantityG: nullableNumber(row.quantity_g),
+});
+
+export type OwnFoodInput = {
+  name: string;
+  aliases?: string[];
+  per100g: Per100g;
+  pricePerKg?: number;
+  exchangeGroup?: string;
+  shopSection?: string;
+  origin: "user" | "estimated";
+};
+
+export class FoodsRepo {
+  private readonly db: DatabaseSync;
+  private readonly userId: number;
+
+  constructor(db: DatabaseSync, userId: number) {
+    this.db = db;
+    this.userId = userId;
+  }
+
+  /** Loads the author's list. Entries the user corrected (origin user or estimated) are kept. */
+  upsertSeed(foods: SeedFood[], now: Date = new Date()): void {
+    const statement = this.db.prepare(
+      `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
+         exchange_group, shop_section, raw_food_name, cooked_yield, open_prices_category, origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+       ON CONFLICT (user_id, name_key) DO UPDATE SET
+         name = excluded.name, aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
+         carbs_g = excluded.carbs_g, fat_g = excluded.fat_g, price_per_kg = excluded.price_per_kg,
+         exchange_group = excluded.exchange_group, shop_section = excluded.shop_section,
+         raw_food_name = excluded.raw_food_name, cooked_yield = excluded.cooked_yield,
+         open_prices_category = excluded.open_prices_category, updated_at = excluded.updated_at
+       WHERE foods_own.origin = 'seed'`,
+    );
+    this.db.exec("BEGIN");
+    try {
+      for (const food of foods) {
+        statement.run(
+          this.userId,
+          food.name,
+          foodKey(food.name),
+          JSON.stringify(food.aliases),
+          food.per100g.kcal,
+          food.per100g.proteinG,
+          food.per100g.carbsG,
+          food.per100g.fatG,
+          food.pricePerKg ?? null,
+          food.exchangeGroup ?? null,
+          food.shopSection ?? null,
+          food.cookedFrom?.food ?? null,
+          food.cookedFrom?.yield ?? null,
+          food.openPricesCategory ?? null,
+          now.toISOString(),
+        );
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** A food the user dictates (or the model estimates as a last resort); it wins over the seed. */
+  saveOwn(food: OwnFoodInput, now: Date = new Date()): Food {
+    this.db
+      .prepare(
+        `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
+           exchange_group, shop_section, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, name_key) DO UPDATE SET
+           aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
+           carbs_g = excluded.carbs_g, fat_g = excluded.fat_g,
+           price_per_kg = COALESCE(excluded.price_per_kg, foods_own.price_per_kg),
+           exchange_group = COALESCE(excluded.exchange_group, foods_own.exchange_group),
+           shop_section = COALESCE(excluded.shop_section, foods_own.shop_section),
+           origin = excluded.origin, updated_at = excluded.updated_at`,
+      )
+      .run(
+        this.userId,
+        food.name.trim(),
+        foodKey(food.name),
+        JSON.stringify(food.aliases ?? []),
+        food.per100g.kcal,
+        food.per100g.proteinG,
+        food.per100g.carbsG,
+        food.per100g.fatG,
+        food.pricePerKg ?? null,
+        food.exchangeGroup ?? null,
+        food.shopSection ?? null,
+        food.origin,
+        now.toISOString(),
+      );
+    return this.findOwn(food.name)[0] as Food;
+  }
+
+  /** Own foods whose name or alias matches exactly; failing that, those that contain the words. */
+  findOwn(name: string, limit = 5): Food[] {
+    const key = foodKey(name);
+    const all = this.db
+      .prepare("SELECT * FROM foods_own WHERE user_id = ? ORDER BY id")
+      .all(this.userId)
+      .map(ownFood);
+    const keysOf = (food: Food) => [food.name, ...food.aliases].map(foodKey);
+    const exact = all.filter((food) => keysOf(food).includes(key));
+    if (exact.length > 0) return exact.slice(0, limit);
+    return all.filter((food) => keysOf(food).some((k) => k.includes(key))).slice(0, limit);
+  }
+
+  ownInGroup(exchangeGroup: string): Food[] {
+    return this.db
+      .prepare("SELECT * FROM foods_own WHERE user_id = ? AND exchange_group = ? ORDER BY id")
+      .all(this.userId, exchangeGroup)
+      .map(ownFood);
+  }
+
+  getByRef(ref: string): Food | null {
+    const parsed = parseFoodRef(ref);
+    if (parsed === null) return null;
+    const [table, column, map] =
+      parsed.source === "own"
+        ? (["foods_own", "id", ownFood] as const)
+        : parsed.source === "usda"
+          ? (["foods_usda", "fdc_id", usdaFood] as const)
+          : (["foods_off", "barcode", offFood] as const);
+    const row = this.db.prepare(`SELECT * FROM ${table} WHERE user_id = ? AND ${column} = ?`).get(this.userId, parsed.id);
+    return row === undefined ? null : map(row);
+  }
+
+  saveUsda(foods: { fdcId: number; name: string; per100g: Per100g }[], now: Date = new Date()): void {
+    const statement = this.db.prepare(
+      `INSERT OR REPLACE INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (const food of foods) {
+      const { kcal, proteinG, carbsG, fatG } = food.per100g;
+      statement.run(this.userId, food.fdcId, food.name, kcal, proteinG, carbsG, fatG, now.toISOString());
+    }
+  }
+
+  saveOff(food: { barcode: string; name: string; quantityG: number | null; per100g: Per100g }, now: Date = new Date()): void {
+    const { kcal, proteinG, carbsG, fatG } = food.per100g;
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO foods_off (user_id, barcode, name, quantity_g, kcal, protein_g, carbs_g, fat_g, fetched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(this.userId, food.barcode, food.name, food.quantityG, kcal, proteinG, carbsG, fatG, now.toISOString());
+  }
+
+  /** Refs found for a query before, or null if it was never asked. An empty list is a remembered miss. */
+  getCachedSearch(source: "usda" | "off", query: string): FoodRef[] | null {
+    const row = this.db
+      .prepare("SELECT refs FROM food_search_cache WHERE user_id = ? AND source = ? AND query_key = ?")
+      .get(this.userId, source, foodKey(query));
+    return row === undefined ? null : (JSON.parse(String(row.refs)) as FoodRef[]);
+  }
+
+  saveSearch(source: "usda" | "off", query: string, refs: FoodRef[], now: Date = new Date()): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO food_search_cache (user_id, source, query_key, refs, fetched_at) VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(this.userId, source, foodKey(query), JSON.stringify(refs), now.toISOString());
+  }
+}

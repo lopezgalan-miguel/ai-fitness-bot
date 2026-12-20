@@ -1,16 +1,17 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 18 de diciembre de 2026
+Versión del 18 de diciembre de 2026, revisada el 20 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria y fisioterapeuta)
 
 ## Objetivo y alcance
 
-El bot es un equipo de preparación física para un único usuario, Miguel: un manager que coordina a un dietista y a un entrenador personal. Miguel habla con él por Telegram y el proceso corre en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
+El bot es un equipo de preparación física para un único usuario, Miguel: un manager que coordina a un dietista, a un entrenador personal y a un fisioterapeuta. Miguel habla con él por Telegram y el proceso corre en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
 
 Qué hace la primera versión:
 
 - Fija un objetivo por fases y coordina dieta y entrenamiento para cumplirlo.
 - Crea y ajusta una dieta según los objetivos y el presupuesto del usuario, con su lista de la compra.
 - Crea y ajusta una rutina de entrenamiento, registra los entrenos y sigue la progresión.
+- Registra lesiones y molestias, recomienda siempre acudir a un profesional sanitario y adapta la rutina a ellas.
 - Entrega la dieta y la rutina en PDF.
 - Estima calorías y macros de una comida a partir de una foto y la guarda tras confirmación.
 - Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
@@ -42,22 +43,24 @@ Nota de versiones: a 16 de diciembre de 2026 el AI SDK va por la versión 7 (jun
 
 ## Equipo de agentes
 
-El bot son tres agentes: un manager que habla con el usuario y dos especialistas a los que delega.
+El bot son cuatro agentes: un manager que habla con el usuario y tres especialistas a los que delega.
 
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
-| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md` |
+| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, `ask_physio`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md` |
 | Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list`, `generate_pdf` | `knowledge/dietista.md` y `criterios-nutricion.md` |
 | Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina, `log_workout`, `log_activity`, historial y progresión, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
+| Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `get_profile`, `record_injury`, `update_injury`, `list_injuries` | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
 
 Reglas de orquestación:
 
-- El manager lleva la conversación. Los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`), con entrada y salida estructuradas, y no conversan entre sí.
+- El manager lleva la conversación. Los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`, `ask_physio`), con entrada y salida estructuradas, y no conversan entre sí.
 - Hay un solo nivel de delegación: un especialista nunca llama a otro agente.
 - El estado compartido vive en SQLite. Un especialista recibe la petición y lee lo que necesita con sus herramientas; no recibe la conversación entera.
-- Cuando una decisión cruza las dos áreas, el manager consulta a ambos y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
-- Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`. Si falta alguno, usa `LLM_MODEL`.
-- Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/` y `trainer/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
+- Fisioterapeuta y entrenador trabajan juntos a través del estado compartido: las lesiones activas y sus restricciones entran en el contexto del entrenador, y la validación de la rutina rechaza los ejercicios que las incumplen. Si se registra una lesión con una rutina activa, el manager ofrece adaptarla.
+- Cuando una decisión cruza dos áreas, el manager consulta a los especialistas implicados y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
+- Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER` y `LLM_MODEL_PHYSIO`. Si falta alguno, usa `LLM_MODEL`.
+- Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/`, `trainer/` y `physio/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
 - Los tests cubren el enrutado con el modelo simulado: qué especialista recibe cada tipo de mensaje.
 
 Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
@@ -65,7 +68,7 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 - Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
 - Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista.
-- El usuario ve siempre una sola voz: las respuestas de los especialistas salen con el mismo formato y tono que las del manager.
+- Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos.
 
 ## Objetivos SMART
 
@@ -115,6 +118,7 @@ ai-fitness-bot/
       manager/            agent.ts, prompt.md, tools/, tests/
       dietitian/          agent.ts, prompt.md, tools/, tests/
       trainer/            agent.ts, prompt.md, tools/, tests/
+      physio/             agent.ts, prompt.md, tools/, tests/
       shared/             model.ts, context.ts, types.ts
     foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts
     domain/               nutrition.ts, training.ts
@@ -122,7 +126,7 @@ ai-fitness-bot/
     scheduler/            scheduler.ts, jobs.ts
     progress/             progress-source.ts, profile-source.ts
     pdf/                  render.ts, templates/ (dieta, rutina)
-  knowledge/              persona.md, dietista.md, entrenador.md, criterios-*.example.md (los reales, fuera de git)
+  knowledge/              persona.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
   config/                 criteria.example.json (el real, fuera de git)
   tests/
   data/                   SQLite (volumen, fuera de git)
@@ -154,7 +158,8 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 
 | Tabla | Contenido | Reglas |
 | --- | --- | --- |
-| `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios | Los campos de lista van en JSON |
+| `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios, presupuesto y otros datos | Los campos de lista van en JSON; «otros datos» es un texto libre de hechos duraderos |
+| `injuries` | Zona, descripción, si está diagnosticada y el diagnóstico que da el usuario, restricciones (movimientos que evitar, límites), estado (`active` o `resolved`), fechas | El bot nunca diagnostica; solo registra lo que cuenta el usuario |
 | `plans` | Tipo (`diet` o `training`), versión, estado (`draft`, `active`, `archived`), contenido JSON, motivo del cambio, fecha | Un solo plan activo por tipo; nunca se sobrescribe, se versiona |
 | `exercises` | Catálogo: nombre canónico, alias, grupo muscular | Evita duplicados por escribir el mismo ejercicio de formas distintas |
 | `workout_sessions` | Fecha, día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
@@ -306,12 +311,27 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 5. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
 6. El bot envía el PDF con la dieta y la lista de la compra.
 
+### Entrevista antes de los planes
+
+1. Una dieta o una rutina a medida exige la entrevista completa: perfil, fases con su tipo y objetivo SMART confirmado de la fase activa. Lo comprueba el código y el manager lo ve en su contexto.
+2. Si el usuario pide un plan con la entrevista pendiente, el manager le dice qué falta y le ofrece un plan genérico mientras tanto. No lo bloquea.
+3. Solo si el usuario acepta en su siguiente mensaje, el especialista prepara el plan genérico: sin fases acordadas, una dieta genérica es de mantenimiento. El plan queda marcado como genérico.
+4. Si no lo acepta, el manager retoma la entrevista donde se quedó. Las preguntas sueltas no necesitan la entrevista.
+
 ### Rutina
 
 1. El manager delega en el entrenador con `ask_trainer`.
 2. Con la fase activa, la experiencia, los días y el equipamiento, el entrenador propone la distribución semanal: sesiones de fuerza y de otras modalidades, ejercicios, series, rango de repeticiones y criterio de progresión.
 3. `save_plan` valida el esquema y el volumen semanal por grupo muscular frente a los rangos de `criteria.json`.
 4. Confirmación del usuario, `activate_plan` y envío del PDF de la rutina.
+
+### Lesiones
+
+1. El usuario cuenta una lesión ya diagnosticada o una molestia sin diagnosticar; el manager delega en el fisioterapeuta con `ask_physio`.
+2. El fisioterapeuta recomienda siempre acudir a un profesional sanitario, con más insistencia si no hay diagnóstico o hay señales de alarma. Esa regla vive en su prompt fijo, no se añade en cada mensaje.
+3. Nunca diagnostica: registra con `record_injury` lo que cuenta el usuario y propone restricciones según los criterios de Miguel, que el usuario confirma.
+4. El entrenador ve las lesiones activas y sus restricciones; si hay una rutina activa, el manager ofrece adaptarla.
+5. Cuando el usuario dice que está recuperado, `update_injury` la marca como resuelta.
 
 ### Registro de entreno
 
@@ -353,9 +373,11 @@ El comportamiento del agente se define en archivos de texto que Miguel edita sin
 | `knowledge/persona.md` | Rol, tono directo, español, respuestas cortas para móvil, formato compatible con Telegram | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-nutricion.md` | Criterios cualitativos de Miguel como dietista | Miguel |
 | `knowledge/criterios-entrenamiento.md` | Criterios cualitativos de Miguel como entrenador | Miguel |
+| `knowledge/fisioterapeuta.md` | Papel del fisioterapeuta y aviso sanitario | Claude Code propone, Miguel revisa |
+| `knowledge/criterios-fisioterapia.md` | Criterios cualitativos de Miguel ante lesiones y molestias | Miguel |
 | `config/criteria.json` | Coeficientes numéricos que usa `src/domain/` | Miguel |
 
-Claude Code entrega plantillas `.example` de los dos archivos de criterios y de `criteria.json`, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
+Claude Code entrega plantillas `.example` de los archivos de criterios y de `criteria.json`, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
 
 Contexto de cada turno, en este orden:
 
@@ -363,6 +385,8 @@ Contexto de cada turno, en este orden:
 2. Perfil y plan activo resumido.
 3. Resumen rodante de la conversación antigua.
 4. Últimos mensajes, hasta un máximo configurable.
+
+La memoria es persistente y vive en SQLite, ligada al `user_id`: perfil, otros datos, fases, objetivos, planes y lesiones entran en el contexto de cada turno; el historial y su resumen rodante cubren la conversación. Lo pasajero, como un viaje, no se guarda: basta con pedir un plan para ese periodo.
 
 El histórico de entrenos y comidas no entra en el contexto: el modelo lo consulta con herramientas cuando lo necesita. Al superar el máximo de mensajes, los más antiguos se resumen y el resumen sustituye al anterior.
 
@@ -477,10 +501,10 @@ La implementación va en ocho fases, de la 0 a la 7, y deja la 8 para más adela
 | 0. Esqueleto | Repositorio, TypeScript estricto, configuración con Zod, Docker, `.gitignore`, `README.md` con el aviso, bot eco con lista blanca | `docker compose up` arranca limpio; el bot responde solo al ID permitido; el escáner de secretos pasa |
 | 1. Núcleo y manager | Bucle del agente con el AI SDK, manager, SQLite con `user_id`, historial, perfil, alta inicial, objetivo por fases y objetivos SMART | Completar `/start` deja el perfil y las fases guardados; cambiar `LLM_MODEL` a otro proveedor no exige tocar código |
 | 2. Dietista | `src/domain/`, `criteria.json`, especialista de dieta, planes con validación y versiones, búsqueda de alimentos con caché y lista inicial, presupuesto y lista de la compra | Las fórmulas pasan tests con casos calculados a mano; un plan fuera de tolerancia o de presupuesto se rechaza; activar exige confirmación; un alimento repetido se resuelve desde la caché; la lista de la compra suma bien |
-| 3. Entrenador | Especialista de entrenamiento, rutina, registro de entrenos y de otras actividades, catálogo de ejercicios y progresión | «Press banca 4x8 con 80» crea una sesión con 4 series; una sesión de artes marciales queda registrada; la respuesta compara con la sesión anterior; los tests de enrutado pasan |
+| 3. Entrenador y fisioterapeuta | Especialista de entrenamiento, rutina, registro de entrenos y de otras actividades, catálogo de ejercicios y progresión; fisioterapeuta con registro de lesiones y restricciones | «Press banca 4x8 con 80» crea una sesión con 4 series; una sesión de artes marciales queda registrada; la respuesta compara con la sesión anterior; una rutina que incumple una restricción activa se rechaza; toda respuesta sobre una lesión recomienda acudir a un profesional; los tests de enrutado pasan |
 | 4. PDF | Generador común con las plantillas de dieta y de rutina | Activar un plan envía su PDF por Telegram; el contenido del PDF coincide con el plan guardado |
 | 5. Comidas por foto | Visión con salida estructurada, confirmación y totales del día; prueba comparativa de Sonnet 5.5 y Opus 5.5 con 10 a 15 platos pesados por Miguel | Foto, estimación, corrección y registro funcionan de extremo a extremo; `/hoy` suma bien; el error en gramos y kcal de cada modelo queda documentado y decide el valor de `LLM_VISION_MODEL` |
-| 6. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los dos especialistas y queda guardado |
+| 6. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
 | 7. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
 | 8. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
 

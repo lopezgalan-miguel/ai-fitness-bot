@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Criteria } from "../../../domain/criteria.ts";
 import { createLogger } from "../../../logger.ts";
+import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -8,7 +9,7 @@ import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { confirmGoal, getGoals, proposeGoal, type GoalToolDeps } from "../tools/goals.ts";
 
 const USER_ID = 111111111;
-const criteria: Criteria = { goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 } };
+const criteria: Criteria = TEST_CRITERIA;
 const turn1 = new Date("2026-01-01T10:00:00Z");
 const turn2 = new Date("2026-01-01T10:05:00Z");
 

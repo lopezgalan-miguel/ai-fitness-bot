@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { sql as initial } from "./001-initial.ts";
 import { sql as goalPhases } from "./002-goal-phases.ts";
 import { sql as goals } from "./003-goals.ts";
+import { sql as diet } from "./004-diet.ts";
 
 type Migration = { version: number; sql: string };
 
@@ -13,6 +14,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 1, sql: initial },
   { version: 2, sql: goalPhases },
   { version: 3, sql: goals },
+  { version: 4, sql: diet },
 ];
 
 /** Applies pending migrations in order, each in its own transaction. Returns the versions applied. */

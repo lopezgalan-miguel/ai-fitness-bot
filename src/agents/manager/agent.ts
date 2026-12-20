@@ -4,10 +4,13 @@ import type { MessageRepo, StoredMessageInput } from "../../storage/repos/messag
 import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
 import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
-import type { GoalPhases } from "../../domain/goal-phases.ts";
+import type { GoalPhases, PhaseEnergy } from "../../domain/goal-phases.ts";
 import type { Criteria } from "../../domain/criteria.ts";
 import type { Goal } from "../../domain/goals.ts";
 import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
+import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
+import type { DietitianAnswer } from "../dietitian/agent.ts";
+import type { StoredDietPlan } from "../dietitian/tools/index.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -18,6 +21,8 @@ import {
   type AgentKnowledge,
   type Section,
 } from "../shared/context.ts";
+import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
+import type { Speaker } from "../shared/speakers.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
 export const INCOMPLETE_TURN_REPLY =
@@ -31,6 +36,12 @@ export function loadManagerKnowledge(knowledgeDir: string): AgentKnowledge {
   });
 }
 
+const ENERGY_LABEL: Record<PhaseEnergy, string> = {
+  deficit: "déficit",
+  maintenance: "mantenimiento",
+  surplus: "superávit",
+};
+
 export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
   if (goalPhases === null) {
     return {
@@ -41,7 +52,8 @@ export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
   const phases = goalPhases.phases.map((phase, i) => {
     const weeks = phase.approxWeeks === undefined ? "" : `, unas ${phase.approxWeeks} semanas`;
     const active = i === goalPhases.activePhase ? " (activa)" : "";
-    return `${i + 1}. ${phase.name}: ${phase.focus}${weeks}${active}`;
+    const energy = phase.energy === undefined ? "tipo sin acordar" : ENERGY_LABEL[phase.energy];
+    return `${i + 1}. ${phase.name} [${energy}]: ${phase.focus}${weeks}${active}`;
   });
   return { title: "Objetivo por fases", body: [`Objetivo final: ${goalPhases.finalGoal}`, ...phases].join("\n") };
 }
@@ -62,12 +74,43 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
   return { title: "Objetivos SMART", body: lines.join("\n") };
 }
 
+/** Computed by code: whether a diet or a routine can be specific or only generic. */
+export function onboardingSection(status: OnboardingStatus): Section {
+  return {
+    title: "Entrevista",
+    body: status.complete ? "Entrevista: completa." : `Entrevista pendiente: falta ${status.missing.join("; ")}.`,
+  };
+}
+
+/** Active plans and pending drafts, for the manager to present and to confirm. */
+export function planSection(plans: PlansRepo): Section {
+  const lines: string[] = [];
+  const active = plans.getActive("diet");
+  if (active === null) lines.push("Sin dieta activa.");
+  else {
+    const { targets, phase, generic } = active.content as StoredDietPlan;
+    lines.push(
+      `Dieta activa: versión ${active.version} (${phase}), ${targets.targetKcal} kcal al día` +
+        (generic === true ? ", genérica: se hizo antes de terminar la entrevista." : "."),
+    );
+  }
+  const draft = plans.getLatestDraft("diet");
+  if (draft !== null && (active === null || draft.version > active.version)) {
+    lines.push(`Borrador de dieta pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`);
+  }
+  lines.push("Rutina: llega con el entrenador.");
+  return { title: "Plan activo", body: lines.join("\n") };
+}
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
+  plans: PlansRepo;
+  /** Specialists are tools of the manager: one level of delegation. */
+  dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
   criteria: Criteria | null;
   knowledge: AgentKnowledge;
@@ -78,7 +121,9 @@ export type AgentDeps = {
   now?: () => Date;
 };
 
-export type Agent = { runTurn(text: string): Promise<string> };
+/** The reply of a turn and who prepared it: a specialist when it answered in this turn. */
+export type TurnReply = { text: string; speaker: Speaker };
+export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
 function roleOf(message: ModelMessage): StoredMessageInput["role"] {
   if (message.role === "system") throw new Error("Unexpected system message in a response");
@@ -86,16 +131,16 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, dietitian, criteria, knowledge, logger } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
 
   return {
-    async runTurn(text: string): Promise<string> {
+    async runTurn(text: string): Promise<TurnReply> {
       const startedAt = Date.now();
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
-      const tools = createTools({ profiles, goalPhases, goals, criteria, logger, turnStartedAt });
+      const tools = createTools({ profiles, goalPhases, goals, plans, dietitian, criteria, logger, turnStartedAt });
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
 
       // If summarizing failed, the window still never exceeds the configured size.
@@ -106,7 +151,8 @@ export function createAgent(deps: AgentDeps): Agent {
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
-          { title: "Plan activo", body: "Sin plan activo: la dieta y la rutina llegan con los especialistas." },
+          onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
+          planSection(plans),
           {
             title: "Resumen de la conversación anterior",
             body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",
@@ -128,6 +174,7 @@ export function createAgent(deps: AgentDeps): Agent {
       } catch (error) {
         // The turn is not stored, so the user never saw what it proposed.
         goals.withdrawProposalsSince(turnStartedAt);
+        plans.discardDraftsSince(turnStartedAt);
         throw error;
       }
 
@@ -153,7 +200,10 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // The final step can be empty after a tool call even though an earlier step wrote the answer.
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
-      return reply ?? INCOMPLETE_TURN_REPLY;
+      const dietitianAnswered = result.steps.some((step) =>
+        step.toolResults.some((r) => r.toolName === "ask_dietitian" && (r.output as { ok?: boolean }).ok === true),
+      );
+      return { text: reply ?? INCOMPLETE_TURN_REPLY, speaker: dietitianAnswered ? "dietitian" : "manager" };
     },
   };
 }

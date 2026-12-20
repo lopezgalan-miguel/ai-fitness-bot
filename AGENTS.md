@@ -1,6 +1,6 @@
 # ai-fitness-bot
 
-Equipo de agentes de preparación física por Telegram, para un único usuario: un manager que coordina a un dietista y a un entrenador personal. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
+Equipo de agentes de preparación física por Telegram, para un único usuario: un manager que coordina a un dietista, a un entrenador personal y a un fisioterapeuta. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
 
 ## Reglas de trabajo
 

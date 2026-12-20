@@ -14,13 +14,15 @@
     "test": "vitest run",
     "start": "node dist/index.js",
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
-    "hooks:install": "git config core.hooksPath .githooks"
+    "hooks:install": "git config core.hooksPath .githooks",
+    "chat": "node --env-file-if-exists=.env src/chat.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/google": "^4.0.145",
     "@ai-sdk/openai": "^4.0.140",
     "ai": "^7.1.14",
+    "corparex-formulas": "github:lopezgalan-miguel/corparex-formulas#v0.1.0",
     "grammy": "^1.48.0",
     "zod": "^4.6.7"
   },

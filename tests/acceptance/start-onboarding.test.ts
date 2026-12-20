@@ -11,6 +11,7 @@ import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
+import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
@@ -36,8 +37,8 @@ const fictitiousProfile = {
 const fictitiousPhases = {
   finalGoal: "Ganar fuerza sin ganar grasa",
   phases: [
-    { name: "Recomposición", focus: "Fuerza con mantenimiento calórico", approxWeeks: 12 },
-    { name: "Fuerza", focus: "Subir cargas con superávit ligero", approxWeeks: 12 },
+    { name: "Recomposición", focus: "Fuerza con mantenimiento calórico", energy: "maintenance", approxWeeks: 12 },
+    { name: "Fuerza", focus: "Subir cargas con superávit ligero", energy: "surplus", approxWeeks: 12 },
   ],
 };
 
@@ -61,6 +62,8 @@ describe("onboarding through /start", () => {
       messages: new MessageRepo(db, USER_ID),
       goalPhases,
       goals: new GoalsRepo(db, USER_ID),
+      plans: new PlansRepo(db, USER_ID),
+      dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
       logger,
@@ -87,7 +90,7 @@ describe("onboarding through /start", () => {
     expect(replies[0]).toContain(START_DISCLAIMER);
     expect(replies[0]).toContain("¿Cuál es tu objetivo?");
     expect(replies[1]).toMatch(/dos fases/);
-    expect(replies[2]).toBe("Fases guardadas. ¿Preparamos tu dieta y tu rutina?");
+    expect(replies[2]).toBe("🧭 Manager\nFases guardadas. ¿Preparamos tu dieta y tu rutina?");
     expect(profiles.get()).toEqual(fictitiousProfile);
     expect(goalPhases.get()).toEqual({ ...fictitiousPhases, activePhase: 0 });
     expect(missingProfileFields(profiles.get())).toEqual([]);

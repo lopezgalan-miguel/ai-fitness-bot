@@ -20,7 +20,8 @@ const msg = (text: string): IncomingMessage => ({
 let settings: SettingsRepo;
 let lines: string[];
 const logger = () => createLogger("debug", (line) => lines.push(line));
-const echoAgent: Agent = { runTurn: async (text) => `respuesta a ${text}` };
+const echoAgent: Agent = { runTurn: async (text) => ({ text: `respuesta a ${text}`, speaker: "manager" }) };
+const M = "🧭 Manager\n";
 
 beforeEach(() => {
   settings = new SettingsRepo(openDatabase(":memory:"), USER_ID);
@@ -30,20 +31,20 @@ beforeEach(() => {
 describe("createCoachHandler", () => {
   it("passes the text to the agent and returns its reply", async () => {
     const handler = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await handler(msg("hola"))).toBe("respuesta a hola");
+    expect(await handler(msg("hola"))).toBe(`${M}respuesta a hola`);
   });
 
   it("shows the health notice on the first /start only, also after a restart", async () => {
     const first = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await first(msg("/start"))).toBe(`${START_DISCLAIMER}\n\nrespuesta a /start`);
+    expect(await first(msg("/start"))).toBe(`${START_DISCLAIMER}\n\n${M}respuesta a /start`);
     const afterRestart = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await afterRestart(msg("/start"))).toBe("respuesta a /start");
+    expect(await afterRestart(msg("/start"))).toBe(`${M}respuesta a /start`);
   });
 
   it("does not treat other commands or text mentioning /start as /start", async () => {
     const handler = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await handler(msg("/startx"))).toBe("respuesta a /startx");
-    expect(await handler(msg("¿qué hace /start?"))).toBe("respuesta a ¿qué hace /start?");
+    expect(await handler(msg("/startx"))).toBe(`${M}respuesta a /startx`);
+    expect(await handler(msg("¿qué hace /start?"))).toBe(`${M}respuesta a ¿qué hace /start?`);
     expect(settings.get("disclaimer_shown")).toBeNull();
   });
 
@@ -59,6 +60,12 @@ describe("createCoachHandler", () => {
     expect(lines.join("")).not.toContain("texto-privado");
   });
 
+  it("labels the reply with the specialist that prepared it", async () => {
+    const agent: Agent = { runTurn: async () => ({ text: "Dieta lista.", speaker: "dietitian" }) };
+    const handler = createCoachHandler({ agent, settings, logger: logger() });
+    expect(await handler(msg("dieta"))).toBe("🥗 Dietista\nDieta lista.");
+  });
+
   it("processes two messages in order without overlapping turns", async () => {
     const events: string[] = [];
     const slowAgent: Agent = {
@@ -66,7 +73,7 @@ describe("createCoachHandler", () => {
         events.push(`start ${text}`);
         await new Promise((resolve) => setTimeout(resolve, text === "uno" ? 20 : 1));
         events.push(`end ${text}`);
-        return text;
+        return { text, speaker: "manager" };
       },
     };
     const handler = createCoachHandler({ agent: slowAgent, settings, logger: logger() });

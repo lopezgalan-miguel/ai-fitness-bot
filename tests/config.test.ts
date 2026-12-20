@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "../src/config.ts";
+import { ConfigError, loadChatConfig, loadConfig } from "../src/config.ts";
 
 const validEnv = {
   TELEGRAM_BOT_TOKEN: "test-token",
@@ -34,8 +34,27 @@ describe("loadConfig", () => {
       },
       dbPath: "data/coach.sqlite",
       maxSteps: 8,
+      specialistMaxSteps: 20,
       historyMaxMessages: 30,
+      usdaApiKey: null,
+      offUserAgent: null,
     });
+  });
+
+  it("reads the food sources and the specialists' step limit (phase 2)", () => {
+    const config = loadConfig({
+      ...validEnv,
+      USDA_API_KEY: "test-usda-key",
+      OFF_USER_AGENT: "MiBot/1.0 (contacto@example.com)",
+      SPECIALIST_MAX_STEPS: "12",
+    });
+    expect([config.usdaApiKey, config.offUserAgent, config.specialistMaxSteps]).toEqual([
+      "test-usda-key",
+      "MiBot/1.0 (contacto@example.com)",
+      12,
+    ]);
+    expect(() => loadConfig({ ...validEnv, OFF_USER_AGENT: "sin formato" })).toThrow(/OFF_USER_AGENT/);
+    expect(() => loadConfig({ ...validEnv, SPECIALIST_MAX_STEPS: "2" })).toThrow(/SPECIALIST_MAX_STEPS/);
   });
 
   it("treats empty optional variables as unset", () => {
@@ -174,5 +193,24 @@ describe("loadConfig", () => {
         40,
       ]);
     });
+  });
+});
+
+describe("loadChatConfig (terminal chat for development)", () => {
+  it("needs no Telegram variables and uses its own database by default", () => {
+    const config = loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "test-key" });
+    expect(config.dbPath).toBe("data/chat.sqlite");
+    expect(config.models.manager).toBe("anthropic:claude-sonnet-5-5");
+    expect(config).not.toHaveProperty("telegramBotToken");
+  });
+
+  it("still requires the language model and its key", () => {
+    expect(() => loadChatConfig({})).toThrow(ConfigError);
+    expect(() => loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5" })).toThrow(/ANTHROPIC_API_KEY/);
+  });
+
+  it("lets CHAT_DB_PATH choose the database", () => {
+    const config = loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k", CHAT_DB_PATH: "/tmp/x.sqlite" });
+    expect(config.dbPath).toBe("/tmp/x.sqlite");
   });
 });

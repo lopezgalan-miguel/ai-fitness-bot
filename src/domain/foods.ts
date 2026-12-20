@@ -1,0 +1,106 @@
+import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
+
+export const FOOD_SOURCES = ["own", "usda", "off"] as const;
+export type FoodSource = (typeof FOOD_SOURCES)[number];
+/** Where a food comes from and its id there: `own:12`, `usda:171477`, `off:3017624010701`. */
+export type FoodRef = `${FoodSource}:${string}`;
+
+export function parseFoodRef(ref: string): { source: FoodSource; id: string } | null {
+  const match = /^(own|usda|off):(\w+)$/.exec(ref);
+  return match === null ? null : { source: match[1] as FoodSource, id: match[2] as string };
+}
+
+/** Name key for matching: lower case, no accents, single spaces. */
+export function foodKey(name: string): string {
+  return name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+export const per100gSchema = z
+  .object({
+    kcal: z.number().min(0).max(900),
+    proteinG: z.number().min(0).max(100),
+    carbsG: z.number().min(0).max(100),
+    fatG: z.number().min(0).max(100),
+  })
+  .strict();
+export type Per100g = z.infer<typeof per100gSchema>;
+
+export type FoodOrigin = "seed" | "user" | "estimated";
+
+/** A food from any source, with its values per 100 g. Price and groups only exist for own foods. */
+export type Food = {
+  ref: FoodRef;
+  source: FoodSource;
+  name: string;
+  aliases: string[];
+  per100g: Per100g;
+  pricePerKg: number | null;
+  exchangeGroup: string | null;
+  shopSection: string | null;
+  /** For a cooked own food: the raw own food it is bought as, and cooked grams per raw gram. */
+  rawFood: { name: string; cookedYield: number } | null;
+  openPricesCategory: string | null;
+  origin: FoodOrigin | null;
+  barcode: string | null;
+  quantityG: number | null;
+};
+
+const text = z.string().trim().min(1).max(80);
+
+/** One entry of the author's food list (config/foods.seed.json). */
+export const seedFoodSchema = z
+  .object({
+    name: text,
+    aliases: z.array(text).max(20).default([]),
+    per100g: per100gSchema,
+    pricePerKg: z.number().positive().max(1000).optional(),
+    exchangeGroup: text.optional(),
+    shopSection: text.optional(),
+    cookedFrom: z.object({ food: text, yield: z.number().min(0.2).max(5) }).strict().optional(),
+    openPricesCategory: z.string().regex(/^[a-z]{2}:[a-z0-9-]+$/, "Formato como en:bananas").optional(),
+  })
+  .strict();
+export type SeedFood = z.output<typeof seedFoodSchema>;
+export type SeedFoodInput = z.input<typeof seedFoodSchema>;
+
+const seedSchema = z
+  .object({ foods: z.array(seedFoodSchema) })
+  .superRefine(({ foods }, ctx) => {
+    const keys = new Set<string>();
+    for (const [i, food] of foods.entries()) {
+      const key = foodKey(food.name);
+      if (keys.has(key)) ctx.addIssue({ code: "custom", path: ["foods", i, "name"], message: `Repetido: ${food.name}` });
+      keys.add(key);
+    }
+    for (const [i, food] of foods.entries()) {
+      if (food.cookedFrom !== undefined && !keys.has(foodKey(food.cookedFrom.food))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["foods", i, "cookedFrom", "food"],
+          message: `No está en la lista: ${food.cookedFrom.food}`,
+        });
+      }
+    }
+  });
+
+export type FoodsSeedLoad =
+  | { ok: true; foods: SeedFood[] }
+  | { ok: false; reason: "missing" | "invalid"; detail: string };
+
+/** Reads the author's food list. Keys starting with `_` are notes in the template and are ignored. */
+export function loadFoodsSeed(path: string): FoodsSeedLoad {
+  if (!existsSync(path)) return { ok: false, reason: "missing", detail: `No existe ${path}` };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    return { ok: false, reason: "invalid", detail: `JSON no válido: ${(error as Error).message}` };
+  }
+  const parsed = seedSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    return { ok: false, reason: "invalid", detail: issues.join("; ") };
+  }
+  return { ok: true, foods: parsed.data.foods };
+}

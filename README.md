@@ -6,18 +6,21 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 1 (núcleo y manager): el bot conversa con un modelo de lenguaje, guarda el historial en SQLite y, con `/start`, hace el alta inicial. Recoge el perfil, acuerda el objetivo por fases y propone un objetivo SMART de peso para la fase activa, que solo se fija cuando el usuario lo confirma. El dietista y el entrenador llegan en las fases siguientes. El diseño completo está en [`SPEC.md`](SPEC.md).
+Fase 2 (dietista): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, el manager delega la nutrición en un dietista. El dietista calcula los requerimientos, compone la dieta semanal con alimentos de datos (los tuyos, USDA y Open Food Facts), la valida por código contra tus tolerancias y tu presupuesto, y prepara la lista de la compra con su coste aproximado. Si la entrevista no está completa, el bot lo avisa y ofrece una dieta genérica. Una dieta solo se activa cuando el usuario la confirma. El entrenador y el fisioterapeuta llegan en la fase siguiente. El diseño completo está en [`SPEC.md`](SPEC.md).
 
 ## Qué hará
 
 - Crear y ajustar una dieta y una rutina según los objetivos del usuario.
+- Registrar lesiones y molestias, recomendar siempre acudir a un profesional sanitario y adaptar la rutina a ellas.
 - Registrar entrenos (ejercicios, series, repeticiones, cargas) y seguir la progresión.
 - Estimar calorías y macros de una comida a partir de una foto, con confirmación del usuario.
 - Escribir por iniciativa propia: check-in semanal y recordatorios configurables.
 
 ## Cómo está planteado
 
+- **Un equipo de agentes.** Un manager conversa y delega en un dietista, un entrenador y un fisioterapeuta.
 - **Un solo usuario.** El bot atiende únicamente al ID de Telegram autorizado.
+- **Primero la entrevista.** Una dieta o una rutina a medida exige el perfil, las fases y el objetivo SMART; mientras falten, el bot avisa y ofrece una genérica.
 - **Los números los calcula el código.** El modelo conversa y decide qué herramienta usar; los requerimientos, los totales y las validaciones salen de funciones deterministas con tests.
 - **Los criterios profesionales son del autor.** Viven en archivos de configuración fuera del repositorio; aquí solo hay plantillas.
 - **Agnóstico al modelo.** El proveedor y el modelo de lenguaje se eligen con variables de entorno.
@@ -46,7 +49,14 @@ Requisitos: Docker con Docker Compose.
    - `LLM_MODEL`, con el formato `proveedor:modelo`; por ejemplo `anthropic:claude-sonnet-5-5`. Los proveedores disponibles son `anthropic`, `openai` y `google`, y cambiar de uno a otro no exige tocar código.
    - La clave del proveedor elegido: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GOOGLE_GENERATIVE_AI_API_KEY`.
 
-   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`; si falta alguno, usa `LLM_MODEL`. El resto de variables están explicadas en `.env.example`.
+   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`; si falta alguno, usa `LLM_MODEL`.
+
+   Opcionales, para las fuentes externas de alimentos y precios:
+
+   - `USDA_API_KEY`: clave gratuita de [USDA FoodData Central](https://fdc.nal.usda.gov/api-key-signup). Sin ella, el bot no busca alimentos genéricos en USDA.
+   - `OFF_USER_AGENT`: identificador propio para Open Food Facts y Open Prices, con el formato `NombreApp/versión (contacto)`. Sin él, no se consultan productos por código de barras ni precios.
+
+   El resto de variables están explicadas en `.env.example`.
 4. Crea la carpeta de datos. En Linux, el contenedor corre con el usuario sin privilegios `node` (UID 1000), que debe poder escribir en ella:
 
    ```sh
@@ -58,11 +68,13 @@ Requisitos: Docker con Docker Compose.
 
    ```sh
    cp config/criteria.example.json config/criteria.json
+   cp config/foods.seed.example.json config/foods.seed.json
    cp knowledge/criterios-nutricion.example.md knowledge/criterios-nutricion.md
    cp knowledge/criterios-entrenamiento.example.md knowledge/criterios-entrenamiento.md
    ```
 
-   Mientras `config/criteria.json` falte o no valide, el bot funciona pero no fija objetivos SMART, y lo avisa en el log al arrancar (`criteria_unavailable`).
+   - `config/criteria.json` lleva tus coeficientes: límites de los objetivos, ajuste calórico de cada tipo de fase, proteína por kg, reparto de grasa y tolerancias del plan. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula dietas, y lo avisa en el log al arrancar (`criteria_unavailable`).
+   - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
 
 6. Arranca el servicio:
 
@@ -74,7 +86,7 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes) y en tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/dietista.md` (papel del dietista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
@@ -88,14 +100,22 @@ npm run hooks:install   # activa el escáner de secretos antes de cada commit
 npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos (modelo simulado)
 npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
+npm run chat            # habla con el equipo desde la terminal, sin Telegram
 ```
+
+`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
 El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) sobre los cambios preparados: usa el binario si está instalado (`brew install gitleaks`) y, si no, su imagen de Docker. La integración continua repite el escaneo sobre todo el historial, además de los tipos, los tests y la imagen de Docker.
 
-## Fuentes de datos nutricionales
+## Fuentes de datos nutricionales y de precios
 
-- [USDA FoodData Central](https://fdc.nal.usda.gov/) para alimentos genéricos.
-- [Open Food Facts](https://world.openfoodfacts.org/) para productos envasados, bajo licencia ODbL.
+Los valores nutricionales y los precios salen de datos, nunca del modelo de lenguaje:
+
+- [USDA FoodData Central](https://fdc.nal.usda.gov/), para alimentos genéricos. Dominio público (CC0). Fuente: U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, 2019. fdc.nal.usda.gov.
+- [Open Food Facts](https://world.openfoodfacts.org/), para productos envasados por código de barras. Base de datos bajo licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/); sus datos se guardan en una tabla propia.
+- [Open Prices](https://prices.openfoodfacts.org/), de Open Food Facts, para los precios que no están en tu lista de alimentos. Bajo licencia ODbL, en una tabla propia. El coste de la dieta es siempre aproximado.
+
+El IMC, la tasa metabólica basal y el gasto diario salen del paquete [corparex-formulas](https://github.com/lopezgalan-miguel/corparex-formulas), compartido con Corparex para que los dos den los mismos números.
 
 ## Licencia
 
