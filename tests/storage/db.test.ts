@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../../src/storage/db.ts";
-import { migrate } from "../../src/storage/migrations/index.ts";
+import { DatabaseSync } from "node:sqlite";
+import { MIGRATIONS, migrate } from "../../src/storage/migrations/index.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
@@ -16,7 +17,20 @@ describe("openDatabase", () => {
     const db = openDatabase(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }]);
+    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }]);
+  });
+
+  it("upgrades a database that already applied the first training migration: activities gain their routine day", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.filter((m) => m.version <= 6)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(m.version, "2026-12-20T22:05:26.092Z");
+    }
+    const columns = () => db.prepare("PRAGMA table_info(activity_sessions)").all().map((c) => c.name);
+    expect(columns()).not.toContain("routine_day");
+    expect(migrate(db)).toEqual([7]);
+    expect(columns()).toContain("routine_day");
   });
 
   it("creates the parent folder and keeps data across reopenings", () => {

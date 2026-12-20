@@ -8,6 +8,7 @@ import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
+import { idleTrainingTeam } from "../../../../tests/helpers/team.ts";
 import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -34,6 +35,7 @@ beforeEach(() => {
     goalPhases: new GoalPhasesRepo(db, USER_ID),
     goals: new GoalsRepo(db, USER_ID),
     plans: new PlansRepo(db, USER_ID),
+    ...idleTrainingTeam(db, USER_ID),
     dietitian: {
       ask: async (request: string) => {
         dietitianRequests.push(request);

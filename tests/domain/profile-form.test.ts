@@ -47,6 +47,16 @@ describe("profile template (.txt)", () => {
     expect(parseProfileTemplate(renderProfileTemplate(null))).toEqual({ patch: {}, errors: [] });
   });
 
+  it("reads the injuries apart from the profile, for the physio, and never fills them back in", () => {
+    const text = renderProfileTemplate(profile).replace(/^Lesiones:.*$/m, "Lesiones: me lesioné el hombro derecho");
+    expect(renderProfileTemplate(profile)).toMatch(/^Lesiones: $/m);
+    expect(parseProfileTemplate(text)).toEqual({ patch: profile, errors: [], injuries: "me lesioné el hombro derecho" });
+  });
+
+  it("does not invite injuries into «otros datos»: they go to the physio", () => {
+    expect(renderProfileTemplate(null)).not.toMatch(/Algo duradero.*lesi[oó]n/i);
+  });
+
   it("reads the values the way a person writes them in Spanish", () => {
     const { patch, errors } = parseProfileTemplate(
       template({
@@ -150,6 +160,16 @@ describe("profile template (.txt)", () => {
 describe("profile form data (Mini App)", () => {
   it("accepts the profile fields as the form sends them", () => {
     expect(parseProfileFormData(JSON.stringify(profile))).toEqual({ patch: profile, errors: [] });
+  });
+
+  it("reads the injuries apart from the profile, and ignores them when empty or not text", () => {
+    expect(parseProfileFormData(JSON.stringify({ weightKg: 70, injuries: "  tendinitis en el hombro  " }))).toEqual({
+      patch: { weightKg: 70 },
+      errors: [],
+      injuries: "tendinitis en el hombro",
+    });
+    expect(parseProfileFormData(JSON.stringify({ weightKg: 70, injuries: " " }))).toEqual({ patch: { weightKg: 70 }, errors: [] });
+    expect(parseProfileFormData(JSON.stringify({ weightKg: 70, injuries: 5 }))).toEqual({ patch: { weightKg: 70 }, errors: [] });
   });
 
   it("keeps the valid fields, reports the wrong ones and ignores unknown keys", () => {

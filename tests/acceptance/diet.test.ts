@@ -15,6 +15,7 @@ import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { TEST_CRITERIA } from "../helpers/criteria.ts";
+import { idleTrainingChannel, idleTrainingTeam } from "../helpers/team.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
@@ -53,6 +54,7 @@ describe("diet flow through Telegram", () => {
       goalPhases: deps.goalPhases,
       goals: new GoalsRepo(db, USER_ID),
       plans: deps.plans,
+      ...idleTrainingTeam(db, USER_ID),
       dietitian,
       criteria: TEST_CRITERIA,
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
@@ -67,7 +69,7 @@ describe("diet flow through Telegram", () => {
     // An installation already in use: the health notice went out with an earlier message.
     const settings = new SettingsRepo(db, USER_ID);
     settings.set("disclaimer_shown", "2026-01-01T00:00:00.000Z");
-    channel.install(createCoachHandler({ agent, settings, profiles: deps.profiles, formUrl: null, logger }));
+    channel.install(createCoachHandler({ ...idleTrainingChannel(db, USER_ID), agent, settings, profiles: deps.profiles, formUrl: null, logger }));
 
     await channel.bot.handleUpdate(messageUpdate({ text: "Hazme la dieta" }));
     // Routing: the dietitian received the manager's request, not the conversation.
@@ -113,6 +115,7 @@ describe("diet flow through Telegram", () => {
       goalPhases: deps.goalPhases,
       goals: deps.goals,
       plans: deps.plans,
+      ...idleTrainingTeam(db, USER_ID),
       dietitian,
       criteria: TEST_CRITERIA,
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
@@ -127,7 +130,7 @@ describe("diet flow through Telegram", () => {
     // An installation already in use: the health notice went out with an earlier message.
     const settings = new SettingsRepo(db, USER_ID);
     settings.set("disclaimer_shown", "2026-01-01T00:00:00.000Z");
-    channel.install(createCoachHandler({ agent, settings, profiles: deps.profiles, formUrl: null, logger: deps.logger }));
+    channel.install(createCoachHandler({ ...idleTrainingChannel(db, USER_ID), agent, settings, profiles: deps.profiles, formUrl: null, logger: deps.logger }));
 
     await channel.bot.handleUpdate(messageUpdate({ text: "Hazme la dieta" }));
     expect(JSON.stringify(managerModel.doGenerateCalls[0]?.prompt)).toContain("Entrevista pendiente: falta objetivo SMART confirmado");

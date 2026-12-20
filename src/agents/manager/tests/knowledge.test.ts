@@ -16,3 +16,21 @@ describe("the manager's voice", () => {
     expect([dietitian.persona, dietitian.role, dietitian.prompt].join("\n")).not.toContain(voice.slice(0, 200));
   });
 });
+
+describe("the manager's prompt", () => {
+  const { prompt } = loadManagerKnowledge(knowledgeDir);
+
+  it("tells the manager how to use the trainer and the physio", () => {
+    for (const tool of ["ask_trainer", "ask_physio", "confirm_injury_restrictions", "activate_plan"]) expect(prompt).toContain(tool);
+    expect(prompt).not.toMatch(/(entrenador|fisioterapeuta)[^.]*lleg/);
+  });
+
+  it("sends any injury to the physio before asking the trainer for a routine, so the routine is checked against it", () => {
+    expect(prompt).toMatch(/Lesiones o molestias que cuento en el formulario/);
+    expect(prompt).toMatch(/primero.*`ask_physio`.*después.*`ask_trainer`/s);
+  });
+
+  it("asks to pass on the routine day of a workout when it is known", () => {
+    expect(prompt).toMatch(/día de la rutina/i);
+  });
+});

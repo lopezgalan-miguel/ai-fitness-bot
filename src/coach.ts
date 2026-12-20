@@ -14,6 +14,10 @@ import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";
 import type { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import type { SettingsRepo } from "./storage/repos/settings-repo.ts";
+import type { MessageRepo } from "./storage/repos/message-repo.ts";
+import type { PlansRepo } from "./storage/repos/plans-repo.ts";
+import type { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
+import { todayWorkout } from "./agents/trainer/today.ts";
 
 /** Short version of the README notice, shown with the first message on an installation. */
 export const START_DISCLAIMER =
@@ -28,10 +32,14 @@ export const FILE_BUTTON = "No se abre el formulario";
 const FILE_ONLY_BUTTON = "📄 Recibir el formulario";
 /** What the manager reads, as the user's message, once the form is saved: one turn to move on. */
 export const FORM_RECEIVED = "[He enviado el formulario del perfil y ya está guardado.]";
+/** The injuries of the form are not stored in the profile: the manager gets them to send to the physio. */
+const formReceived = (injuries: string | undefined) =>
+  injuries === undefined ? FORM_RECEIVED : `${FORM_RECEIVED}\n[Lesiones o molestias que cuento en el formulario: ${injuries}]`;
 
 const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
 const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
+const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
 
 export type CoachDeps = {
   agent: Agent;
@@ -39,6 +47,12 @@ export type CoachDeps = {
   profiles: ProfileRepo;
   /** HTTPS page of the profile form (Telegram Mini App); without it only the .txt is offered. */
   formUrl: string | null;
+  /** /entreno: today's session of the active routine, by code, stored in the history for the manager. */
+  messages: MessageRepo;
+  plans: PlansRepo;
+  workouts: WorkoutsRepo;
+  timezone: string;
+  now?: () => Date;
   logger: Logger;
 };
 
@@ -46,7 +60,9 @@ export type CoachDeps = {
  * The channel's message handler: one turn at a time, notice on the first /start, short error
  * replies. The profile form is handled by code: the model only takes the turn after it is saved.
  */
-export function createCoachHandler({ agent, settings, profiles, formUrl, logger }: CoachDeps): MessageHandler {
+export function createCoachHandler(deps: CoachDeps): MessageHandler {
+  const { agent, settings, profiles, formUrl, logger } = deps;
+  const now = deps.now ?? (() => new Date());
   const queue = new SerialQueue();
   const profileComplete = () => missingProfileFields(profiles.get()).length === 0;
 
@@ -77,6 +93,23 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
     }
   }
 
+  /** /entreno without the model: the session that comes today, with the trainer's label. */
+  function workoutToday(prefix: string): OutgoingMessage {
+    try {
+      const text = todayWorkout({ plans: deps.plans, workouts: deps.workouts, timezone: deps.timezone, now: now() });
+      // In the history, so the manager knows what the user was shown.
+      deps.messages.append([
+        { role: "user", message: { role: "user", content: "/entreno" } },
+        { role: "assistant", message: { role: "assistant", content: text } },
+      ]);
+      logger.info("workout_today_shown", {});
+      return { text: prefix + formatReply("trainer", text), ...keyboardAfterTurn(false) };
+    } catch (error) {
+      logger.error("workout_today_failed", { error: error instanceof Error ? error.name : typeof error });
+      return { text: prefix + userFacingError(error) };
+    }
+  }
+
   function readForm(msg: IncomingMessage): { source: string; result: FormResult } | "not_a_form" | null {
     const { attachment } = msg;
     if (attachment?.kind === "form") return { source: "form", result: parseProfileFormData(attachment.data) };
@@ -89,19 +122,19 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
     return null;
   }
 
-  async function saveForm(source: string, { patch, errors }: FormResult): Promise<OutgoingMessage> {
+  async function saveForm(source: string, { patch, errors, injuries }: FormResult): Promise<OutgoingMessage> {
     const fields = Object.keys(patch);
-    logger.info("profile_form_received", { source, fields, errors: errors.length });
+    logger.info("profile_form_received", { source, fields, errors: errors.length, injuries: injuries !== undefined });
     const problems = errors.length === 0 ? "" : `No he podido leer:\n${errors.map((e) => `- ${e}`).join("\n")}\n\n`;
-    if (fields.length === 0) {
+    if (fields.length === 0 && injuries === undefined) {
       return { text: errors.length === 0 ? "El formulario no trae cambios: tu perfil sigue igual." : problems.trimEnd() };
     }
-    profiles.save(mergeProfile(profiles.get(), patch));
+    if (fields.length > 0) profiles.save(mergeProfile(profiles.get(), patch));
     // If the summary fails, the user must still know the form arrived, or they send it again.
     const saved =
       "He guardado tu perfil. No he podido preparar el resumen ahora mismo; no hace falta que lo reenvíes: " +
       "escríbeme en un rato y seguimos.";
-    return managerTurn(FORM_RECEIVED, problems, true, saved);
+    return managerTurn(formReceived(injuries), problems, true, saved);
   }
 
   return (msg) =>
@@ -137,6 +170,7 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
               `Si no se abre, pulsa «${FILE_BUTTON}» y te lo envío como archivo.`;
         return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
       }
+      if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       return managerTurn(msg.text, prefix);
     });
 }
