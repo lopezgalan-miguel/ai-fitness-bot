@@ -57,6 +57,42 @@ describe("lookup_food order", () => {
     expect(net.calls).toHaveLength(1);
   });
 
+  it("remembers the Spanish name: another English wording later does not call the API again", async () => {
+    await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "turkey breast raw" });
+    // After a restart, and with the model translating it differently.
+    const again = await lookupWith().lookup({ name: "Pechuga de  PAVO", englishQuery: "raw turkey breast" });
+    expect(again).toMatchObject({ ok: true, from: "cache", candidates: [{ ref: "usda:42", per100g: { kcal: 114 } }] });
+    expect(net.calls).toHaveLength(1);
+  });
+
+  it("also remembers the Spanish name of a search already cached under its English wording", async () => {
+    await lookupWith().lookup({ name: "pavo", englishQuery: "turkey breast raw" });
+    await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "turkey breast raw" });
+    expect(await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "breast of turkey" })).toMatchObject({ from: "cache" });
+    expect(net.calls).toHaveLength(1);
+  });
+
+  it("does not remember a name that found nothing, so another wording can still find it", async () => {
+    net = fakeFetch([{ match: /nal\.usda\.gov/, body: { foods: [] } }]);
+    await lookupWith().lookup({ name: "pavo", englishQuery: "turky" });
+    await lookupWith().lookup({ name: "pavo", englishQuery: "turkey breast raw" });
+    expect(net.calls).toHaveLength(2);
+  });
+
+  it("does not repeat a search that already found nothing", async () => {
+    net = fakeFetch([{ match: /nal\.usda\.gov/, body: { foods: [] } }]);
+    await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
+    const again = await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
+    expect(again).toMatchObject({ ok: true, candidates: [], note: expect.stringMatching(/add_food/) });
+    expect(net.calls).toHaveLength(1);
+  });
+
+  it("a food the user dictates later wins over the remembered name", async () => {
+    await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "turkey breast raw" });
+    foods.saveOwn({ name: "Pechuga de pavo", per100g: { kcal: 104, proteinG: 24, carbsG: 0, fatG: 1 }, origin: "user" });
+    expect(await lookupWith().lookup({ name: "pechuga de pavo" })).toMatchObject({ from: "own", candidates: [{ per100g: { kcal: 104 } }] });
+  });
+
   it("looks up packaged products by barcode, also cached", async () => {
     const lookup = lookupWith();
     expect(await lookup.lookup({ name: "yogur", barcode: "8410000000001" })).toMatchObject({

@@ -231,7 +231,7 @@ Los valores nutricionales salen de datos, no del modelo: el modelo identifica el
 
 Reglas:
 
-- Todo alimento resuelto por API se guarda en la caché; cuando se repite, no se vuelve a consultar.
+- Todo alimento resuelto por API se guarda en la caché; cuando se repite, no se vuelve a consultar. La caché también recuerda el nombre en español con el que se buscó, para que una traducción distinta al inglés no provoque otra consulta. Solo los alimentos genéricos se recuerdan por nombre: un código de barras identifica el producto de una marca.
 - Cada fuente tiene su propia tabla. Los datos de Open Food Facts no se mezclan con los de otras fuentes.
 - USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta.
 - La lista inicial vive en `config/foods.seed.json`, con plantilla `.example` en el repositorio; Miguel la define en la fase 2.
