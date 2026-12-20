@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadCriteria } from "../../src/domain/criteria.ts";
+import { TEST_CRITERIA } from "../helpers/criteria.ts";
 
 function file(content: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "criteria-")), "criteria.json");
@@ -12,11 +13,8 @@ function file(content: string): string {
 
 describe("loadCriteria", () => {
   it("loads valid criteria", () => {
-    const path = file(JSON.stringify({ goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.5 } }));
-    expect(loadCriteria(path)).toEqual({
-      ok: true,
-      criteria: { goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.5 } },
-    });
+    const path = file(JSON.stringify(TEST_CRITERIA));
+    expect(loadCriteria(path)).toEqual({ ok: true, criteria: TEST_CRITERIA });
   });
 
   it("reports a missing file", () => {
@@ -25,7 +23,7 @@ describe("loadCriteria", () => {
 
   it("reports invalid JSON and values out of range", () => {
     expect(loadCriteria(file("{"))).toMatchObject({ ok: false, reason: "invalid" });
-    const path = file(JSON.stringify({ goals: { maxWeeklyWeightLossPct: 0, maxWeeklyWeightGainPct: 0.5 } }));
+    const path = file(JSON.stringify({ ...TEST_CRITERIA, goals: { maxWeeklyWeightLossPct: 0, maxWeeklyWeightGainPct: 0.5 } }));
     expect(loadCriteria(path)).toMatchObject({ ok: false, reason: "invalid" });
   });
 

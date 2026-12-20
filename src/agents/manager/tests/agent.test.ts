@@ -6,6 +6,7 @@ import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -22,7 +23,7 @@ beforeEach(() => {
     messages: new MessageRepo(db, USER_ID),
     goalPhases: new GoalPhasesRepo(db, USER_ID),
     goals: new GoalsRepo(db, USER_ID),
-    criteria: { goals: { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 } },
+    criteria: TEST_CRITERIA,
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
     logger: createLogger("debug", (line) => lines.push(line)),
     maxSteps: 8,
@@ -76,8 +77,8 @@ describe("runTurn", () => {
     base.goalPhases.save({
       finalGoal: "OBJETIVO-FINAL",
       phases: [
-        { name: "FASE-UNO", focus: "Perder grasa" },
-        { name: "FASE-DOS", focus: "Ganar músculo" },
+        { name: "FASE-UNO", focus: "Perder grasa", energy: "deficit" },
+        { name: "FASE-DOS", focus: "Ganar músculo", energy: "surplus" },
       ],
       activePhase: 1,
     });
@@ -87,6 +88,7 @@ describe("runTurn", () => {
     expect(system).toContain("OBJETIVO-FINAL");
     expect(system).toMatch(/FASE-DOS.*\(activa\)/);
     expect(system).not.toMatch(/FASE-UNO.*\(activa\)/);
+    expect(system).toMatch(/FASE-DOS.*superávit/);
   });
 
   it("asks for phases when none are set", async () => {

@@ -36,8 +36,8 @@ const fictitiousProfile = {
 const fictitiousPhases = {
   finalGoal: "Ganar fuerza sin ganar grasa",
   phases: [
-    { name: "Recomposición", focus: "Fuerza con mantenimiento calórico", approxWeeks: 12 },
-    { name: "Fuerza", focus: "Subir cargas con superávit ligero", approxWeeks: 12 },
+    { name: "Recomposición", focus: "Fuerza con mantenimiento calórico", energy: "maintenance", approxWeeks: 12 },
+    { name: "Fuerza", focus: "Subir cargas con superávit ligero", energy: "surplus", approxWeeks: 12 },
   ],
 };
 

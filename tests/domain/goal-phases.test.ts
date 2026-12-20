@@ -30,3 +30,14 @@ describe("goalPhasesSchema", () => {
     expect(goalPhasesSchema.safeParse(value).success).toBe(false);
   });
 });
+
+describe("phase energy type", () => {
+  it("accepts deficit, maintenance and surplus, and phases saved before it existed", async () => {
+    const { goalPhasesSchema, newGoalPhasesSchema } = await import("../../src/domain/goal-phases.ts");
+    const phase = { name: "Definición", focus: "Perder grasa" };
+    expect(goalPhasesSchema.safeParse({ finalGoal: "x", phases: [phase] }).success).toBe(true);
+    expect(newGoalPhasesSchema.safeParse({ finalGoal: "x", phases: [phase] }).success).toBe(false);
+    expect(newGoalPhasesSchema.safeParse({ finalGoal: "x", phases: [{ ...phase, energy: "deficit" }] }).success).toBe(true);
+    expect(newGoalPhasesSchema.safeParse({ finalGoal: "x", phases: [{ ...phase, energy: "bulk" }] }).success).toBe(false);
+  });
+});

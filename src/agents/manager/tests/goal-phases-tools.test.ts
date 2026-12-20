@@ -17,12 +17,17 @@ beforeEach(() => {
 const input = {
   finalGoal: "Correr una media maratón sin perder fuerza",
   phases: [
-    { name: "Base aeróbica", focus: "Volumen de carrera suave", approxWeeks: 8 },
-    { name: "Específico", focus: "Ritmo de carrera" },
+    { name: "Base aeróbica", focus: "Volumen de carrera suave", energy: "maintenance", approxWeeks: 8 },
+    { name: "Específico", focus: "Ritmo de carrera", energy: "maintenance" },
   ],
 };
 
 describe("goal phases tools", () => {
+  it("requires the energy type of every new phase", () => {
+    const result = setGoalPhases(deps, { ...input, phases: [{ name: "Base", focus: "Correr" }] });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/phases\.0\.energy/) });
+  });
+
   it("reports that no phases are set yet", () => {
     expect(getGoalPhases(deps)).toEqual({ ok: true, goalPhases: null });
   });

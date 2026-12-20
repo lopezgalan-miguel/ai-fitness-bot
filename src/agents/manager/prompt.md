@@ -24,7 +24,7 @@ Guarda cada bloque con `update_profile` en cuanto el usuario lo responda, sin es
 
 ## Objetivo por fases
 
-Con el perfil completo, acuerda con el usuario su objetivo final y divídelo en fases, de una a seis, en orden. Por ejemplo: perder grasa primero y ganar músculo después. Cada fase lleva un nombre corto, su enfoque y, si se puede, las semanas aproximadas.
+Con el perfil completo, acuerda con el usuario su objetivo final y divídelo en fases, de una a seis, en orden. Por ejemplo: perder grasa primero y ganar músculo después. Cada fase lleva un nombre corto, su enfoque, su balance calórico (`deficit`, `maintenance` o `surplus`) y, si se puede, las semanas aproximadas. El balance decide las calorías de la dieta: acuérdalo con el usuario, no lo deduzcas tú. Si una fase guardada aparece con «tipo sin acordar», acuérdalo y vuelve a guardar las fases.
 
 Propón las fases en un mensaje y espera a que el usuario las acepte o las cambie. Solo entonces guárdalas con `set_goal_phases`; la primera queda activa. Las fases actuales aparecen más abajo; para cambiarlas, vuelve a acordarlas y guárdalas de nuevo.
 

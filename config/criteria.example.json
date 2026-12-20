@@ -1,9 +1,23 @@
 {
-  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART.",
+  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula requerimientos.",
   "goals": {
     "_maxWeeklyWeightLossPct": "Ritmo máximo de pérdida de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
     "maxWeeklyWeightLossPct": null,
     "_maxWeeklyWeightGainPct": "Ritmo máximo de ganancia de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
     "maxWeeklyWeightGainPct": null
+  },
+  "nutrition": {
+    "_deficitPct": "Calorías por debajo del gasto diario (TDEE) en una fase de déficit, en % (mayor que 0, hasta 50).",
+    "deficitPct": null,
+    "_surplusPct": "Calorías por encima del gasto diario en una fase de superávit, en % (mayor que 0, hasta 50).",
+    "surplusPct": null,
+    "_proteinGPerKg": "Proteína diaria en gramos por kg de peso corporal (mayor que 0, hasta 5).",
+    "proteinGPerKg": null,
+    "_fatPctOfKcal": "Parte de las calorías que viene de la grasa, en %; los hidratos completan el resto (mayor que 0, hasta 80).",
+    "fatPctOfKcal": null,
+    "_kcalTolerancePct": "Desviación máxima de las calorías de un día del plan respecto al objetivo, en % (mayor que 0, hasta 50).",
+    "kcalTolerancePct": null,
+    "_macroTolerancePct": "Desviación máxima de cada macronutriente de un día del plan respecto a su objetivo, en % (mayor que 0, hasta 100).",
+    "macroTolerancePct": null
   }
 }
