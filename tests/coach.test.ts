@@ -156,6 +156,27 @@ describe("profile form", () => {
     expect(reply).toEqual({ text: expect.stringMatching(/^No he podido leer:\n- Peso: .*\n\n🧭 Manager\nResumen y fases\.$/s) });
   });
 
+  it("says the form was saved even when the manager's turn fails afterwards", async () => {
+    const failing: Agent = { runTurn: async () => Promise.reject(new Error("API caída")) };
+    const handler = createCoachHandler({ agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const reply = await handler({ ...msg(""), attachment: { kind: "form", data: JSON.stringify(complete) } });
+    expect(profiles.get()).toEqual(complete);
+    expect(reply).toEqual({ text: expect.stringMatching(/^He guardado tu perfil\. .*no hace falta que lo reenvíes/s), keyboard: "remove" });
+  });
+
+  it("sends the .txt when the form button arrives as text, from a client without Mini Apps", async () => {
+    const reply = await handlerWith()(msg(FORM_BUTTON));
+    expect(turns).toEqual([]);
+    expect(reply).toMatchObject({ document: { name: "perfil.txt" } });
+  });
+
+  it("does not overwrite what the user left untouched in the .txt sent back", async () => {
+    profiles.save({ goal: "Ganar fuerza\ncon calma", heightCm: 170 });
+    const sentBack = renderProfileTemplate(profiles.get()).replace("Altura: 170", "Altura: 171");
+    await handlerWith()({ ...msg(""), attachment: { kind: "file", name: "perfil.txt", content: sentBack } });
+    expect(profiles.get()).toEqual({ goal: "Ganar fuerza\ncon calma", heightCm: 171 });
+  });
+
   it("does not wake the model when nothing in the form is valid", async () => {
     const reply = await handlerWith()({ ...msg(""), attachment: { kind: "form", data: "{" } });
     expect(turns).toEqual([]);
@@ -180,7 +201,7 @@ describe("profile form", () => {
   it("never logs what the form contains", async () => {
     await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ ...complete, goal: "texto-privado" }) } });
     expect(lines.join("")).not.toContain("texto-privado");
-    expect(lines.map((l) => JSON.parse(l).msg)).toContain("profile_form_saved");
+    expect(lines.map((l) => JSON.parse(l).msg)).toContain("profile_form_received");
   });
 
   it("removes the buttons after a normal turn that completed the profile", async () => {

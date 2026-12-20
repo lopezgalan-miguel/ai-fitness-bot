@@ -28,15 +28,20 @@ const plain = (text: string) =>
     .toLowerCase()
     .trim();
 
+/**
+ * The whole value must be one number, with an optional unit: «70 o 75» is not 70. A separator
+ * followed by exactly three digits («1.200») could be thousands or decimals, so it is not read.
+ */
 const number = (raw: string): number | undefined => {
-  const match = /^(\d+(?:[.,]\d+)?)/.exec(raw.trim());
-  return match ? Number(match[1]!.replace(",", ".")) : undefined;
+  const match = /^(\d+(?:[.,]\d+)?)\s*(cm|m|kg|kilos?|€|eur|euros?)?$/i.exec(raw.trim());
+  if (!match || /[.,]\d{3}$/.test(match[1]!)) return undefined;
+  return Number(match[1]!.replace(",", "."));
 };
 const writeNumber = (value: number) => String(value).replace(".", ",");
 
 const NONE = new Set(["ninguno", "ninguna", "nada", "-"]);
 const list = (raw: string): string[] =>
-  NONE.has(plain(raw))
+  NONE.has(plain(raw).replace(/[.!]+$/, ""))
     ? []
     : raw
         .split(/[,;\n]/)
@@ -45,7 +50,8 @@ const list = (raw: string): string[] =>
 const writeList = (value: string[]) => (value.length === 0 ? "ninguno" : value.join(", "));
 
 const text = (raw: string) => raw.trim();
-const writeText = (value: string) => value;
+/** One line in the template: a line break would read as a new field or as help. */
+const writeText = (value: string) => value.replace(/\s*\n\s*/g, " ");
 
 function choice<T extends string>(names: Record<string, T>) {
   return (raw: string): T | undefined => names[plain(raw)];
@@ -198,29 +204,43 @@ export function isProfileTemplate(text: string): boolean {
 }
 
 /** Reads a filled template: valid fields go to the patch, each wrong one becomes an error. */
-export function parseProfileTemplate(text: string): FormResult {
+/** «Etiqueta: …»: only letters and spaces before the colon, so «comida 14:30» is not one. */
+const LABEL_LINE = /^([\p{L} ]{2,40}):/u;
+const sameText = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
+const shorten = (value: string) => (value.length > 60 ? `${value.slice(0, 57)}…` : value);
+
+/**
+ * Reads a filled template: valid fields go to the patch, each wrong one becomes an error. With
+ * the current profile, a line sent back exactly as the template wrote it is not a change: the
+ * template cannot always write a value faithfully (line breaks, commas inside a list item).
+ */
+export function parseProfileTemplate(text: string, current: Profile = {}): FormResult {
   const raw = new Map<Field, string>();
-  let current: Field | null = null;
+  const errors: string[] = [];
+  let field: Field | null = null;
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#") || trimmed === PROFILE_TEMPLATE_HEADER) continue;
-    const colon = line.indexOf(":");
-    const field = colon === -1 ? undefined : FIELDS.find((f) => plain(f.label) === plain(line.slice(0, colon)));
-    if (field !== undefined) {
-      current = field;
-      raw.set(field, line.slice(colon + 1).trim());
-    } else if (current !== null) {
-      raw.set(current, `${raw.get(current) ?? ""} ${trimmed}`.trim());
+    const label = LABEL_LINE.exec(trimmed);
+    const known = label === null ? undefined : FIELDS.find((f) => plain(f.label) === plain(label[1]!));
+    if (known !== undefined) {
+      field = known;
+      raw.set(known, trimmed.slice(label![0].length).trim());
+    } else if (label !== null) {
+      errors.push(`«${shorten(trimmed)}»: no la reconozco como un dato del formulario; escríbela en la línea que corresponda.`);
+    } else if (field !== null) {
+      raw.set(field, `${raw.get(field) ?? ""} ${trimmed}`.trim());
     }
   }
   const patch: Record<string, unknown> = {};
-  const errors: string[] = [];
   for (const field of FIELDS) {
     const value = raw.get(field);
     if (value === undefined || value === "") continue;
+    const stored = current[field.key];
+    if (stored !== undefined && sameText(value, field.write(stored as never))) continue;
     const read = field.read(value);
     if (accept(field, read)) patch[field.key] = read;
-    else errors.push(LABEL_ERROR(field, value));
+    else errors.push(LABEL_ERROR(field, shorten(value)));
   }
   return { patch: patch as Profile, errors };
 }

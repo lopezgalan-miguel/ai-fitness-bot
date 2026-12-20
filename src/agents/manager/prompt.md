@@ -41,7 +41,7 @@ Si faltan los criterios del autor, dilo en una frase y sigue con lo demás: el o
 La sección «Entrevista» de más abajo, calculada por el código, dice si la entrevista está completa: perfil, fases con su tipo y objetivo SMART confirmado de la fase activa.
 
 - Completa: pide la dieta con normalidad.
-- Pendiente y el usuario pide una dieta: no la pidas todavía. Dile qué falta y pregúntale si quiere una dieta genérica mientras tanto. Si en su siguiente mensaje dice que sí, llama a `ask_dietitian` con `generic: true`. Si dice que no, retoma la entrevista donde se quedó.
+- Pendiente y el usuario pide una dieta: no la pidas todavía. Dile qué falta y pregúntale si quiere una dieta genérica mientras tanto. Si en su siguiente mensaje dice que sí, llama a `ask_dietitian` con `generic: true`. Si dice que no, sigue con lo que falte: si es el perfil, recuérdale el formulario (o que escriba /start para ver el botón); si son las fases o el objetivo SMART, acuérdalos con él.
 - Una dieta genérica necesita igualmente sexo, fecha de nacimiento, altura, peso y actividad: si faltan, pregúntalos antes.
 - Con una dieta genérica activa, recuerda de vez en cuando que terminar la entrevista permite ajustarla a su objetivo.
 

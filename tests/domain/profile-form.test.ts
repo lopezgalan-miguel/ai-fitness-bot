@@ -91,6 +91,43 @@ describe("profile template (.txt)", () => {
     expect(parseProfileTemplate(text).patch).toEqual({ otherNotes: "Trabaja a turnos y cena tarde" });
   });
 
+  it("reads a number only when the whole value is one, instead of keeping its first digits", () => {
+    const { patch, errors } = parseProfileTemplate(
+      template({ Altura: " 1,78 m", Peso: " 70 o 75", "Presupuesto semanal": " 1.200" }),
+    );
+    expect(patch).toEqual({ heightCm: 178 });
+    expect(errors).toEqual([expect.stringMatching(/^Peso: «70 o 75»/), expect.stringMatching(/^Presupuesto semanal: «1\.200»/)]);
+    expect(parseProfileTemplate(template({ Peso: " 61,5 kg", "Presupuesto semanal": " 60 €" })).patch).toEqual({
+      weightKg: 61.5,
+      weeklyFoodBudgetEur: 60,
+    });
+  });
+
+  it("reports a line with a label it does not know, instead of gluing it to the field above", () => {
+    const text = template({ Altura: "178" }).replace("Altura: 178", "Altura: 178\nPeso actual: 70");
+    expect(text).toContain("Peso actual: 70");
+    const { patch, errors } = parseProfileTemplate(text);
+    expect(patch).toEqual({ heightCm: 178 });
+    expect(errors).toEqual([expect.stringMatching(/^«Peso actual: 70».*no la reconozco/)]);
+  });
+
+  it("reads «Ninguno.» with a full stop as none, never as a food called «Ninguno.»", () => {
+    expect(parseProfileTemplate(template({ "Alimentos que no comes": " Ninguno." })).patch).toEqual({ foodExclusions: [] });
+  });
+
+  it("sent back untouched, leaves alone what it cannot write on one line or splits by commas", () => {
+    const current: Profile = {
+      goal: "Ganar fuerza\nPeso: sin prisa",
+      equipment: ["mancuernas de 5, 10 kg"],
+      otherNotes: "# turnos de noche",
+      heightCm: 170,
+    };
+    const sentBack = renderProfileTemplate(current);
+    expect(parseProfileTemplate(sentBack, current)).toEqual({ patch: {}, errors: [] });
+    const changed = sentBack.replace("Altura: 170", "Altura: 171");
+    expect(parseProfileTemplate(changed, current)).toEqual({ patch: { heightCm: 171 }, errors: [] });
+  });
+
   it("is recognised only by its header line", () => {
     expect(isProfileTemplate("Hola, quiero ganar fuerza")).toBe(false);
     expect(isProfileTemplate("Sexo: mujer")).toBe(false);

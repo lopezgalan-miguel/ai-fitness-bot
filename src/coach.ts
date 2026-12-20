@@ -63,7 +63,7 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
     return { keyboard: "remove" };
   };
 
-  async function managerTurn(text: string, prefix: string, force = false): Promise<OutgoingMessage> {
+  async function managerTurn(text: string, prefix: string, force = false, onError?: string): Promise<OutgoingMessage> {
     try {
       const reply = await agent.runTurn(text);
       return { text: prefix + formatReply(reply.speaker, reply.text), ...keyboardAfterTurn(force) };
@@ -72,6 +72,7 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
         error: error instanceof Error ? error.name : typeof error,
         statusCode: (error as { statusCode?: number }).statusCode,
       });
+      if (onError !== undefined) return { text: prefix + onError, ...keyboardAfterTurn(force) };
       return { text: prefix + userFacingError(error) };
     }
   }
@@ -80,21 +81,27 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
     const { attachment } = msg;
     if (attachment?.kind === "form") return { source: "form", result: parseProfileFormData(attachment.data) };
     if (attachment?.kind === "file") {
-      return isProfileTemplate(attachment.content) ? { source: "file", result: parseProfileTemplate(attachment.content) } : "not_a_form";
+      return isProfileTemplate(attachment.content)
+        ? { source: "file", result: parseProfileTemplate(attachment.content, profiles.get() ?? {}) }
+        : "not_a_form";
     }
-    if (isProfileTemplate(msg.text)) return { source: "text", result: parseProfileTemplate(msg.text) };
+    if (isProfileTemplate(msg.text)) return { source: "text", result: parseProfileTemplate(msg.text, profiles.get() ?? {}) };
     return null;
   }
 
   async function saveForm(source: string, { patch, errors }: FormResult): Promise<OutgoingMessage> {
     const fields = Object.keys(patch);
-    logger.info("profile_form_saved", { source, fields, errors: errors.length });
+    logger.info("profile_form_received", { source, fields, errors: errors.length });
     const problems = errors.length === 0 ? "" : `No he podido leer:\n${errors.map((e) => `- ${e}`).join("\n")}\n\n`;
     if (fields.length === 0) {
-      return { text: errors.length === 0 ? "El formulario llegó vacío: no he cambiado nada." : problems.trimEnd() };
+      return { text: errors.length === 0 ? "El formulario no trae cambios: tu perfil sigue igual." : problems.trimEnd() };
     }
     profiles.save(mergeProfile(profiles.get(), patch));
-    return managerTurn(FORM_RECEIVED, problems, true);
+    // If the summary fails, the user must still know the form arrived, or they send it again.
+    const saved =
+      "He guardado tu perfil. No he podido preparar el resumen ahora mismo; no hace falta que lo reenvíes: " +
+      "escríbeme en un rato y seguimos.";
+    return managerTurn(FORM_RECEIVED, problems, true, saved);
   }
 
   return (msg) =>
@@ -104,7 +111,8 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
       if (form !== null) return saveForm(form.source, form.result);
 
       const text = msg.text.trim();
-      if (text === FILE_BUTTON || text === FILE_ONLY_BUTTON) {
+      // FORM_BUTTON arrives as text from a client without Mini Apps: the .txt is the way out.
+      if (text === FILE_BUTTON || text === FILE_ONLY_BUTTON || text === FORM_BUTTON) {
         return {
           text:
             "Te envío el formulario como archivo. Ábrelo, completa cada línea y envíamelo aquí adjunto. " +
