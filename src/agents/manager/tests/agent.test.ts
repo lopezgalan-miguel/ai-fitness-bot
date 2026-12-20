@@ -281,6 +281,7 @@ describe("runTurn", () => {
       targets: { targetKcal: 1500 },
       phase: "Definición",
       energy: "deficit",
+      tdee: 2500,
       settings: { energyPct: 40, proteinGPerKg: 2, fatPctOfCalories: 25 },
     };
     base.plans.activate(base.plans.saveDraft("diet", unsafe, "Dieta antigua").id);

@@ -11,6 +11,7 @@ const base: StoredDietPlan = {
   targets: { targetKcal: 1730, proteinG: 122, carbsG: 202, fatG: 48 },
   phase: "Definición",
   energy: "deficit",
+  tdee: 2162,
   settings: { energyPct: 20, proteinGPerKg: 2, fatPctOfCalories: 25 },
 };
 
@@ -25,6 +26,17 @@ describe("dietRangeProblem", () => {
       nutrition: { ...TEST_CRITERIA.nutrition, calorieDeficitPct: { min: 5, default: 10, max: 15 } },
     };
     expect(dietRangeProblem(base, criteria)).toBe("Déficit calórico: 20 % está fuera del rango saludable (5–15 %).");
+  });
+
+  it("retires a deficit deeper than the maximum in kcal, measured against the TDEE it was made with", () => {
+    const deep = { ...base, tdee: 2500, targets: { ...base.targets, targetKcal: 1900 } };
+    expect(dietRangeProblem(deep, TEST_CRITERIA)).toMatch(/Déficit de 600 kcal al día: supera el máximo saludable de 500 kcal/);
+    expect(dietRangeProblem({ ...deep, targets: { ...deep.targets, targetKcal: 2000 } }, TEST_CRITERIA)).toBeNull();
+  });
+
+  it("does not trust a deficit diet without the TDEE it was made with", () => {
+    const { tdee: _t, ...noTdee } = { ...base, tdee: 2162 };
+    expect(dietRangeProblem(noTdee, TEST_CRITERIA)).toMatch(/no se puede comprobar/);
   });
 
   it("does not trust a diet made before the ranges existed, which cannot be checked", () => {

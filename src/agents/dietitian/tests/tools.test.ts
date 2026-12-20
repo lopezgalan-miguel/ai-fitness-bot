@@ -68,6 +68,7 @@ describe("save_plan", () => {
     expect(result).toMatchObject({ ok: true });
     expect(deps.plans.get(1)?.content).toMatchObject({
       energy: "maintenance",
+      tdee: 2162,
       settings: { energyPct: null, proteinGPerKg: 2, fatPctOfCalories: 25 },
       settingsReason: "Primera dieta: valores medios",
     });

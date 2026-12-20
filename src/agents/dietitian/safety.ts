@@ -1,6 +1,6 @@
 import type { Criteria } from "../../domain/criteria.ts";
 import { PHASE_ENERGY, type PhaseEnergy } from "../../domain/goal-phases.ts";
-import { resolveSettings } from "../../domain/nutrition.ts";
+import { checkDailyDeficit, resolveSettings } from "../../domain/nutrition.ts";
 import type { Logger } from "../../logger.ts";
 import type { PlansRepo, StoredPlan } from "../../storage/repos/plans-repo.ts";
 import type { StoredDietPlan } from "./tools/index.ts";
@@ -12,8 +12,8 @@ const isEnergy = (value: unknown): value is PhaseEnergy => PHASE_ENERGY.includes
  * A diet that does not record its values cannot be checked, so it is not trusted either.
  */
 export function dietRangeProblem(content: StoredDietPlan, criteria: Criteria): string | null {
-  const { settings, energy } = content;
-  if (settings === undefined || !isEnergy(energy)) {
+  const { settings, energy, tdee } = content;
+  if (settings === undefined || !isEnergy(energy) || (energy === "deficit" && tdee === undefined)) {
     return "Se hizo antes de que existieran los rangos saludables y no se puede comprobar.";
   }
   const resolved = resolveSettings(energy, criteria.nutrition, {
@@ -21,7 +21,8 @@ export function dietRangeProblem(content: StoredDietPlan, criteria: Criteria): s
     proteinGPerKg: settings.proteinGPerKg,
     fatPctOfCalories: settings.fatPctOfCalories,
   });
-  return resolved.ok ? null : resolved.error;
+  if (!resolved.ok) return resolved.error;
+  return energy === "deficit" ? checkDailyDeficit(tdee!, content.targets.targetKcal, criteria.nutrition.maxDailyDeficitKcal) : null;
 }
 
 /**

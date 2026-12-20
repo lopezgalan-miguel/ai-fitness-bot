@@ -28,6 +28,20 @@ export type Requirements = {
   settings: NutritionSettings;
 };
 
+/**
+ * null when the target takes at most `maxKcal` off the TDEE; otherwise the reason, with the deepest
+ * deficit in % that this TDEE allows (rounded down, so it always fits).
+ */
+export function checkDailyDeficit(tdee: number, targetKcal: number, maxKcal: number): string | null {
+  const deficit = tdee - targetKcal;
+  if (deficit <= maxKcal) return null;
+  const deepestPct = Math.floor((maxKcal / tdee) * 1000) / 10;
+  return (
+    `Déficit de ${Math.round(deficit)} kcal al día: supera el máximo saludable de ${maxKcal} kcal. ` +
+    `Con este gasto diario (${Math.round(tdee)} kcal), el déficit puede ser como mucho del ${deepestPct} %.`
+  );
+}
+
 /** What the dietitian chooses for one user, inside the author's ranges. */
 export type NutritionSettings = { energyPct: number | null; proteinGPerKg: number; fatPctOfCalories: number };
 
@@ -98,6 +112,8 @@ export function calculateRequirements(input: {
   const pct = settings.energyPct ?? 0;
   const adjustment = energy === "deficit" ? 1 - pct / 100 : energy === "surplus" ? 1 + pct / 100 : 1;
   const targetKcal = tdee.value * adjustment;
+  const tooDeep = energy === "deficit" ? checkDailyDeficit(tdee.value, targetKcal, criteria.maxDailyDeficitKcal) : null;
+  if (tooDeep !== null) return { ok: false, error: tooDeep };
 
   const proteinG = settings.proteinGPerKg * weightKg;
   const fatKcal = (targetKcal * settings.fatPctOfCalories) / 100;

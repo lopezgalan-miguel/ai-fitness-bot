@@ -35,6 +35,8 @@ export const criteriaSchema = z.object({
     proteinGPerKg: range(5),
     /** Share of the calorie target that comes from fat, in %; carbohydrates take the rest. */
     fatPctOfCalories: range(80),
+    /** The deepest deficit allowed, in kcal below the TDEE, whatever the % says. */
+    maxDailyDeficitKcal: z.number().positive().max(1500),
     /** How far a plan day may stray from the calorie target, in %. */
     kcalTolerancePct: pct(50),
     /** How far a plan day may stray from each macronutrient target, in %. */

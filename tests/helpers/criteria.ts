@@ -11,6 +11,7 @@ export const TEST_CRITERIA: Criteria = {
     calorieSurplusPct: { min: 5, default: 10, max: 15 },
     proteinGPerKg: { min: 1.6, default: 2, max: 2.4 },
     fatPctOfCalories: { min: 20, default: 25, max: 35 },
+    maxDailyDeficitKcal: 500,
     kcalTolerancePct: 5,
     macroTolerancePct: 10,
   },

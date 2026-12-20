@@ -15,6 +15,8 @@
     "proteinGPerKg": { "min": null, "default": null, "max": null },
     "_fatPctOfCalories": "Grasa: parte de las calorías del día que viene de la grasa, en %; los hidratos completan el resto (mayor que 0, hasta 80).",
     "fatPctOfCalories": { "min": null, "default": null, "max": null },
+    "_maxDailyDeficitKcal": "Un solo valor: el déficit más profundo permitido, en kcal por debajo del gasto diario, sea cual sea el % (mayor que 0, hasta 1500). Por ejemplo, con 500 y un gasto de 2100 kcal, nunca menos de 1600 kcal.",
+    "maxDailyDeficitKcal": null,
     "_kcalTolerancePct": "Un solo valor, no un rango: cuánto puede desviarse un día del plan de sus calorías objetivo, en % (mayor que 0, hasta 50).",
     "kcalTolerancePct": null,
     "_macroTolerancePct": "Un solo valor: cuánto puede desviarse cada macronutriente de un día de su objetivo, en % (mayor que 0, hasta 100). También limita las alternativas de un alimento dentro de su grupo de intercambio.",

@@ -53,6 +53,8 @@ export type StoredDietPlan = {
   phase: string;
   generic?: boolean;
   energy?: string;
+  /** The TDEE the targets came from, to check the deficit in kcal later. */
+  tdee?: number;
   settings?: NutritionSettings;
   settingsReason?: string;
 };
@@ -233,6 +235,7 @@ export async function savePlan(
       phase: targets.phase,
       generic,
       energy: targets.energy,
+      tdee: targets.tdee,
       settings: targets.settings,
       ...(typeof input.settingsReason === "string" && input.settingsReason.trim() !== ""
         ? { settingsReason: input.settingsReason.trim() }

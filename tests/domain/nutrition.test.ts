@@ -107,6 +107,25 @@ describe("calculateRequirements", () => {
     expect(both.ok ? "" : both.error).toMatch(/Proteína: 3 g\/kg.*Grasa: 15 %/s);
   });
 
+  it("never takes more than the maximum daily deficit in kcal off the TDEE, and says the deepest % allowed", () => {
+    // man: TDEE 2188.5; 25 % = 547.1 kcal > 500 → at most 500/2188.5 = 22.8 %
+    const result = calculateRequirements({
+      profile: man,
+      energy: "deficit",
+      criteria: nutrition,
+      settings: { energyPct: 25 },
+      today: "2026-01-15",
+    });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        "Déficit de 547 kcal al día: supera el máximo saludable de 500 kcal. Con este gasto diario (2189 kcal), " +
+        "el déficit puede ser como mucho del 22.8 %.",
+    });
+    const within = calculateRequirements({ profile: man, energy: "deficit", criteria: nutrition, settings: { energyPct: 22.8 }, today: "2026-01-15" });
+    expect(within).toMatchObject({ ok: true, tdee: 2189, targetKcal: 1690 });
+  });
+
   it("checks the surplus against its own range", () => {
     const result = calculateRequirements({
       profile: man,
