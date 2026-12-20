@@ -1,0 +1,116 @@
+import { describe, expect, it } from "vitest";
+import {
+  isProfileTemplate,
+  parseProfileFormData,
+  parseProfileTemplate,
+  renderProfileTemplate,
+} from "../../src/domain/profile-form.ts";
+import type { Profile } from "../../src/domain/profile.ts";
+
+/** Fictitious profile. */
+const profile: Profile = {
+  goal: "Ganar fuerza en 6 meses",
+  sex: "F",
+  birthDate: "1992-04-10",
+  heightCm: 168,
+  weightKg: 61.5,
+  activityLevel: "veryIntense",
+  experience: "intermediate",
+  trainingDays: ["mon", "wed", "sat"],
+  equipment: ["mancuernas", "barra de dominadas"],
+  foodPreferences: ["legumbres", "pescado"],
+  foodExclusions: [],
+  schedule: "Desayuno 8:00, comida 14:30, cena 21:00",
+  weeklyFoodBudgetEur: 60,
+  otherNotes: "Trabaja a turnos",
+};
+
+const template = (fields: Record<string, string>) =>
+  renderProfileTemplate(null)
+    .split("\n")
+    .map((line) => {
+      const label = Object.keys(fields).find((l) => line.startsWith(`${l}:`));
+      return label === undefined ? line : `${line}${fields[label]}`;
+    })
+    .join("\n");
+
+describe("profile template (.txt)", () => {
+  it("round-trips: a template filled with a profile reads back as the same profile", () => {
+    const text = renderProfileTemplate(profile);
+    expect(isProfileTemplate(text)).toBe(true);
+    expect(parseProfileTemplate(text)).toEqual({ patch: profile, errors: [] });
+  });
+
+  it("an empty template changes nothing and is not an error", () => {
+    expect(parseProfileTemplate(renderProfileTemplate(null))).toEqual({ patch: {}, errors: [] });
+  });
+
+  it("reads the values the way a person writes them in Spanish", () => {
+    const { patch, errors } = parseProfileTemplate(
+      template({
+        Sexo: " Hombre",
+        "Fecha de nacimiento": " 5/3/1990",
+        Altura: " 1,78 m",
+        Peso: " 80,4 kg",
+        "Actividad diaria": " Moderada",
+        "Experiencia entrenando": " principiante",
+        "Días de entreno": " lunes, Miércoles y vie",
+        "Alimentos que no comes": " ninguno",
+        "Presupuesto semanal": " 75 €",
+      }),
+    );
+    expect(errors).toEqual([]);
+    expect(patch).toEqual({
+      sex: "M",
+      birthDate: "1990-03-05",
+      heightCm: 178,
+      weightKg: 80.4,
+      activityLevel: "moderate",
+      experience: "beginner",
+      trainingDays: ["mon", "wed", "fri"],
+      foodExclusions: [],
+      weeklyFoodBudgetEur: 75,
+    });
+  });
+
+  it("keeps the valid fields and names each wrong one, without guessing", () => {
+    const { patch, errors } = parseProfileTemplate(
+      template({ Sexo: " M", "Fecha de nacimiento": " 31/02/1990", Peso: " mucho", Altura: " 170", "Días de entreno": " lunes, festivos" }),
+    );
+    expect(patch).toEqual({ heightCm: 170 });
+    expect(errors).toEqual([
+      expect.stringMatching(/^Sexo: .*hombre o mujer/),
+      expect.stringMatching(/^Fecha de nacimiento: /),
+      expect.stringMatching(/^Peso: /),
+      expect.stringMatching(/^Días de entreno: .*festivos/),
+    ]);
+  });
+
+  it("joins a long answer written over several lines", () => {
+    const text = template({ "Otros datos": " Trabaja a turnos" }).replace("Trabaja a turnos", "Trabaja a turnos\ny cena tarde");
+    expect(parseProfileTemplate(text).patch).toEqual({ otherNotes: "Trabaja a turnos y cena tarde" });
+  });
+
+  it("is recognised only by its header line", () => {
+    expect(isProfileTemplate("Hola, quiero ganar fuerza")).toBe(false);
+    expect(isProfileTemplate("Sexo: mujer")).toBe(false);
+  });
+});
+
+describe("profile form data (Mini App)", () => {
+  it("accepts the profile fields as the form sends them", () => {
+    expect(parseProfileFormData(JSON.stringify(profile))).toEqual({ patch: profile, errors: [] });
+  });
+
+  it("keeps the valid fields, reports the wrong ones and ignores unknown keys", () => {
+    const { patch, errors } = parseProfileFormData(JSON.stringify({ heightCm: 999, weightKg: 70, isAdmin: true }));
+    expect(patch).toEqual({ weightKg: 70 });
+    expect(errors).toEqual([expect.stringMatching(/^Altura: /)]);
+  });
+
+  it("rejects anything that is not a JSON object", () => {
+    for (const data of ["no es json", "[1,2]", "null"]) {
+      expect(parseProfileFormData(data)).toEqual({ patch: {}, errors: [expect.stringMatching(/no se ha podido leer/)] });
+    }
+  });
+});
