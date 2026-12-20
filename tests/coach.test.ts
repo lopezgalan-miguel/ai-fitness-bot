@@ -184,6 +184,18 @@ describe("profile form", () => {
     expect(reply).toEqual({ text: "🧭 Manager\nResumen y fases.", keyboard: "remove" });
   });
 
+  it("passes the injuries of the form to the manager, to send them to the physio, without storing them in the profile", async () => {
+    await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ ...complete, injuries: "tendinitis en el hombro" }) } });
+    expect(profiles.get()).toEqual(complete);
+    expect(turns).toEqual([`${FORM_RECEIVED}\n[Lesiones o molestias que cuento en el formulario: tendinitis en el hombro]`]);
+  });
+
+  it("a form with only injuries still reaches the manager", async () => {
+    profiles.save(complete);
+    await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ injuries: "esguince de tobillo" }) } });
+    expect(turns).toEqual([`${FORM_RECEIVED}\n[Lesiones o molestias que cuento en el formulario: esguince de tobillo]`]);
+  });
+
   it("keeps the valid fields, shows the wrong ones first and keeps the buttons while data is missing", async () => {
     const reply = await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ heightCm: 170, weightKg: 9999 }) } });
     expect(profiles.get()).toEqual({ heightCm: 170 });

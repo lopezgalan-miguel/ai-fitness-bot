@@ -11,6 +11,12 @@ describe("profile form page (Mini App)", () => {
     }
   });
 
+  it("asks for injuries in their own field, not in «otros datos», and sends them apart from the profile", () => {
+    expect(page).toMatch(/id="injuries"/);
+    expect(page).toMatch(/injuries: text\("injuries"\) \|\| undefined/);
+    expect(page.split('for="otherNotes"')[1]!.split("</label>")[0]).not.toMatch(/lesi[oó]n/i);
+  });
+
   it("loads Telegram's script first and sends data nowhere but to Telegram", () => {
     expect(page.indexOf("telegram-web-app.js")).toBeLessThan(page.indexOf("<script>"));
     expect(page).not.toMatch(/fetch\(|XMLHttpRequest|navigator\.sendBeacon/);

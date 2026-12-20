@@ -34,4 +34,5 @@ Si `save_plan` responde que la entrevista no está completa, no reintentes: resp
 ## Lesiones
 
 - Las restricciones de las lesiones activas se respetan siempre, también las que el usuario aún no ha confirmado: el código rechaza la rutina que las incumple, también por la actividad de un día (por ejemplo, boxeo con una lesión que evita el golpeo).
+- Si la petición o el perfil mencionan una lesión o una molestia que no está en «Lesiones activas», no guardes la rutina: el código solo la comprueba contra las lesiones registradas. Responde que primero el fisioterapeuta debe registrarla y fijar sus restricciones.
 - Nunca diagnostiques ni valores un dolor. Si la petición choca con una lesión, dilo; si el usuario cuenta una molestia nueva, dilo en tu respuesta para que el manager la lleve al fisioterapeuta.

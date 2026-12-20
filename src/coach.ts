@@ -32,6 +32,9 @@ export const FILE_BUTTON = "No se abre el formulario";
 const FILE_ONLY_BUTTON = "📄 Recibir el formulario";
 /** What the manager reads, as the user's message, once the form is saved: one turn to move on. */
 export const FORM_RECEIVED = "[He enviado el formulario del perfil y ya está guardado.]";
+/** The injuries of the form are not stored in the profile: the manager gets them to send to the physio. */
+const formReceived = (injuries: string | undefined) =>
+  injuries === undefined ? FORM_RECEIVED : `${FORM_RECEIVED}\n[Lesiones o molestias que cuento en el formulario: ${injuries}]`;
 
 const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
@@ -119,19 +122,19 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     return null;
   }
 
-  async function saveForm(source: string, { patch, errors }: FormResult): Promise<OutgoingMessage> {
+  async function saveForm(source: string, { patch, errors, injuries }: FormResult): Promise<OutgoingMessage> {
     const fields = Object.keys(patch);
-    logger.info("profile_form_received", { source, fields, errors: errors.length });
+    logger.info("profile_form_received", { source, fields, errors: errors.length, injuries: injuries !== undefined });
     const problems = errors.length === 0 ? "" : `No he podido leer:\n${errors.map((e) => `- ${e}`).join("\n")}\n\n`;
-    if (fields.length === 0) {
+    if (fields.length === 0 && injuries === undefined) {
       return { text: errors.length === 0 ? "El formulario no trae cambios: tu perfil sigue igual." : problems.trimEnd() };
     }
-    profiles.save(mergeProfile(profiles.get(), patch));
+    if (fields.length > 0) profiles.save(mergeProfile(profiles.get(), patch));
     // If the summary fails, the user must still know the form arrived, or they send it again.
     const saved =
       "He guardado tu perfil. No he podido preparar el resumen ahora mismo; no hace falta que lo reenvíes: " +
       "escríbeme en un rato y seguimos.";
-    return managerTurn(FORM_RECEIVED, problems, true, saved);
+    return managerTurn(formReceived(injuries), problems, true, saved);
   }
 
   return (msg) =>

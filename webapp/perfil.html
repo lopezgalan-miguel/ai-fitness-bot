@@ -135,8 +135,10 @@
 
     <fieldset>
       <legend>Otros datos</legend>
-      <label for="otherNotes">Algo duradero que importe para la dieta o el entreno <span class="hint">una lesión, turnos de trabajo…</span></label>
+      <label for="otherNotes">Algo duradero que importe para la dieta o el entreno <span class="hint">turnos de trabajo, una intolerancia con matices…</span></label>
       <textarea id="otherNotes" maxlength="1000"></textarea>
+      <label for="injuries">Lesiones o molestias que tengas ahora <span class="hint">zona, desde cuándo y si tienes diagnóstico; se las paso al fisioterapeuta</span></label>
+      <textarea id="injuries" maxlength="1000"></textarea>
     </fieldset>
 
     <p id="errors" role="alert"></p>
@@ -202,6 +204,8 @@
       weeklyFoodBudgetEur: number("weeklyFoodBudgetEur"),
       hasDietedBefore: text("hasDietedBefore") === "" ? undefined : text("hasDietedBefore") === "yes",
       otherNotes: text("otherNotes") || undefined,
+      // Not a profile field: the bot passes it to the physio.
+      injuries: text("injuries") || undefined,
     };
     return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
   }

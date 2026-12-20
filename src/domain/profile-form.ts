@@ -7,7 +7,19 @@ import { ACTIVITY_LEVELS, EXPERIENCE_LEVELS, profileSchema, WEEKDAYS, type Profi
 
 export const PROFILE_TEMPLATE_HEADER = "FORMULARIO DE PERFIL";
 
-export type FormResult = { patch: Profile; errors: string[] };
+/** `injuries`: what the user tells about current injuries, apart from the profile: it goes to the physio. */
+export type FormResult = { patch: Profile; errors: string[]; injuries?: string };
+
+const INJURIES_LABEL = "Lesiones";
+const INJURIES_HINT =
+  "Lesiones o molestias que tengas ahora: zona, desde cuándo y si tienes diagnóstico; vacío si no tienes. " +
+  "No se guardan en el perfil: se las paso al fisioterapeuta";
+const MAX_INJURIES_TEXT = 1000;
+const injuriesText = (value: unknown): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/\s+/g, " ").trim().slice(0, MAX_INJURIES_TEXT);
+  return text === "" ? undefined : text;
+};
 
 type Key = keyof Profile;
 type Field = {
@@ -186,7 +198,7 @@ const FIELDS: Field[] = [
   {
     key: "otherNotes",
     label: "Otros datos",
-    hint: "algo duradero que importe para la dieta o el entreno: una lesión, turnos de trabajo…",
+    hint: "algo duradero que importe para la dieta o el entreno: turnos de trabajo, una intolerancia con matices…",
     read: text,
     write: writeText,
   },
@@ -212,6 +224,8 @@ export function renderProfileTemplate(profile: Profile | null): string {
     lines.push(`# ${field.hint.charAt(0).toUpperCase()}${field.hint.slice(1)}`);
     lines.push(`${field.label}: ${value === undefined ? "" : field.write(value as never)}`);
   }
+  // Never filled in: injuries live in their own table, through the physio.
+  lines.push(`# ${INJURIES_HINT}`, `${INJURIES_LABEL}: `);
   return `${lines.join("\n")}\n`;
 }
 
@@ -231,14 +245,19 @@ const shorten = (value: string) => (value.length > 60 ? `${value.slice(0, 57)}�
  * template cannot always write a value faithfully (line breaks, commas inside a list item).
  */
 export function parseProfileTemplate(text: string, current: Profile = {}): FormResult {
-  const raw = new Map<Field, string>();
+  const raw = new Map<Field | typeof INJURIES_LABEL, string>();
   const errors: string[] = [];
-  let field: Field | null = null;
+  let field: Field | typeof INJURIES_LABEL | null = null;
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#") || trimmed === PROFILE_TEMPLATE_HEADER) continue;
     const label = LABEL_LINE.exec(trimmed);
-    const known = label === null ? undefined : FIELDS.find((f) => plain(f.label) === plain(label[1]!));
+    const known: Field | typeof INJURIES_LABEL | undefined =
+      label === null
+        ? undefined
+        : plain(label[1]!) === plain(INJURIES_LABEL)
+          ? INJURIES_LABEL
+          : FIELDS.find((f) => plain(f.label) === plain(label[1]!));
     if (known !== undefined) {
       field = known;
       raw.set(known, trimmed.slice(label![0].length).trim());
@@ -258,7 +277,8 @@ export function parseProfileTemplate(text: string, current: Profile = {}): FormR
     if (accept(field, read)) patch[field.key] = read;
     else errors.push(LABEL_ERROR(field, shorten(value)));
   }
-  return { patch: patch as Profile, errors };
+  const injuries = injuriesText(raw.get(INJURIES_LABEL));
+  return { patch: patch as Profile, errors, ...(injuries === undefined ? {} : { injuries }) };
 }
 
 /** Reads what the Mini App sends: the profile fields as stored. A bad client can send anything. */
@@ -281,5 +301,6 @@ export function parseProfileFormData(data: string): FormResult {
     if (accept(field, value)) patch[field.key] = value;
     else errors.push(LABEL_ERROR(field, String(JSON.stringify(value)).slice(0, 40)));
   }
-  return { patch: patch as Profile, errors };
+  const injuries = injuriesText(input.injuries);
+  return { patch: patch as Profile, errors, ...(injuries === undefined ? {} : { injuries }) };
 }

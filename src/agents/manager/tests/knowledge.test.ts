@@ -25,6 +25,11 @@ describe("the manager's prompt", () => {
     expect(prompt).not.toMatch(/(entrenador|fisioterapeuta)[^.]*lleg/);
   });
 
+  it("sends any injury to the physio before asking the trainer for a routine, so the routine is checked against it", () => {
+    expect(prompt).toMatch(/Lesiones o molestias que cuento en el formulario/);
+    expect(prompt).toMatch(/primero.*`ask_physio`.*después.*`ask_trainer`/s);
+  });
+
   it("asks to pass on the routine day of a workout when it is known", () => {
     expect(prompt).toMatch(/día de la rutina/i);
   });
