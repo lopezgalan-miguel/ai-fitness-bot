@@ -46,7 +46,6 @@ CREATE TABLE activity_sessions (
   type TEXT NOT NULL,
   duration_min INTEGER NOT NULL,
   intensity TEXT NOT NULL CHECK (intensity IN ('low', 'moderate', 'high')),
-  routine_day TEXT,
   notes TEXT,
   created_at TEXT NOT NULL
 );
