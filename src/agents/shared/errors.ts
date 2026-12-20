@@ -6,7 +6,7 @@ export const CREDIT_EXHAUSTED_REPLY =
 export const GENERIC_ERROR_REPLY =
   "Ha habido un error y no he podido responder. Inténtalo de nuevo en un momento.";
 
-function isCreditExhausted(error: unknown): boolean {
+export function isCreditExhausted(error: unknown): boolean {
   if (RetryError.isInstance(error)) return isCreditExhausted(error.lastError);
   if (!APICallError.isInstance(error)) return false;
   if (error.statusCode === 402) return true;

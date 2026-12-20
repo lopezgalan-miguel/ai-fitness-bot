@@ -61,6 +61,15 @@ describe("PlansRepo", () => {
     expect(repo.getActive("training")).toBeNull();
   });
 
+  it("archives the drafts made since a moment, for a turn that failed", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const before = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));
+    const during = repo.saveDraft("diet", content, "y", new Date("2026-01-02T10:00:01Z"));
+    repo.discardDraftsSince(new Date("2026-01-02T10:00:00Z"));
+    expect(repo.get(before.id)?.status).toBe("draft");
+    expect(repo.get(during.id)?.status).toBe("archived");
+  });
+
   it("does not show one user's plans to another", () => {
     const db = openDatabase(":memory:");
     const { id } = new PlansRepo(db, USER_ID).saveDraft("diet", content, "x");

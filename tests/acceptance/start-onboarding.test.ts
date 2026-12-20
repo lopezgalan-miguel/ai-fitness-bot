@@ -11,6 +11,7 @@ import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
+import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
@@ -61,6 +62,8 @@ describe("onboarding through /start", () => {
       messages: new MessageRepo(db, USER_ID),
       goalPhases,
       goals: new GoalsRepo(db, USER_ID),
+      plans: new PlansRepo(db, USER_ID),
+      dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
       knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
       logger,

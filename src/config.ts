@@ -16,7 +16,13 @@ export type Config = {
   models: { manager: string; dietitian: string; trainer: string; vision: string };
   dbPath: string;
   maxSteps: number;
+  /** Steps of a specialist per request: composing a weekly plan takes several tool calls. */
+  specialistMaxSteps: number;
   historyMaxMessages: number;
+  /** Optional: without it, USDA is skipped. */
+  usdaApiKey: string | null;
+  /** Optional: without it, Open Food Facts and Open Prices are skipped. */
+  offUserAgent: string | null;
 };
 
 /** An empty variable in `.env` (`LOG_LEVEL=`) counts as unset. */
@@ -55,6 +61,9 @@ const envSchema = z.object({
   LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
   DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
   MAX_STEPS: positiveInt(1, 8),
+  SPECIALIST_MAX_STEPS: positiveInt(4, 20),
+  USDA_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  OFF_USER_AGENT: z.preprocess(emptyAsUnset, z.string().trim().regex(/^\S+\/\S+/, "Formato App/versión (contacto)").optional()),
   HISTORY_MAX_MESSAGES: positiveInt(10, 30),
 });
 
@@ -108,6 +117,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     models,
     dbPath: parsed.DB_PATH,
     maxSteps: parsed.MAX_STEPS,
+    specialistMaxSteps: parsed.SPECIALIST_MAX_STEPS,
     historyMaxMessages: parsed.HISTORY_MAX_MESSAGES,
+    usdaApiKey: parsed.USDA_API_KEY ?? null,
+    offUserAgent: parsed.OFF_USER_AGENT ?? null,
   };
 }

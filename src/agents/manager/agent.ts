@@ -8,6 +8,9 @@ import type { GoalPhases, PhaseEnergy } from "../../domain/goal-phases.ts";
 import type { Criteria } from "../../domain/criteria.ts";
 import type { Goal } from "../../domain/goals.ts";
 import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
+import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
+import type { DietitianAnswer } from "../dietitian/agent.ts";
+import type { StoredDietPlan } from "../dietitian/tools/index.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -69,12 +72,32 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
   return { title: "Objetivos SMART", body: lines.join("\n") };
 }
 
+/** Active plans and pending drafts, for the manager to present and to confirm. */
+export function planSection(plans: PlansRepo): Section {
+  const lines: string[] = [];
+  const active = plans.getActive("diet");
+  if (active === null) lines.push("Sin dieta activa.");
+  else {
+    const { targets, phase } = active.content as StoredDietPlan;
+    lines.push(`Dieta activa: versión ${active.version} (${phase}), ${targets.targetKcal} kcal al día.`);
+  }
+  const draft = plans.getLatestDraft("diet");
+  if (draft !== null && (active === null || draft.version > active.version)) {
+    lines.push(`Borrador de dieta pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`);
+  }
+  lines.push("Rutina: llega con el entrenador.");
+  return { title: "Plan activo", body: lines.join("\n") };
+}
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
+  plans: PlansRepo;
+  /** Specialists are tools of the manager: one level of delegation. */
+  dietitian: { ask(request: string): Promise<DietitianAnswer> };
   /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
   criteria: Criteria | null;
   knowledge: AgentKnowledge;
@@ -93,7 +116,7 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, dietitian, criteria, knowledge, logger } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
 
@@ -102,7 +125,7 @@ export function createAgent(deps: AgentDeps): Agent {
       const startedAt = Date.now();
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
-      const tools = createTools({ profiles, goalPhases, goals, criteria, logger, turnStartedAt });
+      const tools = createTools({ profiles, goalPhases, goals, plans, dietitian, criteria, logger, turnStartedAt });
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
 
       // If summarizing failed, the window still never exceeds the configured size.
@@ -113,7 +136,7 @@ export function createAgent(deps: AgentDeps): Agent {
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
-          { title: "Plan activo", body: "Sin plan activo: la dieta y la rutina llegan con los especialistas." },
+          planSection(plans),
           {
             title: "Resumen de la conversación anterior",
             body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",
@@ -135,6 +158,7 @@ export function createAgent(deps: AgentDeps): Agent {
       } catch (error) {
         // The turn is not stored, so the user never saw what it proposed.
         goals.withdrawProposalsSince(turnStartedAt);
+        plans.discardDraftsSince(turnStartedAt);
         throw error;
       }
 

@@ -4,6 +4,7 @@ import { openDatabase } from "../../../storage/db.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
 
 /** Fictitious user id for the tests. */
@@ -76,10 +77,14 @@ describe("createTools", () => {
       ...deps,
       goalPhases: new GoalPhasesRepo(db, USER_ID),
       goals: new GoalsRepo(db, USER_ID),
+      plans: new PlansRepo(db, USER_ID),
+      dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
       turnStartedAt: new Date(),
     });
     expect(Object.keys(tools).sort()).toEqual([
+      "activate_plan",
+      "ask_dietitian",
       "confirm_goal",
       "get_goal_phases",
       "get_goals",

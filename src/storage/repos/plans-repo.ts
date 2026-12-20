@@ -69,6 +69,13 @@ export class PlansRepo {
     return row === undefined ? null : toPlan(row);
   }
 
+  /** Archives the drafts created since `since`: used when the turn that made them failed. */
+  discardDraftsSince(since: Date): void {
+    this.db
+      .prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND status = 'draft' AND created_at >= ?")
+      .run(this.userId, since.toISOString());
+  }
+
   /** Activates a draft and archives the previous active plan of its type, atomically. */
   activate(id: number, now: Date = new Date()): void {
     const plan = this.get(id);
