@@ -21,6 +21,7 @@ export function createFakeTelegram(
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = url.split("/").pop() ?? "";
+    // Uploads (sendDocument) go as multipart: only the method is recorded for them.
     const body = typeof init?.body === "string" ? init.body : "{}";
     const call = { method, payload: JSON.parse(body) as Record<string, unknown> };
     calls.push(call);
@@ -61,6 +62,9 @@ type MessageOptions = {
   chatType?: "private" | "group" | "supergroup" | "channel";
   text?: string;
   photo?: boolean;
+  /** What a Mini App opened from a keyboard button sent with `sendData`. */
+  webAppData?: string;
+  document?: { file_name?: string; file_size?: number; mime_type?: string };
 };
 
 export function messageUpdate({
@@ -68,6 +72,8 @@ export function messageUpdate({
   chatType = "private",
   text,
   photo = false,
+  webAppData,
+  document,
 }: MessageOptions): Update {
   const chatId = chatType === "private" ? (fromId ?? 1) : -100123;
   const message: Record<string, unknown> = {
@@ -81,6 +87,8 @@ export function messageUpdate({
   if (fromId !== null) message.from = { id: fromId, is_bot: false, first_name: "Usuario" };
   if (text !== undefined) message.text = text;
   if (photo) message.photo = [{ file_id: "f", file_unique_id: "u", width: 1, height: 1 }];
+  if (webAppData !== undefined) message.web_app_data = { data: webAppData, button_text: "📝 Rellenar mi perfil" };
+  if (document !== undefined) message.document = { file_id: "doc-1", file_unique_id: "doc-u", ...document };
   const key = chatType === "channel" ? "channel_post" : "message";
   return { update_id: nextUpdateId++, [key]: message } as unknown as Update;
 }

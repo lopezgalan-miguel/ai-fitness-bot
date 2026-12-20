@@ -1,7 +1,7 @@
 import { GrammyError } from "grammy";
 import { describe, expect, it, vi } from "vitest";
-import type { IncomingMessage, MessageHandler } from "../../src/channels/channel.ts";
-import { handleBotError, NON_TEXT_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
+import type { IncomingMessage, MessageHandler, OutgoingMessage } from "../../src/channels/channel.ts";
+import { FILE_REFUSED_REPLY, handleBotError, NON_TEXT_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
 import { createLogger } from "../../src/logger.ts";
 import {
   ALLOWED_USER_ID,
@@ -11,8 +11,12 @@ import {
   TEST_TOKEN,
 } from "../helpers/fake-telegram.ts";
 
-function setup(handler: MessageHandler = async (msg) => msg.text, onPoll?: () => void) {
-  const telegram = createFakeTelegram();
+function setup(
+  handler: MessageHandler = async (msg) => msg.text,
+  onPoll?: () => void,
+  extra: { respond?: Parameters<typeof createFakeTelegram>[0]; downloadFile?: (path: string) => Promise<string> } = {},
+) {
+  const telegram = createFakeTelegram(extra.respond);
   const logLines: string[] = [];
   const logger = createLogger("debug", (line) => logLines.push(line));
   const channel = new TelegramChannel({
@@ -21,6 +25,7 @@ function setup(handler: MessageHandler = async (msg) => msg.text, onPoll?: () =>
     logger,
     botConfig: telegram.botConfig,
     ...(onPoll ? { onPoll } : {}),
+    ...(extra.downloadFile ? { downloadFile: extra.downloadFile } : {}),
   });
   channel.install(handler);
   const logs = () => logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -236,5 +241,67 @@ describe("handleBotError", () => {
     expect(entry).toMatchObject({ level: "error", msg: "update_failed", error: "GrammyError" });
     expect(entry.detail).toContain("403");
     expect(lines.join("")).not.toContain("contenido-privado");
+  });
+});
+
+describe("TelegramChannel: forms, files and keyboards", () => {
+  it("passes what the Mini App sent as a form attachment, never as text for the model", async () => {
+    const received: IncomingMessage[] = [];
+    const { channel } = setup(async (msg) => (received.push(msg), null));
+    await channel.bot.handleUpdate(messageUpdate({ webAppData: '{"heightCm":170}' }));
+    expect(received).toEqual([expect.objectContaining({ text: "", attachment: { kind: "form", data: '{"heightCm":170}' } })]);
+  });
+
+  it("downloads a small .txt the user attaches and passes its content", async () => {
+    const received: IncomingMessage[] = [];
+    const paths: string[] = [];
+    const { channel, telegram } = setup(async (msg) => (received.push(msg), null), undefined, {
+      respond: (call) =>
+        call.method === "getFile"
+          ? { ok: true, result: { file_id: "doc-1", file_unique_id: "doc-u", file_path: "documents/file_1.txt" } }
+          : { ok: true, result: true },
+      downloadFile: async (path) => (paths.push(path), "FORMULARIO DE PERFIL\nAltura: 170"),
+    });
+    await channel.bot.handleUpdate(messageUpdate({ document: { file_name: "perfil.txt", file_size: 900, mime_type: "text/plain" } }));
+    expect(telegram.calls.map((c) => c.method)).toContain("getFile");
+    expect(paths).toEqual(["documents/file_1.txt"]);
+    expect(received[0]?.attachment).toEqual({ kind: "file", name: "perfil.txt", content: "FORMULARIO DE PERFIL\nAltura: 170" });
+  });
+
+  it("refuses other files or big ones before downloading anything", async () => {
+    const received: IncomingMessage[] = [];
+    const { channel, telegram } = setup(async (msg) => (received.push(msg), null), undefined, {
+      downloadFile: async () => {
+        throw new Error("no debería descargar");
+      },
+    });
+    await channel.bot.handleUpdate(messageUpdate({ document: { file_name: "foto.pdf", file_size: 900, mime_type: "application/pdf" } }));
+    await channel.bot.handleUpdate(messageUpdate({ document: { file_name: "perfil.txt", file_size: 500_000, mime_type: "text/plain" } }));
+    expect(received).toEqual([]);
+    expect(telegram.calls.map((c) => c.method)).toEqual(["sendMessage", "sendMessage"]);
+    expect(telegram.sent()[0]?.payload.text).toBe(FILE_REFUSED_REPLY);
+  });
+
+  it("shows a reply keyboard with a Mini App button and a plain one, and can remove it", async () => {
+    let reply: OutgoingMessage = {
+      text: "Rellena tu perfil.",
+      keyboard: { buttons: [{ text: "📝 Rellenar mi perfil", webAppUrl: "https://example.org/perfil.html" }, { text: "No se abre el formulario" }] },
+    };
+    const { channel, telegram } = setup(async () => reply);
+    await channel.bot.handleUpdate(messageUpdate({ text: "/start" }));
+    expect(telegram.sent()[0]?.payload.reply_markup).toMatchObject({
+      keyboard: [[{ text: "📝 Rellenar mi perfil", web_app: { url: "https://example.org/perfil.html" } }], [{ text: "No se abre el formulario" }]],
+      resize_keyboard: true,
+      is_persistent: true,
+    });
+    reply = { text: "Perfil completo.", keyboard: "remove" };
+    await channel.bot.handleUpdate(messageUpdate({ text: "x" }));
+    expect(telegram.sent()[1]?.payload.reply_markup).toEqual({ remove_keyboard: true });
+  });
+
+  it("sends a document after the text", async () => {
+    const { channel, telegram } = setup(async () => ({ text: "Te lo mando.", document: { name: "perfil.txt", content: "FORMULARIO" } }));
+    await channel.bot.handleUpdate(messageUpdate({ text: "No se abre el formulario" }));
+    expect(telegram.calls.map((c) => c.method).filter((m) => m === "sendMessage" || m === "sendDocument")).toEqual(["sendMessage", "sendDocument"]);
   });
 });

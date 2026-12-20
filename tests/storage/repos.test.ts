@@ -106,6 +106,17 @@ describe("SettingsRepo", () => {
     repo.set("x", "2");
     expect(repo.get("x")).toBe("2");
   });
+
+  it("deletes a key of its own user only", () => {
+    const db = openDatabase(":memory:");
+    const mine = new SettingsRepo(db, USER_ID);
+    const other = new SettingsRepo(db, USER_ID + 1);
+    mine.set("x", "1");
+    other.set("x", "1");
+    mine.delete("x");
+    expect(mine.get("x")).toBeNull();
+    expect(other.get("x")).toBe("1");
+  });
 });
 
 describe("GoalPhasesRepo", () => {

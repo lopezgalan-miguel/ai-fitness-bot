@@ -129,6 +129,7 @@ ai-fitness-bot/
   knowledge/              persona.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
   config/                 criteria.example.json (el real, fuera de git)
   tests/
+  webapp/                 perfil.html: formulario del perfil (Mini App), publicado en GitHub Pages
   data/                   SQLite (volumen, fuera de git)
   Dockerfile
   docker-compose.yml
@@ -280,7 +281,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 | Comando | Acción |
 | --- | --- |
-| `/start` | Alta inicial o resumen del estado si ya hay perfil |
+| `/start` | Formulario del perfil si está incompleto (también lo recibe el primer mensaje), o resumen del estado si ya hay perfil |
 | `/plan` | Muestra la dieta y la rutina activas |
 | `/hoy` | Comidas registradas hoy frente al objetivo y entreno del día |
 | `/entreno` | Sesión que toca según la rutina activa |
@@ -291,9 +292,12 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 ### Alta inicial
 
-1. Sin perfil, el agente hace una entrevista breve por bloques: objetivo, datos físicos, actividad y experiencia, días y equipamiento, preferencias de comida.
-2. Guarda con `update_profile` y resume lo entendido para que el usuario lo corrija.
-3. Ofrece crear la dieta y la rutina.
+1. Los datos del perfil se recogen con un formulario, no con una entrevista pregunta a pregunta, para no gastar tokens del modelo en recoger datos.
+2. Con el perfil incompleto, el primer mensaje del usuario, sea cual sea, y cualquier `/start` los contesta el código, sin el modelo: el aviso, una explicación breve y dos botones bajo el teclado. «📝 Rellenar mi perfil» abre el formulario dentro de Telegram (Mini App). «No se abre el formulario» envía una plantilla `.txt`, precargada con lo que ya se sabe, que el usuario rellena en el móvil y adjunta o pega en el chat.
+3. El formulario es una página estática en `webapp/`, publicada en GitHub Pages, que entrega los datos al bot por Telegram con `sendData` y no los envía a ningún otro sitio. Sin `PROFILE_FORM_URL` solo se ofrece la plantilla.
+4. El código valida el formulario con el mismo esquema que `update_profile`, guarda lo válido y dice qué campos no ha podido leer. Después, el manager hace un solo turno: resume lo esencial y pasa a acordar las fases. Los botones desaparecen cuando el perfil está completo.
+5. Si el usuario da datos sueltos en la conversación, el manager los guarda con `update_profile`.
+6. Con el perfil y las fases, el manager ofrece crear la dieta y la rutina.
 
 ### Objetivo por fases
 
@@ -457,7 +461,7 @@ El `README.md` abre con este aviso, antes de la descripción técnica:
 
 > **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado por y para su autor, dietista y entrenador personal, con sus propios criterios. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
 
-El bot muestra una versión corta del mismo aviso la primera vez que alguien ejecuta `/start` en una instalación nueva.
+El bot muestra una versión corta del mismo aviso con el primer mensaje que recibe en una instalación nueva, sea `/start` o cualquier otro.
 
 El aviso cubre el uso del código por terceros. Si el bot se abriera a otros usuarios, pasaría a tratar datos de salud ajenos y haría falta revisar la protección de datos con un profesional antes de hacerlo.
 
@@ -480,6 +484,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `DB_PATH` | Ruta del archivo SQLite dentro del volumen |
 | `MAX_STEPS`, `DAILY_CALL_LIMIT` | Límites de pasos por turno y de llamadas al día |
 | `LOG_LEVEL` | Nivel de log |
+| `PROFILE_FORM_URL` | Dirección HTTPS del formulario del perfil (Mini App); opcional |
 
 Puesta en marcha:
 

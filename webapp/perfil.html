@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!-- Telegram requires its script in <head>, before any other script. -->
+<script src="https://telegram.org/js/telegram-web-app.js?65"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tu perfil</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --ink: var(--tg-theme-text-color, #141414);
+    --hint: var(--tg-theme-hint-color, #6b6b6b);
+    --field: var(--tg-theme-secondary-bg-color, #f1f1f4);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-ink: var(--tg-theme-button-text-color, #ffffff);
+    --error: var(--tg-theme-destructive-text-color, #d14343);
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 16px 16px 96px; }
+  h1 { font-size: 24px; margin: 4px 0 4px; }
+  .intro { color: var(--hint); margin: 0 0 16px; }
+  fieldset { border: 0; margin: 0 0 18px; padding: 0; }
+  legend { font-weight: 600; font-size: 17px; margin-bottom: 8px; padding: 0; }
+  label { display: block; margin: 10px 0 4px; font-weight: 500; }
+  .hint { display: block; color: var(--hint); font-size: 13px; font-weight: 400; }
+  input, select, textarea {
+    width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--field);
+    border: 1px solid transparent; border-radius: 10px; padding: 11px 12px; min-height: 44px;
+  }
+  textarea { resize: vertical; min-height: 72px; }
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choices label { margin: 0; font-weight: 400; }
+  .choices input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .choices span {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 22px;
+    background: var(--field); cursor: pointer; user-select: none;
+  }
+  .choices input:checked + span { background: var(--accent); color: var(--accent-ink); }
+  .choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+  #errors { color: var(--error); white-space: pre-line; }
+  #send {
+    display: block; width: 100%; min-height: 48px; margin-top: 8px; border: 0; border-radius: 12px;
+    background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  #outside { display: none; padding: 12px; border-radius: 10px; background: var(--field); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tu perfil</h1>
+  <p class="intro">Con esto el equipo prepara tu plan. Lo que dejes vacío no cambia. Al enviar, los datos van directamente al bot por Telegram.</p>
+  <p id="outside">Este formulario se abre desde el bot de Telegram, con el botón «📝 Rellenar mi perfil».</p>
+
+  <form id="form" novalidate>
+    <fieldset>
+      <legend>Objetivo</legend>
+      <label for="goal">Qué quieres conseguir y en qué plazo</label>
+      <textarea id="goal" maxlength="500" placeholder="Por ejemplo: ganar fuerza en seis meses"></textarea>
+    </fieldset>
+
+    <fieldset>
+      <legend>Datos físicos</legend>
+      <label id="sex-label">Sexo</label>
+      <div class="choices" role="radiogroup" aria-labelledby="sex-label">
+        <label><input type="radio" name="sex" value="M"><span>Hombre</span></label>
+        <label><input type="radio" name="sex" value="F"><span>Mujer</span></label>
+      </div>
+      <label for="birthDate">Fecha de nacimiento</label>
+      <input id="birthDate" type="date" min="1900-01-01">
+      <div class="row">
+        <div>
+          <label for="heightCm">Altura <span class="hint">en cm</span></label>
+          <input id="heightCm" type="text" inputmode="decimal" autocomplete="off" placeholder="170">
+        </div>
+        <div>
+          <label for="weightKg">Peso <span class="hint">en kg</span></label>
+          <input id="weightKg" type="text" inputmode="decimal" autocomplete="off" placeholder="70,5">
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Actividad y experiencia</legend>
+      <label for="activityLevel">Actividad diaria <span class="hint">fuera del entreno</span></label>
+      <select id="activityLevel">
+        <option value="">Elige una opción</option>
+        <option value="sedentary">Sedentaria: trabajo sentado y poco movimiento</option>
+        <option value="light">Ligera: caminas algo o estás de pie a ratos</option>
+        <option value="moderate">Moderada: te mueves bastante durante el día</option>
+        <option value="intense">Intensa: trabajo físico o muchas horas en movimiento</option>
+        <option value="veryIntense">Muy intensa: trabajo físico duro todo el día</option>
+      </select>
+      <label for="experience">Experiencia entrenando</label>
+      <select id="experience">
+        <option value="">Elige una opción</option>
+        <option value="beginner">Principiante</option>
+        <option value="intermediate">Intermedia</option>
+        <option value="advanced">Avanzada</option>
+      </select>
+    </fieldset>
+
+    <fieldset>
+      <legend>Entreno</legend>
+      <label id="days-label">Días que puedes entrenar</label>
+      <div class="choices" id="trainingDays" role="group" aria-labelledby="days-label"></div>
+      <label for="equipment">Equipamiento <span class="hint">separado por comas</span></label>
+      <input id="equipment" maxlength="1000" placeholder="Mancuernas, barra de dominadas">
+    </fieldset>
+
+    <fieldset>
+      <legend>Comida</legend>
+      <label for="foodPreferences">Comida que te gusta <span class="hint">separada por comas</span></label>
+      <input id="foodPreferences" maxlength="1000" placeholder="Legumbres, pescado">
+      <label for="foodExclusions">Alimentos que no comes o no toleras <span class="hint">separados por comas; «ninguno» si no hay</span></label>
+      <input id="foodExclusions" maxlength="1000" placeholder="Ninguno">
+      <label for="schedule">Horarios de comida</label>
+      <input id="schedule" maxlength="500" placeholder="Desayuno 8:00, comida 14:30, cena 21:00">
+      <label for="weeklyFoodBudgetEur">Presupuesto semanal para comida <span class="hint">en euros</span></label>
+      <input id="weeklyFoodBudgetEur" type="text" inputmode="decimal" autocomplete="off" placeholder="60">
+    </fieldset>
+
+    <fieldset>
+      <legend>Otros datos</legend>
+      <label for="otherNotes">Algo duradero que importe para la dieta o el entreno <span class="hint">una lesión, turnos de trabajo…</span></label>
+      <textarea id="otherNotes" maxlength="1000"></textarea>
+    </fieldset>
+
+    <p id="errors" role="alert"></p>
+    <button id="send" type="submit">Enviar al bot</button>
+  </form>
+</main>
+
+<script>
+{
+  const tg = window.Telegram?.WebApp;
+  const $ = (id) => document.getElementById(id);
+  const DAYS = [["mon", "Lunes"], ["tue", "Martes"], ["wed", "Miércoles"], ["thu", "Jueves"], ["fri", "Viernes"], ["sat", "Sábado"], ["sun", "Domingo"]];
+  $("trainingDays").innerHTML = DAYS.map(([v, l]) => `<label><input type="checkbox" name="trainingDays" value="${v}"><span>${l}</span></label>`).join("");
+  $("birthDate").max = new Date().toLocaleDateString("sv");
+
+  // Only inside Telegram, from the keyboard button, can the form send its data.
+  const insideTelegram = Boolean(tg && tg.initData !== undefined && tg.platform && tg.platform !== "unknown");
+  if (tg) { tg.ready(); tg.expand(); }
+  if (!insideTelegram) $("outside").style.display = "block";
+
+  const text = (id) => $(id).value.trim();
+  const list = (id) => {
+    const value = text(id);
+    if (value === "") return undefined;
+    if (/^(ninguno|ninguna|nada|-)[.!]*$/i.test(value)) return [];
+    return value.split(/[,;]/).map((item) => item.trim()).filter(Boolean).map((item) => item.slice(0, 200)).slice(0, 50);
+  };
+  // Text inputs, not number inputs: some WebViews drop a value with a decimal comma without a word.
+  // The whole value must be one number, as in the .txt; anything else is NaN and becomes an error.
+  const number = (id) => {
+    const value = text(id);
+    if (value === "") return undefined;
+    const match = /^(\d+(?:[.,]\d+)?)\s*(cm|m|kg|€)?$/i.exec(value);
+    if (!match || /[.,]\d{3}$/.test(match[1])) return NaN;
+    return Number(match[1].replace(",", "."));
+  };
+  const height = () => {
+    const value = number("heightCm");
+    return value !== undefined && value < 3 ? Math.round(value * 100) : value; // 1,78 m
+  };
+
+  function collect() {
+    const data = {
+      goal: text("goal") || undefined,
+      sex: document.querySelector("input[name=sex]:checked")?.value,
+      birthDate: text("birthDate") || undefined,
+      heightCm: height(),
+      weightKg: number("weightKg"),
+      activityLevel: text("activityLevel") || undefined,
+      experience: text("experience") || undefined,
+      trainingDays: (() => {
+        const days = [...document.querySelectorAll("input[name=trainingDays]:checked")].map((d) => d.value);
+        return days.length === 0 ? undefined : days;
+      })(),
+      equipment: list("equipment"),
+      foodPreferences: list("foodPreferences"),
+      foodExclusions: list("foodExclusions"),
+      schedule: text("schedule") || undefined,
+      weeklyFoodBudgetEur: number("weeklyFoodBudgetEur"),
+      otherNotes: text("otherNotes") || undefined,
+    };
+    return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));
+  }
+
+  function problems(data) {
+    const out = [];
+    const range = (key, label, min, max) => {
+      if (key in data && !(Number.isFinite(data[key]) && data[key] >= min && data[key] <= max)) {
+        out.push(`${label}: escribe solo un número entre ${min} y ${max}.`);
+      }
+    };
+    range("heightCm", "Altura", 100, 250);
+    range("weightKg", "Peso", 30, 300);
+    range("weeklyFoodBudgetEur", "Presupuesto", 0, 1000);
+    if (Object.keys(data).length === 0) out.push("Rellena al menos un campo.");
+    return out;
+  }
+
+  function send(event) {
+    event?.preventDefault();
+    const data = collect();
+    const errors = problems(data);
+    const json = JSON.stringify(data);
+    // Telegram's limit for sendData.
+    if (new TextEncoder().encode(json).length > 4096) errors.push("Hay demasiado texto: acorta los campos largos.");
+    if (!insideTelegram) errors.push("Ábrelo desde el bot de Telegram para poder enviarlo.");
+    $("errors").textContent = errors.join("\n");
+    if (errors.length > 0) {
+      tg?.HapticFeedback?.notificationOccurred("error");
+      return;
+    }
+    tg.sendData(json); // Telegram closes the form and delivers the data to the bot.
+  }
+
+  $("form").addEventListener("submit", send);
+}
+</script>
+</body>
+</html>

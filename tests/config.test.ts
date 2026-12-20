@@ -23,6 +23,7 @@ describe("loadConfig", () => {
     expect(loadConfig(validEnv)).toEqual({
       telegramBotToken: "test-token",
       telegramAllowedUserId: 111111111,
+      profileFormUrl: null,
       logLevel: "info",
       timezone: "Europe/Madrid",
       heartbeatPath: "/tmp/ai-fitness-bot.heartbeat",
@@ -212,5 +213,19 @@ describe("loadChatConfig (terminal chat for development)", () => {
   it("lets CHAT_DB_PATH choose the database", () => {
     const config = loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k", CHAT_DB_PATH: "/tmp/x.sqlite" });
     expect(config.dbPath).toBe("/tmp/x.sqlite");
+  });
+});
+
+describe("PROFILE_FORM_URL", () => {
+  it("is optional and must be HTTPS, as Telegram requires for a Mini App", () => {
+    expect(loadConfig(validEnv).profileFormUrl).toBeNull();
+    expect(loadConfig({ ...validEnv, PROFILE_FORM_URL: "https://example.org/perfil.html" }).profileFormUrl).toBe(
+      "https://example.org/perfil.html",
+    );
+    expect(configErrorOf({ ...validEnv, PROFILE_FORM_URL: "http://example.org/perfil.html" }).variables).toEqual(["PROFILE_FORM_URL"]);
+  });
+
+  it("is not used by the terminal chat", () => {
+    expect(loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k" })).not.toHaveProperty("profileFormUrl");
   });
 });

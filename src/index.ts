@@ -21,7 +21,7 @@ function readConfig(): Config {
 const config = readConfig();
 applyProcessTimezone(config.timezone);
 const logger = createLogger(config.logLevel);
-const coach = createCoach({ config, userId: config.telegramAllowedUserId, logger });
+const coach = createCoach({ config, userId: config.telegramAllowedUserId, logger, formUrl: config.profileFormUrl });
 
 const channel = new TelegramChannel({
   token: config.telegramBotToken,
