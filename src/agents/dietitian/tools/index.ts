@@ -1,6 +1,6 @@
 import { tool } from "ai";
 import { z } from "zod";
-import type { Criteria } from "../../../domain/criteria.ts";
+import type { Criteria, Range } from "../../../domain/criteria.ts";
 import { localIsoDate } from "../../../domain/dates.ts";
 import {
   buildShoppingList,
@@ -12,7 +12,7 @@ import {
   type Targets,
 } from "../../../domain/diet.ts";
 import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
-import { calculateRequirements } from "../../../domain/nutrition.ts";
+import { calculateRequirements, type NutritionChoice, type NutritionSettings } from "../../../domain/nutrition.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
@@ -41,9 +41,31 @@ export type DietitianToolDeps = {
   generic?: boolean;
 };
 
-/** What a stored diet plan holds: the menu and the targets it was checked against. */
-/** `generic`: made before the interview was complete, with the user's yes (absent in older plans). */
-export type StoredDietPlan = { plan: DietPlan; targets: Targets; phase: string; generic?: boolean };
+/**
+ * What a stored diet plan holds: the menu and the targets it was checked against. `generic`: made
+ * before the interview was complete, with the user's yes. `energy`, `settings` and `settingsReason`:
+ * the phase type, the values used (each inside its healthy range when saved) and why the dietitian
+ * chose them. The optional fields are absent in older plans.
+ */
+export type StoredDietPlan = {
+  plan: DietPlan;
+  targets: Targets;
+  phase: string;
+  generic?: boolean;
+  energy?: string;
+  /** The TDEE the targets came from, to check the deficit in kcal later. */
+  tdee?: number;
+  settings?: NutritionSettings;
+  settingsReason?: string;
+};
+
+const choiceSchema = z
+  .object({
+    energyPct: z.number().optional(),
+    proteinGPerKg: z.number().optional(),
+    fatPctOfCalories: z.number().optional(),
+  })
+  .strict();
 
 const MISSING_CRITERIA =
   "Faltan los criterios del autor (config/criteria.json): no puedo calcular requerimientos ni validar planes. " +
@@ -68,30 +90,43 @@ type RequirementsView = Targets & {
   bmrFormula: string;
   tdee: number;
   activityFactor: number;
+  settings: NutritionSettings;
+  /** The author's healthy ranges for this phase: the dietitian chooses inside them. */
+  ranges: { energyPct: Range | null; proteinGPerKg: Range; fatPctOfCalories: Range };
 };
 
-function requirements(deps: DietitianToolDeps): ToolResult<RequirementsView> {
+function requirements(deps: DietitianToolDeps, choice: unknown = undefined): ToolResult<RequirementsView> {
   if (deps.criteria === null) return { ok: false, error: MISSING_CRITERIA };
+  const parsedChoice = choiceSchema.optional().safeParse(choice);
+  if (!parsedChoice.success) return { ok: false, error: `Valores no válidos. ${issuesOf(parsedChoice.error)}` };
   const phases = deps.goalPhases.get();
   const phase = phases === null ? undefined : phases.phases[phases.activePhase];
   // A generic diet, accepted by the user before the phases are agreed, keeps the weight.
   const generic = deps.generic === true && phase?.energy === undefined;
   if (phases === null && !generic) return { ok: false, error: "No hay fases del objetivo: el manager debe acordarlas antes." };
+  const energy = generic ? "maintenance" : phase?.energy;
   const result = calculateRequirements({
     profile: deps.profiles.get() ?? {},
-    energy: generic ? "maintenance" : phase?.energy,
-    criteria: deps.criteria.nutrition,
+    energy,
+    criteria: deps.criteria,
+    settings: parsedChoice.data as NutritionChoice | undefined,
     today: localIsoDate(deps.now(), deps.timezone),
   });
   if (!result.ok) return result;
   const { age: _age, ...numbers } = result;
-  if (generic) return { ...numbers, phase: "Genérica (mantenimiento)", energy: "maintenance" };
-  return { ...numbers, phase: phase?.name ?? "", energy: phase?.energy ?? "" };
+  const { calorieDeficitPct, calorieSurplusPct, proteinGPerKg, fatPctOfCalories } = deps.criteria.nutrition;
+  const ranges = {
+    energyPct: energy === "deficit" ? calorieDeficitPct : energy === "surplus" ? calorieSurplusPct : null,
+    proteinGPerKg,
+    fatPctOfCalories,
+  };
+  if (generic) return { ...numbers, ranges, phase: "Genérica (mantenimiento)", energy: "maintenance" };
+  return { ...numbers, ranges, phase: phase?.name ?? "", energy: phase?.energy ?? "" };
 }
 
-export function calculateRequirementsTool(deps: DietitianToolDeps): ToolResult<RequirementsView> {
+export function calculateRequirementsTool(deps: DietitianToolDeps, input: { settings?: unknown } = {}): ToolResult<RequirementsView> {
   try {
-    return logged(deps, "calculate_requirements", requirements(deps));
+    return logged(deps, "calculate_requirements", requirements(deps, input.settings));
   } catch (error) {
     return failed(deps, "calculate_requirements", error, "No se pudieron calcular los requerimientos.");
   }
@@ -127,7 +162,7 @@ export type SavePlanResult =
  */
 export async function savePlan(
   deps: DietitianToolDeps,
-  input: { plan: unknown; reason: unknown },
+  input: { plan: unknown; reason: unknown; settings?: unknown; settingsReason?: unknown },
   onDraftSaved?: (planId: number) => void,
 ): Promise<SavePlanResult> {
   const log = (result: SavePlanResult, reason?: string) => {
@@ -156,7 +191,7 @@ export async function savePlan(
       );
     }
     const generic = !status.complete;
-    const targets = requirements(deps);
+    const targets = requirements(deps, input.settings);
     if (!targets.ok) return log(targets, "requirements");
     const plan = parsed.data;
     const foods = foodsOf(deps, plan);
@@ -199,6 +234,12 @@ export async function savePlan(
       targets: { targetKcal: targets.targetKcal, proteinG: targets.proteinG, carbsG: targets.carbsG, fatG: targets.fatG },
       phase: targets.phase,
       generic,
+      energy: targets.energy,
+      tdee: targets.tdee,
+      settings: targets.settings,
+      ...(typeof input.settingsReason === "string" && input.settingsReason.trim() !== ""
+        ? { settingsReason: input.settingsReason.trim() }
+        : {}),
     };
     const { id, version } = deps.plans.saveDraft("diet", content, reason, deps.now());
     onDraftSaved?.(id);
@@ -327,6 +368,11 @@ export function getProfileForDiet(deps: DietitianToolDeps) {
 
 /** The dietitian's tools. `onDraftSaved` lets the agent report the draft it created, from code. */
 export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (planId: number) => void) {
+  const settingsInput = z.object({
+    energyPct: z.number().optional().describe("Déficit o superávit calórico, en %; nada en mantenimiento"),
+    proteinGPerKg: z.number().optional().describe("Proteína, en g por kg de peso"),
+    fatPctOfCalories: z.number().optional().describe("Grasa, en % de las calorías"),
+  });
   const looseItem = z.object({ food: z.string().describe("Referencia de lookup_food, como own:12"), grams: z.number() });
   return {
     get_profile: tool({
@@ -337,9 +383,10 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
     calculate_requirements: tool({
       description:
         "Calcula TMB, gasto diario, objetivo calórico y macros de la fase activa con el perfil y los criterios del autor. " +
-        "Usa siempre estas cifras: no calcules nada tú.",
-      inputSchema: z.object({}),
-      execute: async () => calculateRequirementsTool(deps),
+        "Sin valores, usa los de por defecto; con ellos, los del usuario, siempre dentro de los rangos saludables que " +
+        "devuelve (un valor fuera de rango se rechaza). Usa siempre estas cifras: no calcules nada tú.",
+      inputSchema: z.object({ settings: settingsInput.optional() }),
+      execute: async (input) => calculateRequirementsTool(deps, input),
     }),
     lookup_food: tool({
       description:
@@ -376,6 +423,11 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
           notes: z.string().optional(),
         }),
         reason: z.string().describe("Motivo del plan o del cambio, en una frase"),
+        settings: settingsInput.optional().describe("Los mismos valores que usaste en calculate_requirements"),
+        settingsReason: z
+          .string()
+          .optional()
+          .describe("Por qué esos valores para este usuario: objetivo, plazo, experiencia con dietas, adherencia"),
       }),
       execute: async (input) => savePlan(deps, input, onDraftSaved),
     }),

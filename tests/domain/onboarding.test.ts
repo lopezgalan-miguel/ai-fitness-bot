@@ -17,6 +17,7 @@ const profile: Profile = {
   foodPreferences: ["legumbres"],
   foodExclusions: [],
   weeklyFoodBudgetEur: 60,
+  hasDietedBefore: false,
 };
 const phases: GoalPhases = {
   finalGoal: "Ganar fuerza",
@@ -48,7 +49,7 @@ describe("onboardingStatus", () => {
 
   it("lists everything that is missing, in interview order", () => {
     expect(onboardingStatus({ profile: null, phases: null, goals: [], criteriaAvailable: true }).missing).toEqual([
-      expect.stringMatching(/^datos del perfil: goal, sex, .*weeklyFoodBudgetEur$/),
+      expect.stringMatching(/^datos del perfil: goal, sex, .*weeklyFoodBudgetEur, hasDietedBefore$/),
       "fases del objetivo",
       "objetivo SMART confirmado de la fase activa",
     ]);

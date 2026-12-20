@@ -24,9 +24,28 @@ describe("profileSchema", () => {
     ["birthDate", "2027-01-01"],
     ["weeklyFoodBudgetEur", -5],
     ["weeklyFoodBudgetEur", 5000],
+    ["bodyFatPct", 1],
+    ["bodyFatPct", 80],
   ])("rejects %s=%j", (field, value) => {
     const result = profileSchema.safeParse({ [field]: value });
     expect(result.success).toBe(false);
+  });
+
+  it("is only for adults: refuses a birth date of someone under 18", () => {
+    const today = new Date();
+    const yearsAgo = (years: number, days = 0) => {
+      const d = new Date(Date.UTC(today.getUTCFullYear() - years, today.getUTCMonth(), today.getUTCDate() + days));
+      return d.toISOString().slice(0, 10);
+    };
+    const minor = profileSchema.safeParse({ birthDate: yearsAgo(18, 1) });
+    expect(minor.success).toBe(false);
+    expect(minor.error?.issues[0]?.message).toMatch(/solo para adultos/);
+    expect(profileSchema.safeParse({ birthDate: yearsAgo(18) }).success).toBe(true);
+  });
+
+  it("accepts a body fat percentage from the user's own measurement, which the interview does not require", () => {
+    expect(profileSchema.safeParse({ bodyFatPct: 18.5 }).success).toBe(true);
+    expect(missingProfileFields({})).not.toContain("bodyFatPct");
   });
 
   it("accepts the Corparex activity levels and sex values", () => {
@@ -54,7 +73,8 @@ describe("missingProfileFields", () => {
   it("lists every interview field when there is no profile", () => {
     expect(missingProfileFields(null)).toContain("birthDate");
     expect(missingProfileFields(null)).toContain("weeklyFoodBudgetEur");
-    expect(missingProfileFields(null)).toHaveLength(12);
+    expect(missingProfileFields(null)).toContain("hasDietedBefore");
+    expect(missingProfileFields(null)).toHaveLength(13);
   });
 
   it("treats an empty exclusions list as answered", () => {

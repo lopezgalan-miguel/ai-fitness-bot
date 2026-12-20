@@ -22,10 +22,11 @@ describe("profile form page (Mini App)", () => {
     expect(page).toMatch(/id="weightKg"[^>]*inputmode="decimal"/);
   });
 
-  it("offers exactly the stored values for activity, experience and days", () => {
+  it("offers exactly the stored values for activity, experience, previous diets and days", () => {
     const values = (id: string) => [...(page.split(`id="${id}"`)[1]!.split("</select>")[0]!.matchAll(/value="(\w+)"/g))].map((m) => m[1]);
     expect(values("activityLevel")).toEqual([...ACTIVITY_LEVELS]);
     expect(values("experience")).toEqual([...EXPERIENCE_LEVELS]);
+    expect(values("hasDietedBefore")).toEqual(["yes", "no"]);
     const days = [...page.split("const DAYS = ")[1]!.split(";")[0]!.matchAll(/\["(\w+)", "/g)].map((m) => m[1]);
     expect(days).toEqual([...WEEKDAYS]);
   });

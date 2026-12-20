@@ -28,13 +28,14 @@ export function updateProfile(deps: ToolDeps, patch: Record<string, unknown>): T
  * with an English error and no log line. Types and allowed values guide the model here; the
  * real validation is `profileSchema` inside `updateProfile`, which answers in Spanish.
  */
-const profileInput = z
+export const profileInput = z
   .object({
     goal: z.string(),
     sex: z.string().describe("M o F"),
     birthDate: z.string().describe("AAAA-MM-DD"),
     heightCm: z.number(),
     weightKg: z.number(),
+    bodyFatPct: z.number().describe("Grasa corporal en %, de una medición del usuario (bioimpedancia u otra)"),
     activityLevel: z.string().describe("sedentary, light, moderate, intense o veryIntense"),
     experience: z.string().describe("beginner, intermediate o advanced"),
     trainingDays: z.array(z.string()).describe("Días: mon, tue, wed, thu, fri, sat, sun"),
@@ -43,6 +44,7 @@ const profileInput = z
     foodExclusions: z.array(z.string()),
     schedule: z.string(),
     weeklyFoodBudgetEur: z.number(),
+    hasDietedBefore: z.boolean().describe("Si ha seguido alguna dieta antes"),
     otherNotes: z
       .string()
       .describe("Otros datos duraderos que importan para la dieta o el entreno; texto completo, con lo anterior incluido"),

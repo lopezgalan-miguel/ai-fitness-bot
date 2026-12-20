@@ -49,6 +49,30 @@ describe("dietitian agent", () => {
     expect(entry).toMatchObject({ inputTokens: 4000, cacheReadTokens: 0, cacheWriteTokens: 3500 });
   });
 
+  it("sees the confirmed goal with its deadline and the weekly pace it needs, worked out by code", async () => {
+    const { deps } = dietFixture();
+    const model = scriptedModel([textResult("ok")]);
+    await createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    // 61 → 60 kg from 2026-01-15 to 2026-04-01: 1.64 % over 10.86 weeks = 0.15 %/week
+    expect(systemPromptOf(model, 0)).toMatch(/de 61 a 60 kg antes del 2026-04-01: ritmo necesario 0.15 % del peso por semana/);
+  });
+
+  it("sees the values and the reason of the active diet, to keep revisions consistent", async () => {
+    const { deps } = dietFixture();
+    deps.plans.activate(
+      deps.plans.saveDraft("diet", {
+        targets: { targetKcal: 2162 },
+        phase: "Recomposición",
+        energy: "maintenance",
+        settings: { energyPct: null, proteinGPerKg: 2.2, fatPctOfCalories: 30 },
+        settingsReason: "Le cuesta comer poca grasa",
+      }, "Primera").id,
+    );
+    const model = scriptedModel([textResult("ok")]);
+    await createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    expect(systemPromptOf(model, 0)).toContain("Valores: proteína 2.2 g/kg, grasa 30 % de las calorías. Por qué: Le cuesta comer poca grasa.");
+  });
+
   it("reports no draft when it did not save one", async () => {
     const { deps } = dietFixture();
     const model = scriptedModel([toolCallResult("save_plan", { plan: weekOf(900), reason: "x" }), textResult("No cuadra.")]);

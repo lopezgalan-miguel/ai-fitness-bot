@@ -69,6 +69,19 @@ export class PlansRepo {
     return row === undefined ? null : toPlan(row);
   }
 
+  /** Every pending draft of a type, oldest first. */
+  listDrafts(type: PlanType): StoredPlan[] {
+    return this.db
+      .prepare("SELECT * FROM plans WHERE user_id = ? AND type = ? AND status = 'draft' ORDER BY version")
+      .all(this.userId, type)
+      .map(toPlan);
+  }
+
+  /** Archives a plan whatever its status, the active one included: used when it is no longer safe. */
+  retire(id: number): void {
+    this.db.prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND id = ?").run(this.userId, id);
+  }
+
   /** Archives one draft: one nobody has seen. */
   archiveDraft(id: number): void {
     this.db

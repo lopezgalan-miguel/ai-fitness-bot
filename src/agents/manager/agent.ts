@@ -1,5 +1,6 @@
 import { isStepCount, ToolLoopAgent, type LanguageModel, type ModelMessage } from "ai";
 import { systemMessages } from "../shared/model.ts";
+import { retireOutOfRangeDiets } from "../dietitian/safety.ts";
 import type { Logger } from "../../logger.ts";
 import type { MessageRepo, StoredMessageInput } from "../../storage/repos/message-repo.ts";
 import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
@@ -146,6 +147,8 @@ export function createAgent(deps: AgentDeps): Agent {
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
       const tools = createTools({ profiles, goalPhases, goals, plans, dietitian, criteria, logger, turnStartedAt });
+      // A diet outside the author's healthy ranges never continues: it goes before the model sees it.
+      const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger, profiles.get()?.sex);
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
 
       // If summarizing failed, the window still never exceeds the configured size.
@@ -158,6 +161,16 @@ export function createAgent(deps: AgentDeps): Agent {
           goalsSection(goals.listCurrent(), criteria !== null),
           onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
           planSection(plans),
+          ...(retired.length === 0
+            ? []
+            : [
+                {
+                  title: "Aviso de seguridad",
+                  body:
+                    `${retired.join("\n")}\nCon los criterios del autor, esos valores ya no son saludables y el código ` +
+                    "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir al dietista una dieta nueva dentro de los rangos.",
+                },
+              ]),
           {
             title: "Resumen de la conversación anterior",
             body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",

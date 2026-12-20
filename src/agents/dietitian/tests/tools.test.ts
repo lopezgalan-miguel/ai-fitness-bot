@@ -23,6 +23,27 @@ describe("calculate_requirements", () => {
     });
   });
 
+  it("uses the values the dietitian chooses inside the ranges, and shows the ranges", () => {
+    const { deps } = dietFixture();
+    // 2.2 g/kg × 61 kg = 134.2 g; fat 25 % of 2162.15 = 60.06 g; carbs (2162.15 − 536.8 − 540.54)/4 = 271.2 g
+    expect(calculateRequirementsTool(deps, { settings: { proteinGPerKg: 2.2 } })).toMatchObject({
+      ok: true,
+      proteinG: 134,
+      fatG: 60,
+      carbsG: 271,
+      settings: { energyPct: null, proteinGPerKg: 2.2, fatPctOfCalories: 25 },
+      ranges: { proteinGPerKg: { min: 1.6, default: 2, max: 2.4 }, fatPctOfCalories: { min: 20, default: 25, max: 35 } },
+    });
+  });
+
+  it("refuses a value outside its healthy range and gives no numbers", () => {
+    const { deps } = dietFixture();
+    expect(calculateRequirementsTool(deps, { settings: { proteinGPerKg: 3 } })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/Proteína: 3 g\/kg está fuera del rango saludable \(1.6–2.4 g\/kg\)/),
+    });
+  });
+
   it("explains that the author's criteria are missing", () => {
     const { deps } = dietFixture();
     expect(calculateRequirementsTool({ ...deps, criteria: null })).toEqual({
@@ -38,6 +59,26 @@ describe("save_plan", () => {
     const result = await savePlan(deps, { plan: weekOf(1000), reason: "Primera dieta" });
     expect(result).toMatchObject({ ok: true, planId: 1, version: 1, cost: { totalEur: 14, partial: false } });
     expect(deps.plans.get(1)).toMatchObject({ status: "draft", reason: "Primera dieta" });
+  });
+
+  it("stores the values used and why, so they can be checked against the ranges later", async () => {
+    const { deps } = dietFixture();
+    const settings = { proteinGPerKg: 2, fatPctOfCalories: 25 };
+    const result = await savePlan(deps, { plan: weekOf(1000), reason: "x", settings, settingsReason: "Primera dieta: valores medios" });
+    expect(result).toMatchObject({ ok: true });
+    expect(deps.plans.get(1)?.content).toMatchObject({
+      energy: "maintenance",
+      tdee: 2162,
+      settings: { energyPct: null, proteinGPerKg: 2, fatPctOfCalories: 25 },
+      settingsReason: "Primera dieta: valores medios",
+    });
+  });
+
+  it("never saves a diet with a value outside its healthy range", async () => {
+    const { deps } = dietFixture();
+    const result = await savePlan(deps, { plan: weekOf(1000), reason: "x", settings: { fatPctOfCalories: 50 } });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/Grasa: 50 % está fuera del rango saludable/) });
+    expect(deps.plans.getLatestDraft("diet")).toBeNull();
   });
 
   it("rejects a plan outside tolerance and returns the deviation so the model can fix it", async () => {

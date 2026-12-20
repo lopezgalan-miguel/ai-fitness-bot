@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Criteria } from "../../../domain/criteria.ts";
-import { checkWeightGoal, managerGoalInputSchema, type Goal } from "../../../domain/goals.ts";
+import { checkTargetWeight, checkWeightGoal, managerGoalInputSchema, type Goal } from "../../../domain/goals.ts";
 import type { Logger } from "../../../logger.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -36,7 +36,7 @@ function rejected(deps: GoalToolDeps, reason: string, error: string) {
 export function proposeGoal(
   deps: GoalToolDeps,
   input: unknown,
-): ToolResult<{ goal: Goal; weeklyRatePct: number; weeklyRateKg: number }> {
+): ToolResult<{ goal: Goal; weeklyRatePct: number; weeklyRateKg: number; note?: string }> {
   const parsed = managerGoalInputSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`);
@@ -52,6 +52,16 @@ export function proposeGoal(
     if (startKg === undefined) {
       return rejected(deps, "missing_weight", "Falta el peso actual del usuario en el perfil.");
     }
+
+    const { heightCm, sex, bodyFatPct } = deps.profiles.get() ?? {};
+    if (heightCm === undefined) {
+      return rejected(deps, "missing_height", "Falta la altura del usuario en el perfil: sin ella no se puede comprobar que el peso objetivo es saludable.");
+    }
+    const unhealthy = checkTargetWeight(
+      { startKg, targetKg: parsed.data.targetWeightKg, heightCm, sex, bodyFatPct },
+      deps.criteria.bodyComposition,
+    );
+    if (unhealthy !== null) return rejected(deps, "unhealthy_target", unhealthy);
 
     const today = deps.turnStartedAt.toISOString().slice(0, 10);
     const check = checkWeightGoal({
@@ -80,6 +90,7 @@ export function proposeGoal(
       goal: deps.goals.get(id) as Goal,
       weeklyRatePct: check.weeklyRatePct,
       weeklyRateKg: check.weeklyRateKg,
+      ...(check.note === undefined ? {} : { note: check.note }),
     };
   } catch (error) {
     return failed(deps, "propose_goal", error, "No se pudo guardar la propuesta de objetivo.");

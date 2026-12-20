@@ -1,8 +1,50 @@
 import { describe, expect, it } from "vitest";
-import { checkWeightGoal, managerGoalInputSchema } from "../../src/domain/goals.ts";
+import { checkTargetWeight, checkWeightGoal, managerGoalInputSchema } from "../../src/domain/goals.ts";
+import { TEST_CRITERIA } from "../helpers/criteria.ts";
 
-const limits = { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 };
+const limits = {
+  weeklyWeightLossPct: { min: 0.25, default: 0.5, max: 1 },
+  weeklyWeightGainPct: { min: 0.1, default: 0.2, max: 0.25 },
+};
 const today = "2026-01-01";
+
+describe("checkTargetWeight: the target itself must be healthy, not only the pace", () => {
+  const body = TEST_CRITERIA.bodyComposition;
+  // 1.75 m: BMI 18.5 → 56.66 kg; BMI 25 → 76.56 kg
+  const man = { sex: "M" as const, heightCm: 175 };
+
+  it("refuses a target under the minimum BMI, and says the lowest healthy weight (rounded up)", () => {
+    expect(checkTargetWeight({ ...man, startKg: 70, targetKg: 56 }, body)).toBe(
+      "Un peso de 56 kg con 175 cm da un IMC de 18.3, por debajo del mínimo saludable (18.5). El objetivo más bajo posible es 56.7 kg.",
+    );
+    expect(checkTargetWeight({ ...man, startKg: 70, targetKg: 56.7 }, body)).toBeNull();
+  });
+
+  it("accepts losing weight towards health even if the target is still overweight", () => {
+    expect(checkTargetWeight({ ...man, startKg: 110, targetKg: 95 }, body)).toBeNull();
+  });
+
+  it("refuses gaining into overweight without a body fat measurement: BMI cannot tell muscle from fat", () => {
+    expect(checkTargetWeight({ ...man, startKg: 74, targetKg: 80 }, body)).toMatch(
+      /IMC de 26.1.*Para ganar peso por encima de IMC 25 hace falta una medición de grasa corporal.*el objetivo más alto es 76.5 kg\./,
+    );
+    expect(checkTargetWeight({ ...man, startKg: 74, targetKg: 76.5 }, body)).toBeNull();
+  });
+
+  it("accepts gaining into a high BMI with a measured body fat under the obesity threshold: that weight is muscle", () => {
+    expect(checkTargetWeight({ ...man, startKg: 74, targetKg: 82, bodyFatPct: 14 }, body)).toBeNull();
+  });
+
+  it("refuses gaining into a high BMI with a measured body fat of obesity", () => {
+    expect(checkTargetWeight({ ...man, startKg: 74, targetKg: 82, bodyFatPct: 26 }, body)).toMatch(
+      /grasa corporal del 26 %, igual o por encima del umbral de obesidad \(25 %\)/,
+    );
+  });
+
+  it("without the sex, uses the stricter (lower) body fat threshold", () => {
+    expect(checkTargetWeight({ heightCm: 175, startKg: 74, targetKg: 82, bodyFatPct: 26 }, body)).not.toBeNull();
+  });
+});
 
 describe("checkWeightGoal (hand-calculated cases)", () => {
   it("accepts 80 → 76 kg in 8 weeks: 5 % over 8 weeks = 0.625 %/week ≤ 1 %", () => {
@@ -29,6 +71,18 @@ describe("checkWeightGoal (hand-calculated cases)", () => {
     const result = checkWeightGoal({ startKg: 70, targetKg: 72, today, deadline: "2026-03-12", limits });
     expect(result).toMatchObject({ ok: false, maxWeeklyRatePct: 0.25 });
     expect(result.weeklyRatePct).toBeCloseTo(0.2857, 4);
+  });
+
+  it("accepts a goal slower than the minimum, which is safe, and says it is below the recommended pace", () => {
+    // 80 → 79 kg in 8 weeks: 1.25 % over 8 weeks = 0.156 %/week < 0.25 %
+    const result = checkWeightGoal({ startKg: 80, targetKg: 79, today, deadline: "2026-02-26", limits });
+    expect(result).toMatchObject({ ok: true, weeklyRatePct: 0.1563 });
+    expect(result.ok && result.note).toMatch(/por debajo del ritmo mínimo recomendado \(0.25 %\)/);
+  });
+
+  it("adds no note inside the range", () => {
+    const result = checkWeightGoal({ startKg: 80, targetKg: 76, today, deadline: "2026-02-26", limits });
+    expect(result.ok && result.note).toBeUndefined();
   });
 
   it("accepts keeping the same weight", () => {

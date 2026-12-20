@@ -47,7 +47,8 @@ function addDays(isoDate: string, days: number): string {
 }
 
 export type WeightGoalCheck =
-  | { ok: true; weeklyRatePct: number; weeklyRateKg: number }
+  /** `note`: the pace is safe but below the author's recommended minimum. */
+  | { ok: true; weeklyRatePct: number; weeklyRateKg: number; note?: string }
   | {
       ok: false;
       error: string;
@@ -58,8 +59,56 @@ export type WeightGoalCheck =
     };
 
 /**
- * Achievable: the weekly change, as a percentage of the starting weight, must stay within
- * the author's limit for that direction (loss or gain). Every number the model may show the
+ * Healthy: a target weight is never under the minimum BMI. Losing weight towards health is accepted even
+ * if the target is still overweight. Gaining into overweight needs a body fat measurement under the
+ * obesity threshold, because BMI alone cannot tell muscle from fat. null when the target is healthy.
+ */
+export function checkTargetWeight(
+  input: { startKg: number; targetKg: number; heightCm: number; sex?: "M" | "F"; bodyFatPct?: number },
+  body: Criteria["bodyComposition"],
+): string | null {
+  const { startKg, targetKg, heightCm, sex, bodyFatPct } = input;
+  const heightM2 = (heightCm / 100) ** 2;
+  const bmi = Math.round((targetKg / heightM2) * 10) / 10;
+  const atTarget = `Un peso de ${targetKg} kg con ${heightCm} cm da un IMC de ${bmi}`;
+  if (targetKg / heightM2 < body.minTargetBmi) {
+    const lowest = Math.ceil(body.minTargetBmi * heightM2 * 10) / 10;
+    return `${atTarget}, por debajo del mínimo saludable (${body.minTargetBmi}). El objetivo más bajo posible es ${lowest} kg.`;
+  }
+  if (targetKg <= startKg || targetKg / heightM2 < body.overweightBmi) return null;
+  if (bodyFatPct === undefined) {
+    return (
+      `${atTarget}. Para ganar peso por encima de IMC ${body.overweightBmi} hace falta una medición de grasa corporal ` +
+      `(bioimpedancia u otra) que muestre que no es grasa: sin ella, el objetivo más alto es ` +
+      `${(Math.ceil(body.overweightBmi * heightM2 * 10) - 1) / 10} kg.`
+    );
+  }
+  // Without the sex, the stricter (lower) threshold applies.
+  const threshold = sex === undefined ? Math.min(body.obesityBodyFatPct.M, body.obesityBodyFatPct.F) : body.obesityBodyFatPct[sex];
+  if (bodyFatPct < threshold) return null;
+  return (
+    `${atTarget}, con una grasa corporal del ${bodyFatPct} %, igual o por encima del umbral de obesidad (${threshold} %): ` +
+    `no se puede fijar un objetivo de ganar peso por encima de IMC ${body.overweightBmi}.`
+  );
+}
+
+/** Weeks left and the weekly change needed, as % of `startKg` and in kg. Numbers for the model come from here. */
+export function weeklyPace(input: { startKg: number; targetKg: number; today: string; deadline: string }) {
+  const { startKg, targetKg, today, deadline } = input;
+  const weeks = (Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / (7 * DAY_MS);
+  const changeKg = Math.abs(targetKg - startKg);
+  return {
+    weeks,
+    changeKg,
+    weeklyRatePct: weeks > 0 ? round4(((changeKg / startKg) * 100) / weeks) : 0,
+    weeklyRateKg: weeks > 0 ? Math.round((changeKg / weeks) * 100) / 100 : 0,
+  };
+}
+
+/**
+ * Achievable: the weekly change, as a percentage of the starting weight, must not exceed the
+ * maximum of the author's healthy range for that direction (loss or gain). A slower pace is safe:
+ * it is accepted with a note. Every number the model may show the
  * user comes from here: pace in % and kg, and, when the goal is too fast, the closest target
  * for that deadline and the earliest deadline for that target.
  */
@@ -71,16 +120,20 @@ export function checkWeightGoal(input: {
   limits: Criteria["goals"];
 }): WeightGoalCheck {
   const { startKg, targetKg, today, deadline, limits } = input;
-  const weeks = (Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / (7 * DAY_MS);
+  const { weeks, changeKg, weeklyRatePct, weeklyRateKg } = weeklyPace(input);
   if (!(weeks >= 1)) {
     return { ok: false, error: "La fecha límite debe estar al menos a una semana vista.", weeklyRatePct: 0 };
   }
-  const changeKg = Math.abs(targetKg - startKg);
-  const weeklyRatePct = round4(((changeKg / startKg) * 100) / weeks);
-  const weeklyRateKg = Math.round((changeKg / weeks) * 100) / 100;
   const losing = targetKg < startKg;
-  const maxWeeklyRatePct = losing ? limits.maxWeeklyWeightLossPct : limits.maxWeeklyWeightGainPct;
-  if (weeklyRatePct <= maxWeeklyRatePct) return { ok: true, weeklyRatePct, weeklyRateKg };
+  const range = losing ? limits.weeklyWeightLossPct : limits.weeklyWeightGainPct;
+  const maxWeeklyRatePct = range.max;
+  if (weeklyRatePct <= maxWeeklyRatePct) {
+    if (weeklyRatePct === 0 || weeklyRatePct >= range.min) return { ok: true, weeklyRatePct, weeklyRateKg };
+    const note =
+      `Ritmo de ${weeklyRatePct.toFixed(2)} % del peso por semana, por debajo del ritmo mínimo recomendado ` +
+      `(${range.min} %): es seguro, pero lento.`;
+    return { ok: true, weeklyRatePct, weeklyRateKg, note };
+  }
 
   const maxChangeKg = (startKg * maxWeeklyRatePct * weeks) / 100;
   const closestTargetKg = round1Toward(losing ? startKg - maxChangeKg : startKg + maxChangeKg, startKg);
