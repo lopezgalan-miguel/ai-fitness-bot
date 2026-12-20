@@ -1,20 +1,52 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import type { Channel, MessageHandler } from "./channel.ts";
+import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, type OutgoingMessage } from "./channel.ts";
 
 const EXIT = "/salir";
+const ATTACH = /^\/archivo\s+(.+)$/;
+const MAX_FILE_BYTES = 20_000;
+
+type ConsoleOptions = { input: Readable; output: Writable; userId: number; documentDir: string; now?: () => Date };
 
 /**
  * Terminal chat for development: each line is a message from the user and the reply is printed
- * below it. Lines are answered one at a time, in order. `/salir` or the end of input stops it.
+ * below it, one at a time and in order. Documents are saved to `documentDir`; `/archivo <ruta>`
+ * attaches a file. `/salir` or the end of input stops it.
  */
 export class ConsoleChannel implements Channel {
-  private readonly opts: { input: Readable; output: Writable; userId: number; now?: () => Date };
+  private readonly opts: ConsoleOptions;
   private stopRequested = false;
   private closeReader: (() => void) | null = null;
 
-  constructor(opts: { input: Readable; output: Writable; userId: number; now?: () => Date }) {
+  constructor(opts: ConsoleOptions) {
     this.opts = opts;
+  }
+
+  private print(reply: OutgoingMessage | string): void {
+    const { output, documentDir } = this.opts;
+    const { text, keyboard, document } = asOutgoing(reply);
+    output.write(`\nbot> ${text}\n`);
+    if (keyboard !== undefined && keyboard !== "remove") {
+      const buttons = keyboard.buttons.map((b) =>
+        b.webAppUrl === undefined ? `«${b.text}»` : `«${b.text}» (formulario, solo en Telegram)`,
+      );
+      output.write(`     Botones: ${buttons.join(", ")}. Escribe el texto de un botón para pulsarlo.\n`);
+    }
+    if (document !== undefined) {
+      const path = join(documentDir, document.name);
+      writeFileSync(path, document.content);
+      output.write(`     Archivo guardado en ${path}. Edítalo y envíalo con /archivo ${path}\n`);
+    }
+    output.write("\n");
+  }
+
+  private attachment(path: string): IncomingMessage["attachment"] | string {
+    if (!existsSync(path)) return `No encuentro ${path}.`;
+    const content = readFileSync(path, "utf8");
+    if (Buffer.byteLength(content) > MAX_FILE_BYTES) return "Ese archivo es demasiado grande para un formulario.";
+    return { kind: "file", name: basename(path), content };
   }
 
   async start(handler: MessageHandler): Promise<void> {
@@ -26,12 +58,17 @@ export class ConsoleChannel implements Channel {
     for await (const line of reader) {
       const text = line.trim();
       if (text === EXIT || this.stopRequested) break;
-      if (text === "") {
-        output.write("tú> ");
-        continue;
+      if (text !== "") {
+        const attach = ATTACH.exec(text);
+        const attachment = attach === null ? undefined : this.attachment(attach[1]!.trim());
+        if (typeof attachment === "string") {
+          output.write(`\n${attachment}\n\n`);
+        } else {
+          const msg: IncomingMessage = { userId, chatId: userId, text: attachment ? "" : text, receivedAt: now() };
+          const reply = await handler(attachment ? { ...msg, attachment } : msg);
+          if (reply !== null) this.print(reply);
+        }
       }
-      const reply = await handler({ userId, chatId: userId, text, receivedAt: now() });
-      if (reply !== null) output.write(`\nbot> ${reply}\n\n`);
       output.write("tú> ");
     }
     reader.close();

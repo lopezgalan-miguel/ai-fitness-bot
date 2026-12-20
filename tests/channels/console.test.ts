@@ -1,14 +1,17 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import type { IncomingMessage } from "../../src/channels/channel.ts";
 import { ConsoleChannel } from "../../src/channels/console.ts";
 
-function setup() {
+function setup(documentDir = mkdtempSync(join(tmpdir(), "chat-"))) {
   const input = new PassThrough();
   const output = new PassThrough();
   let printed = "";
   output.on("data", (chunk) => (printed += String(chunk)));
-  const channel = new ConsoleChannel({ input, output, userId: 1, now: () => new Date("2026-01-15T10:00:00Z") });
+  const channel = new ConsoleChannel({ input, output, userId: 1, documentDir, now: () => new Date("2026-01-15T10:00:00Z") });
   return { channel, input, printed: () => printed };
 }
 
@@ -46,5 +49,42 @@ describe("ConsoleChannel", () => {
     input.write("Hola\n/salir\n");
     await done;
     expect(received).toEqual(["Hola"]);
+  });
+});
+
+describe("ConsoleChannel: files and buttons", () => {
+  it("saves a document to disk and says how to send it back", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-"));
+    const { channel, input, printed } = setup(dir);
+    const done = channel.start(async () => ({ text: "Te lo mando.", document: { name: "perfil.txt", content: "FORMULARIO" } }));
+    input.end("No se abre el formulario\n");
+    await done;
+    expect(readFileSync(join(dir, "perfil.txt"), "utf8")).toBe("FORMULARIO");
+    expect(printed()).toContain(`/archivo ${join(dir, "perfil.txt")}`);
+  });
+
+  it("attaches a file with /archivo <ruta>", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-"));
+    writeFileSync(join(dir, "perfil.txt"), "FORMULARIO DE PERFIL\nAltura: 170");
+    const received: IncomingMessage[] = [];
+    const { channel, input } = setup(dir);
+    const done = channel.start(async (msg) => (received.push(msg), null));
+    input.end(`/archivo ${join(dir, "perfil.txt")}\n/archivo ${join(dir, "no-existe.txt")}\n`);
+    await done;
+    expect(received).toEqual([
+      expect.objectContaining({ text: "", attachment: { kind: "file", name: "perfil.txt", content: "FORMULARIO DE PERFIL\nAltura: 170" } }),
+    ]);
+  });
+
+  it("lists the buttons the user can type, and says the Mini App only opens in Telegram", async () => {
+    const { channel, input, printed } = setup();
+    const done = channel.start(async () => ({
+      text: "Rellena tu perfil.",
+      keyboard: { buttons: [{ text: "📝 Rellenar mi perfil", webAppUrl: "https://example.org/p" }, { text: "No se abre el formulario" }] },
+    }));
+    input.end("/start\n");
+    await done;
+    expect(printed()).toMatch(/Rellenar mi perfil.*solo en Telegram/);
+    expect(printed()).toContain("«No se abre el formulario»");
   });
 });

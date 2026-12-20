@@ -32,7 +32,12 @@ const logger = createLogger(config.logLevel, (line) => appendFileSync(logFile, l
 const coach = createCoach({ config, userId: CHAT_USER_ID, logger });
 process.stdout.write(`Base de datos: ${config.dbPath}. Registro: ${logFile}.\n`);
 
-const channel = new ConsoleChannel({ input: process.stdin, output: process.stdout, userId: CHAT_USER_ID });
+const channel = new ConsoleChannel({
+  input: process.stdin,
+  output: process.stdout,
+  userId: CHAT_USER_ID,
+  documentDir: dirname(config.dbPath),
+});
 process.once("SIGINT", () => void channel.stop());
 try {
   await channel.start(coach.handler);
