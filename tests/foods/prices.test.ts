@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import type { Food } from "../../src/domain/foods.ts";
+import { createOpenPricesSource, createPriceResolver } from "../../src/foods/prices.ts";
+import { openDatabase } from "../../src/storage/db.ts";
+import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
+import { fakeFetch } from "../helpers/fake-fetch.ts";
+
+const base: Food = {
+  ref: "own:1",
+  source: "own",
+  name: "Plátano",
+  aliases: [],
+  per100g: { kcal: 90, proteinG: 1, carbsG: 20, fatG: 0.3 },
+  pricePerKg: null,
+  exchangeGroup: "fruta",
+  shopSection: "Frutería",
+  rawFood: null,
+  openPricesCategory: "en:bananas",
+  origin: "seed",
+  barcode: null,
+  quantityG: null,
+};
+
+const categoryPrices = {
+  items: [
+    { price: 1.8, currency: "EUR", price_per: "KILOGRAM", type: "CATEGORY" },
+    { price: 2.2, currency: "EUR", price_per: "KILOGRAM", type: "CATEGORY" },
+    { price: 1.6, currency: "EUR", price_per: "KILOGRAM", type: "CATEGORY" },
+    { price: 0.3, currency: "EUR", price_per: "UNIT", type: "CATEGORY" },
+  ],
+  total: 4,
+  page: 1,
+  pages: 1,
+  size: 20,
+};
+const productPrices = {
+  items: [
+    { price: 3.2, currency: "EUR", type: "PRODUCT", product: { product_quantity: 400, product_quantity_unit: "g" } },
+    { price: 3.6, currency: "EUR", type: "PRODUCT", product: { product_quantity: 400, product_quantity_unit: "g" } },
+  ],
+};
+
+describe("Open Prices", () => {
+  it("takes the median price per kilo of a category in euros, ignoring per-unit prices", async () => {
+    const { fetch, calls } = fakeFetch([{ match: /prices\.openfoodfacts\.org/, body: categoryPrices }]);
+    const source = createOpenPricesSource({ userAgent: "T/1", fetch });
+    expect(await source.pricePerKg(base)).toEqual({ pricePerKg: 1.8, samples: 3 });
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe("/api/v1/prices");
+    expect(url.searchParams.get("category_tag")).toBe("en:bananas");
+    expect(url.searchParams.get("currency")).toBe("EUR");
+  });
+
+  it("turns product prices into a price per kilo with the product quantity: 3.2 / 0.4 = 8, 3.6 / 0.4 = 9 → 8.5", async () => {
+    const { fetch, calls } = fakeFetch([{ match: /product_code=8410000000001/, body: productPrices }]);
+    const source = createOpenPricesSource({ userAgent: "T/1", fetch });
+    const product = { ...base, ref: "off:8410000000001" as const, source: "off" as const, openPricesCategory: null, barcode: "8410000000001" };
+    expect(await source.pricePerKg(product)).toEqual({ pricePerKg: 8.5, samples: 2 });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns null when there is nothing to ask for", async () => {
+    const source = createOpenPricesSource({ userAgent: "T/1", fetch: fakeFetch([]).fetch });
+    expect(await source.pricePerKg({ ...base, openPricesCategory: null })).toBeNull();
+  });
+});
+
+describe("price resolver", () => {
+  it("uses the author's price first, then the cache, then Open Prices, and remembers the answer", async () => {
+    const { fetch, calls } = fakeFetch([{ match: /prices/, body: categoryPrices }]);
+    const resolver = createPriceResolver({
+      prices: new PricesRepo(openDatabase(":memory:"), 111111111),
+      source: createOpenPricesSource({ userAgent: "T/1", fetch }),
+    });
+    expect(await resolver.priceOf({ ...base, pricePerKg: 2.5 })).toEqual({ pricePerKg: 2.5, from: "own" });
+    expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "open-prices" });
+    expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "cache" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("answers null without a source", async () => {
+    const resolver = createPriceResolver({ prices: new PricesRepo(openDatabase(":memory:"), 111111111), source: null });
+    expect(await resolver.priceOf(base)).toBeNull();
+  });
+});

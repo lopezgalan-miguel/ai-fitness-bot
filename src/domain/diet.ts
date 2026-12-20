@@ -1,0 +1,194 @@
+import { z } from "zod";
+import { foodKey, type Food, type FoodRef } from "./foods.ts";
+
+export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Day = (typeof DAYS)[number];
+
+const itemSchema = z
+  .object({
+    food: z.string().regex(/^(own|usda|off):\w+$/, "Usa la referencia que devuelve lookup_food, como own:12"),
+    grams: z.number().positive().max(2000),
+  })
+  .strict();
+const mealSchema = z.object({ name: z.string().trim().min(1).max(40), items: z.array(itemSchema).min(1).max(15) }).strict();
+const daySchema = z.object({ day: z.enum(DAYS), meals: z.array(mealSchema).min(1).max(8) }).strict();
+
+/** A weekly menu: seven days, each with its meals and foods in grams (as weighed: raw or cooked). */
+export const dietPlanSchema = z
+  .object({ days: z.array(daySchema).length(7), notes: z.string().max(500).optional() })
+  .strict()
+  .refine((plan) => new Set(plan.days.map((d) => d.day)).size === 7, {
+    message: "Cada día de la semana debe aparecer una vez",
+    path: ["days"],
+  });
+export type DietPlan = z.infer<typeof dietPlanSchema>;
+
+export type Totals = { kcal: number; proteinG: number; carbsG: number; fatG: number };
+export type Targets = { targetKcal: number; proteinG: number; carbsG: number; fatG: number };
+export type Tolerances = { kcalTolerancePct: number; macroTolerancePct: number };
+
+const round1 = (value: number) => Math.round(value * 10) / 10;
+const round2 = (value: number) => Math.round(value * 100) / 100;
+const MACROS = ["proteinG", "carbsG", "fatG"] as const;
+
+export function itemTotals(food: Food, grams: number): Totals {
+  const f = grams / 100;
+  return {
+    kcal: food.per100g.kcal * f,
+    proteinG: food.per100g.proteinG * f,
+    carbsG: food.per100g.carbsG * f,
+    fatG: food.per100g.fatG * f,
+  };
+}
+
+const pct = (actual: number, target: number) => ((actual - target) / target) * 100;
+
+export type DayEvaluation = {
+  day: Day;
+  totals: Totals;
+  deviationPct: Totals;
+  withinTolerance: boolean;
+};
+
+/** Daily totals of a plan from the food data, and how far each day strays from the targets. */
+export function evaluatePlan(
+  plan: DietPlan,
+  foods: Map<string, Food>,
+  targets: Targets,
+  tolerances: Tolerances,
+): { days: DayEvaluation[]; unknownFoods: string[]; withinTolerance: boolean } {
+  const unknown = new Set<string>();
+  const days = plan.days.map((day) => {
+    const sum: Totals = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
+    for (const item of day.meals.flatMap((meal) => meal.items)) {
+      const food = foods.get(item.food);
+      if (food === undefined) {
+        unknown.add(item.food);
+        continue;
+      }
+      const t = itemTotals(food, item.grams);
+      sum.kcal += t.kcal;
+      sum.proteinG += t.proteinG;
+      sum.carbsG += t.carbsG;
+      sum.fatG += t.fatG;
+    }
+    const raw: Totals = {
+      kcal: pct(sum.kcal, targets.targetKcal),
+      proteinG: pct(sum.proteinG, targets.proteinG),
+      carbsG: pct(sum.carbsG, targets.carbsG),
+      fatG: pct(sum.fatG, targets.fatG),
+    };
+    const withinTolerance =
+      Math.abs(raw.kcal) <= tolerances.kcalTolerancePct &&
+      MACROS.every((m) => Math.abs(raw[m]) <= tolerances.macroTolerancePct);
+    return {
+      day: day.day,
+      totals: { kcal: round1(sum.kcal), proteinG: round1(sum.proteinG), carbsG: round1(sum.carbsG), fatG: round1(sum.fatG) },
+      deviationPct: { kcal: round1(raw.kcal), proteinG: round1(raw.proteinG), carbsG: round1(raw.carbsG), fatG: round1(raw.fatG) },
+      withinTolerance,
+    };
+  });
+  const unknownFoods = [...unknown];
+  return { days, unknownFoods, withinTolerance: unknownFoods.length === 0 && days.every((d) => d.withinTolerance) };
+}
+
+export type ShoppingItem = { ref: FoodRef; name: string; grams: number };
+export type ShoppingSection = { section: string; items: ShoppingItem[] };
+
+/**
+ * Grams of each food bought in the week. A cooked food is bought as its raw food, converted with
+ * the author's cooked yield; if the raw food is not in the list, it is bought as it is.
+ */
+export function buildShoppingList(
+  plan: DietPlan,
+  foods: Map<string, Food>,
+  rawFoodOf: (name: string) => Food | null,
+): ShoppingSection[] {
+  const totals = new Map<string, { food: Food; grams: number }>();
+  for (const item of plan.days.flatMap((d) => d.meals.flatMap((m) => m.items))) {
+    const food = foods.get(item.food);
+    if (food === undefined) continue;
+    const raw = food.rawFood === null ? null : rawFoodOf(food.rawFood.name);
+    const bought = raw ?? food;
+    const grams = raw === null || food.rawFood === null ? item.grams : item.grams / food.rawFood.cookedYield;
+    const entry = totals.get(bought.ref) ?? { food: bought, grams: 0 };
+    entry.grams += grams;
+    totals.set(bought.ref, entry);
+  }
+  const sections = new Map<string, ShoppingItem[]>();
+  for (const { food, grams } of totals.values()) {
+    const section = food.shopSection ?? "Otros";
+    const items = sections.get(section) ?? [];
+    items.push({ ref: food.ref, name: food.name, grams: Math.ceil(grams - 1e-9) });
+    sections.set(section, items);
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "es");
+  return [...sections.entries()]
+    .map(([section, items]) => ({ section, items: items.sort(byName) }))
+    .sort((a, b) => a.section.localeCompare(b.section, "es"));
+}
+
+/** Weekly cost of a shopping list; foods without a price are named and make the total partial. */
+export function estimateCost(
+  list: ShoppingSection[],
+  pricePerKg: Map<string, number | null>,
+): { totalEur: number; partial: boolean; unpriced: string[] } {
+  let total = 0;
+  const unpriced: string[] = [];
+  for (const item of list.flatMap((s) => s.items)) {
+    const price = pricePerKg.get(item.ref);
+    if (price === null || price === undefined) unpriced.push(item.name);
+    else total += (item.grams / 1000) * price;
+  }
+  return { totalEur: round2(total), partial: unpriced.length > 0, unpriced };
+}
+
+export type Alternative = {
+  ref: FoodRef;
+  name: string;
+  grams: number;
+  deviationPct: Omit<Totals, "kcal">;
+  withinTolerance: boolean;
+};
+
+/**
+ * Alternatives come only from the author's exchange group (the caller passes those candidates).
+ * Grams are set to match the original's calories; each macro's deviation is reported against
+ * the original (a macro under 1 g is compared against 1 g).
+ */
+export function findAlternatives(input: {
+  original: Food;
+  grams: number;
+  candidates: Food[];
+  exclusions: string[];
+  macroTolerancePct: number;
+}): Alternative[] {
+  const { original, grams, candidates, exclusions, macroTolerancePct } = input;
+  const target = itemTotals(original, grams);
+  const excluded = exclusions.map(foodKey).filter((k) => k !== "");
+  const isExcluded = (food: Food) =>
+    [food.name, ...food.aliases].map(foodKey).some((key) => excluded.some((ex) => key.includes(ex)));
+
+  return candidates
+    .filter((food) => food.ref !== original.ref && food.per100g.kcal > 0 && !isExcluded(food))
+    .map((food) => {
+      const altGrams = Math.round((target.kcal / food.per100g.kcal) * 100);
+      const alt = itemTotals(food, altGrams);
+      const deviationPct = {
+        proteinG: macroDeviation(alt.proteinG, target.proteinG),
+        carbsG: macroDeviation(alt.carbsG, target.carbsG),
+        fatG: macroDeviation(alt.fatG, target.fatG),
+      };
+      const withinTolerance = MACROS.every((m) => Math.abs(deviationPct[m]) <= macroTolerancePct);
+      return { ref: food.ref, name: food.name, grams: altGrams, deviationPct, withinTolerance };
+    })
+    .sort((a, b) => worst(a) - worst(b));
+}
+
+/** Deviation of a macro from the original's, in %; both under 1 g count as equal. */
+function macroDeviation(alternative: number, original: number): number {
+  if (alternative < 1 && original < 1) return 0;
+  return round1(pct(alternative, Math.max(original, 1)));
+}
+
+const worst = (a: Alternative) => Math.max(...MACROS.map((m) => Math.abs(a.deviationPct[m])));
