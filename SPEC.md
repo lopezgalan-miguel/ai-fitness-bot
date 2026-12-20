@@ -47,7 +47,7 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
-| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, `ask_physio`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md` |
+| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, `ask_physio`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
 | Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list`, `generate_pdf` | `knowledge/dietista.md` y `criterios-nutricion.md` |
 | Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina, `log_workout`, `log_activity`, historial y progresión, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
 | Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `get_profile`, `record_injury`, `update_injury`, `list_injuries` | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
@@ -126,7 +126,7 @@ ai-fitness-bot/
     scheduler/            scheduler.ts, jobs.ts
     progress/             progress-source.ts, profile-source.ts
     pdf/                  render.ts, templates/ (dieta, rutina)
-  knowledge/              persona.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
+  knowledge/              persona.md, manager.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
   config/                 criteria.example.json (el real, fuera de git)
   tests/
   webapp/                 perfil.html: formulario del perfil (Mini App), publicado en GitHub Pages
@@ -375,6 +375,7 @@ El comportamiento del agente se define en archivos de texto que Miguel edita sin
 | Archivo | Contenido | Quién lo escribe |
 | --- | --- | --- |
 | `knowledge/persona.md` | Rol, tono directo, español, respuestas cortas para móvil, formato compatible con Telegram | Claude Code propone, Miguel revisa |
+| `knowledge/manager.md` | La voz del manager, que es quien habla con el usuario: personalidad, forma de hablar y cómo acompaña. No cambia las reglas de `persona.md` ni los números | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-nutricion.md` | Criterios cualitativos de Miguel como dietista | Miguel |
 | `knowledge/criterios-entrenamiento.md` | Criterios cualitativos de Miguel como entrenador | Miguel |
 | `knowledge/fisioterapeuta.md` | Papel del fisioterapeuta y aviso sanitario | Claude Code propone, Miguel revisa |

@@ -28,11 +28,15 @@ import { summarizeIfNeeded } from "./summarizer.ts";
 export const INCOMPLETE_TURN_REPLY =
   "No he llegado a terminar la respuesta. ¿Me lo puedes repetir o concretar un poco más?";
 
-/** The manager's instructions: shared persona plus its own prompt.md. It has no criteria file of its own. */
+/**
+ * The manager's instructions: shared persona, its voice (knowledge/manager.md: it is the one who
+ * talks to the user) and its own prompt.md. It has no criteria file of its own.
+ */
 export function loadManagerKnowledge(knowledgeDir: string): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,
     promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
+    roleFile: "manager.md",
   });
 }
 

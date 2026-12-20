@@ -1,0 +1,18 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { loadDietitianKnowledge } from "../../dietitian/agent.ts";
+import { loadManagerKnowledge } from "../agent.ts";
+
+const knowledgeDir = new URL("../../../../knowledge", import.meta.url).pathname;
+const voice = readFileSync(`${knowledgeDir}/manager.md`, "utf8").trim();
+
+describe("the manager's voice", () => {
+  it("goes into the manager's instructions, from knowledge/manager.md", () => {
+    expect(loadManagerKnowledge(knowledgeDir).role).toBe(voice);
+  });
+
+  it("does not reach the specialists, who write for the manager and not for the user", () => {
+    const dietitian = loadDietitianKnowledge(knowledgeDir);
+    expect([dietitian.persona, dietitian.role, dietitian.prompt].join("\n")).not.toContain(voice.slice(0, 200));
+  });
+});

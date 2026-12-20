@@ -90,7 +90,7 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/dietista.md` (papel del dietista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md` (papel del dietista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
