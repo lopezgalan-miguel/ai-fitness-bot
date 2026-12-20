@@ -1,22 +1,25 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 16 de diciembre de 2026
+Versión del 18 de diciembre de 2026
 
 ## Objetivo y alcance
 
-El agente es un preparador físico personal para un único usuario, Miguel, que habla con él por Telegram desde un proceso desplegado en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
+El bot es un equipo de preparación física para un único usuario, Miguel: un manager que coordina a un dietista y a un entrenador personal. Miguel habla con él por Telegram y el proceso corre en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
 
 Qué hace la primera versión:
 
-- Crea y ajusta una dieta y una rutina de entrenamiento según los objetivos del usuario.
-- Registra los entrenos (ejercicios, series, repeticiones, cargas) y sigue la progresión.
+- Fija un objetivo por fases y coordina dieta y entrenamiento para cumplirlo.
+- Crea y ajusta una dieta según los objetivos y el presupuesto del usuario, con su lista de la compra.
+- Crea y ajusta una rutina de entrenamiento, registra los entrenos y sigue la progresión.
+- Entrega la dieta y la rutina en PDF.
 - Estima calorías y macros de una comida a partir de una foto y la guarda tras confirmación.
 - Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
 
 Qué queda fuera de la primera versión:
 
-- Histórico de peso, medidas y composición corporal: llegará con la integración con Corparex.
-- WhatsApp, notas de voz, varios usuarios e interfaz web.
+- Medidas y composición corporal: llegarán con la integración con Corparex. La v1 solo guarda el peso semanal del check-in.
+- WhatsApp, notas de voz e interfaz web.
+- Varios usuarios y uso por otros preparadores. La v1 solo deja `user_id` en todas las tablas y la cabecera del PDF configurable, para no cerrar esa puerta.
 
 Principio de diseño: los números los calcula el código y los criterios profesionales los fija Miguel. El LLM conversa, redacta y decide qué herramienta usar.
 
@@ -37,6 +40,55 @@ Estas decisiones no se reabren durante la implementación; cualquier cambio pasa
 
 Nota de versiones: a 16 de diciembre de 2026 el AI SDK va por la versión 7 (junio de 2026) y su API cambia entre versiones mayores. El bucle de herramientas se construye hoy con `ToolLoopAgent`. Antes de escribir código hay que consultar la documentación vigente del AI SDK y de grammY, no la API recordada.
 
+## Equipo de agentes
+
+El bot son tres agentes: un manager que habla con el usuario y dos especialistas a los que delega.
+
+| Agente | Responsabilidad | Herramientas propias | Instrucciones |
+| --- | --- | --- | --- |
+| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md` |
+| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list`, `generate_pdf` | `knowledge/dietista.md` y `criterios-nutricion.md` |
+| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina, `log_workout`, `log_activity`, historial y progresión, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
+
+Reglas de orquestación:
+
+- El manager lleva la conversación. Los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`), con entrada y salida estructuradas, y no conversan entre sí.
+- Hay un solo nivel de delegación: un especialista nunca llama a otro agente.
+- El estado compartido vive en SQLite. Un especialista recibe la petición y lee lo que necesita con sus herramientas; no recibe la conversación entera.
+- Cuando una decisión cruza las dos áreas, el manager consulta a ambos y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
+- Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`. Si falta alguno, usa `LLM_MODEL`.
+- Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/` y `trainer/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
+- Los tests cubren el enrutado con el modelo simulado: qué especialista recibe cada tipo de mensaje.
+
+Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
+
+- Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
+- Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
+- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista.
+- El usuario ve siempre una sola voz: las respuestas de los especialistas salen con el mismo formato y tono que las del manager.
+
+## Objetivos SMART
+
+Cada agente trabaja contra objetivos SMART de su área, guardados como datos y revisados por código en cada check-in.
+
+| Agente | Ámbito del objetivo | Forma del objetivo |
+| --- | --- | --- |
+| Manager | Objetivo de la fase activa | Una métrica corporal con valor objetivo y fecha de fin de fase |
+| Dietista | Adherencia y nutrición | Porcentaje de días dentro del rango calórico durante un número de semanas |
+| Entrenador | Rendimiento y constancia | Carga o repeticiones en un ejercicio para una fecha; sesiones por semana |
+
+Reglas:
+
+- La tabla `goals` guarda agente responsable, fase, métrica, valor de partida, valor objetivo, unidad, fecha límite y estado.
+- Un objetivo sin métrica, valor objetivo o fecha límite no se guarda: lo específico, lo medible y lo temporal los exige el esquema.
+- Lo alcanzable se valida contra los límites de `criteria.json`, por ejemplo el ritmo máximo de cambio de peso por semana.
+- Lo relevante se garantiza enlazando cada objetivo a la fase activa.
+- Los objetivos los propone el agente y los confirma el usuario; nunca se fijan solos.
+- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo.
+- Un objetivo en riesgo dos semanas seguidas obliga al agente responsable a proponer un ajuste del plan o del propio objetivo.
+
+Medir el objetivo corporal exige datos de peso antes de la integración con Corparex. En v1 el check-in semanal pide el peso y lo guarda en la implementación local de `ProgressSource`; Corparex la sustituirá.
+
 ## Arquitectura
 
 El agente es un único proceso Node dividido en capas; el núcleo no sabe nada de Telegram ni de qué LLM hay detrás.
@@ -44,8 +96,8 @@ El agente es un único proceso Node dividido en capas; el núcleo no sabe nada d
 | Capa | Carpeta | Responsabilidad |
 | --- | --- | --- |
 | Canal | `src/channels/` | Traduce Telegram a un mensaje interno y al revés. Interfaz `Channel`; en v1 solo `TelegramChannel` |
-| Agente | `src/agent/` | Monta el contexto, ejecuta el bucle de herramientas con el LLM y devuelve la respuesta |
-| Herramientas | `src/tools/` | Funciones tipadas con esquema Zod que el LLM puede invocar |
+| Agente | `src/agents/` | Manager y especialistas: montan el contexto, ejecutan el bucle de herramientas con el LLM y devuelven la respuesta |
+| Herramientas | `src/agents/*/tools/` | Funciones tipadas con esquema Zod que el LLM puede invocar |
 | Dominio | `src/domain/` | Cálculos puros sin entrada ni salida: requerimientos, macros, volumen de entreno, progresión |
 | Almacenamiento | `src/storage/` | Repositorios sobre SQLite y migraciones |
 | Programador | `src/scheduler/` | Dispara check-ins y recordatorios como eventos internos |
@@ -59,13 +111,18 @@ ai-fitness-bot/
     index.ts              arranque: config, db, canal, programador
     config.ts             variables de entorno validadas con Zod
     channels/             channel.ts, telegram.ts
-    agent/                agent.ts, context.ts, model.ts
-    tools/                una herramienta por archivo + index.ts
+    agents/
+      manager/            agent.ts, prompt.md, tools/, tests/
+      dietitian/          agent.ts, prompt.md, tools/, tests/
+      trainer/            agent.ts, prompt.md, tools/, tests/
+      shared/             model.ts, context.ts, types.ts
+    foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts
     progress/             progress-source.ts, profile-source.ts
-  knowledge/              persona.md, criterios-*.example.md (los reales, fuera de git)
+    pdf/                  render.ts, templates/ (dieta, rutina)
+  knowledge/              persona.md, dietista.md, entrenador.md, criterios-*.example.md (los reales, fuera de git)
   config/                 criteria.example.json (el real, fuera de git)
   tests/
   data/                   SQLite (volumen, fuera de git)
@@ -112,6 +169,15 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 Las fechas se guardan en UTC (ISO 8601) y se muestran en Europe/Madrid. El contenido de cada plan se valida con un esquema Zod antes de guardarse. Las fotos de comidas no se guardan: se analizan en memoria y se descartan.
 
 La composición de alimentos usa tres tablas más: `foods_own` para los alimentos propios de Miguel, `foods_usda` y `foods_off` como caché de cada fuente externa. Todas guardan nombre, alias y valores por 100 g.
+
+El equipo de agentes añade estos datos:
+
+- Todas las tablas llevan `user_id`, aunque la v1 tenga un solo usuario.
+- `profile` añade el presupuesto semanal de comida.
+- `goal_phases` guarda el objetivo final y sus fases, con la fase activa.
+- `foods_own` añade un precio por kilo opcional y el grupo de intercambio de cada alimento.
+- `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración e intensidad.
+- `documents` guarda los PDF generados: tipo, versión del plan y fecha.
 
 ## Herramientas del agente
 
@@ -167,6 +233,42 @@ Reglas:
 - Cada comida guarda de qué fuente salió cada valor.
 - La clave va en `USDA_API_KEY` y el identificador en `OFF_USER_AGENT`, ambos en `.env`. El `README.md` cita las dos fuentes.
 
+### Presupuesto y lista de la compra
+
+El dietista ajusta la dieta al presupuesto semanal del usuario y entrega con ella la lista de la compra. Ambos salen de código, no del modelo.
+
+- `estimate_plan_cost` suma el coste semanal del plan con el precio por kilo de `foods_own`. Un alimento sin precio cuenta como desconocido y el bot lo avisa.
+- Si el coste supera el presupuesto, `save_plan` lo devuelve como desviación y el dietista sustituye alimentos hasta entrar.
+- `build_shopping_list` suma los gramos de cada alimento en la semana, convierte peso cocinado a crudo cuando aplica y agrupa por sección de tienda.
+- Los precios los mantiene Miguel en su lista de alimentos; Open Prices cubre los que falten. El coste se presenta siempre como aproximado.
+
+El precio de un alimento se busca en este orden:
+
+1. Precio por kilo de `foods_own`, que mantiene Miguel.
+2. Caché local de precios ya consultados.
+3. [Open Prices](https://openfoodfacts.github.io/open-prices/), a través de la interfaz `PriceSource`.
+4. Si no hay precio, el dietista busca un alimento del mismo grupo de intercambio que sí lo tenga y lo propone como alternativa; por ejemplo, pavo por pollo.
+
+Reglas de las alternativas:
+
+- Los grupos de intercambio los define Miguel en la lista de alimentos; el modelo no decide qué es equivalente.
+- El código ajusta los gramos de la alternativa para igualar los macros del original dentro de la tolerancia.
+- Una alternativa nunca sustituye sola: se propone y el usuario elige. Si prefiere el original, su coste cuenta como desconocido.
+- Las alternativas respetan las exclusiones y preferencias del perfil.
+- El mismo mecanismo sirve para entrar en presupuesto: cambiar un alimento por otro más barato de su grupo.
+- `PriceSource` admite más implementaciones sin tocar al dietista; Open Prices es la primera.
+- Los precios de Open Prices llevan licencia ODbL, van en tabla propia y el `README.md` cita la fuente.
+
+### Generador de PDF
+
+`generate_pdf` es un servicio común en `src/pdf/`, sin modelo: recibe un plan ya validado y devuelve el archivo.
+
+- Una función `renderPdf(template, data)` con dos plantillas: dieta (menú semanal, totales, lista de la compra y coste) y rutina (días, ejercicios, series y progresión).
+- Usa `@react-pdf/renderer`, la misma librería que Corparex.
+- La cabecera (nombre, logotipo y colores) sale de configuración, no del código.
+- El bot envía el PDF por Telegram como documento al activar un plan o con el comando `/pdf`.
+- Cada PDF lleva la versión del plan y la fecha.
+
 ## Flujos
 
 Todos los flujos son conversación libre; los comandos son atajos, no la única vía.
@@ -188,18 +290,28 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 2. Guarda con `update_profile` y resume lo entendido para que el usuario lo corrija.
 3. Ofrece crear la dieta y la rutina.
 
+### Objetivo por fases
+
+1. En el alta, el manager recoge el objetivo final y lo divide en fases con el usuario; por ejemplo, perder grasa primero y construir después.
+2. `set_goal_phases` guarda las fases y marca la activa.
+3. Dietista y entrenador planifican siempre para la fase activa.
+4. El paso de fase lo propone el manager en un check-in y lo confirma el usuario; entonces se regeneran la dieta y la rutina.
+
 ### Dieta
 
-1. `calculate_requirements` devuelve el objetivo calórico y de macros.
-2. El agente propone número de comidas, reparto y un menú semanal con cantidades en gramos.
-3. `save_plan` valida el esquema y los totales diarios; si se desvían, el modelo corrige y reintenta.
-4. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
+1. El manager delega en el dietista con `ask_dietitian`.
+2. `calculate_requirements` devuelve el objetivo calórico y de macros para la fase activa.
+3. El dietista propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
+4. `save_plan` valida el esquema, los totales diarios y el coste; si se desvían, el dietista corrige y reintenta.
+5. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
+6. El bot envía el PDF con la dieta y la lista de la compra.
 
 ### Rutina
 
-1. Con objetivo, experiencia, días y equipamiento, el agente propone distribución semanal, ejercicios, series, rango de repeticiones y criterio de progresión.
-2. `save_plan` valida el esquema y el volumen semanal por grupo muscular frente a los rangos de `criteria.json`.
-3. Confirmación del usuario y `activate_plan`.
+1. El manager delega en el entrenador con `ask_trainer`.
+2. Con la fase activa, la experiencia, los días y el equipamiento, el entrenador propone la distribución semanal: sesiones de fuerza y de otras modalidades, ejercicios, series, rango de repeticiones y criterio de progresión.
+3. `save_plan` valida el esquema y el volumen semanal por grupo muscular frente a los rangos de `criteria.json`.
+4. Confirmación del usuario, `activate_plan` y envío del PDF de la rutina.
 
 ### Registro de entreno
 
@@ -221,8 +333,8 @@ Una comida descrita por texto sigue el mismo flujo sin el paso de visión. La es
 
 1. El programador lanza el evento el día y la hora configurados.
 2. El agente reúne con herramientas los entrenos hechos frente a los planificados, las medias de comidas registradas y el check-in anterior.
-3. Pregunta en un solo mensaje por adherencia, energía, hambre, sueño y molestias.
-4. Con las respuestas resume la semana y propone ajustes concretos, o ninguno.
+3. Pregunta en un solo mensaje por el peso, la adherencia, la energía, el hambre, el sueño y las molestias.
+4. Con las respuestas, el manager consulta al dietista y al entrenador, resume la semana y propone ajustes coordinados, o ninguno.
 5. Cualquier cambio de plan pasa por borrador y confirmación; `save_checkin` cierra el flujo.
 
 ### Recordatorios
@@ -261,11 +373,11 @@ Reglas de comportamiento que debe recoger `persona.md`:
 - Los números de requerimientos y totales salen siempre de una herramienta.
 - Ningún plan se activa sin confirmación explícita.
 
-El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para las fotos. `src/agent/model.ts` es el único archivo que conoce los proveedores.
+El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para las fotos. `src/agents/shared/model.ts` es el único archivo que conoce los proveedores.
 
 ## Integración futura con Corparex
 
-El histórico de peso, medidas y composición corporal no se implementa en el agente: lo aportará Corparex. La v1 solo deja preparado el punto de conexión.
+El histórico de peso, medidas y composición corporal no se implementa en el agente: lo aportará Corparex. La v1 solo guarda el peso semanal del check-in y deja preparado el punto de conexión.
 
 ```ts
 interface ProgressSource {
@@ -275,7 +387,7 @@ interface ProgressSource {
 ```
 
 - `BodySnapshot` lleva fecha y campos opcionales alineados con las métricas de Corparex: peso, perímetros, IMC, porcentaje de grasa, masa magra e índice cintura-cadera.
-- En v1, `ProfileProgressSource` devuelve solo el peso actual del perfil y un histórico vacío.
+- En v1, `ProfileProgressSource` guarda el peso que el usuario da en cada check-in semanal y devuelve ese histórico.
 - Más adelante, `CorparexProgressSource` sustituye a la anterior sin tocar el agente ni las herramientas, que dependen solo de la interfaz.
 - Cuando haya histórico, el check-in semanal lo usará para ajustar calorías según la tendencia.
 
@@ -358,18 +470,19 @@ Para actualizar basta `git pull` y repetir el paso 5. El `README.md` recoge esto
 
 ## Fases de implementación
 
-La implementación va en siete fases, de la 0 a la 6, y deja la 7 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
+La implementación va en ocho fases, de la 0 a la 7, y deja la 8 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
 
 | Fase | Entrega | Criterio de aceptación |
 | --- | --- | --- |
 | 0. Esqueleto | Repositorio, TypeScript estricto, configuración con Zod, Docker, `.gitignore`, `README.md` con el aviso, bot eco con lista blanca | `docker compose up` arranca limpio; el bot responde solo al ID permitido; el escáner de secretos pasa |
-| 1. Núcleo | Bucle del agente con el AI SDK, SQLite, historial, perfil y alta inicial | Completar `/start` deja el perfil guardado; cambiar `LLM_MODEL` a otro proveedor no exige tocar código |
-| 2. Dieta y rutina | `src/domain/`, `criteria.json`, planes con validación y versiones, búsqueda de alimentos con caché y lista inicial | Las fórmulas pasan tests con casos calculados a mano; un plan fuera de tolerancia se rechaza; activar exige confirmación; un alimento repetido se resuelve desde la caché sin llamar a la API |
-| 3. Entrenos | Registro, catálogo de ejercicios y progresión | «Press banca 4x8 con 80» crea una sesión con 4 series; la respuesta compara con la sesión anterior |
-| 4. Comidas por foto | Visión con salida estructurada, confirmación y totales del día; prueba comparativa de Sonnet 5.5 y Opus 5.5 con 10 a 15 platos pesados por Miguel | Foto, estimación, corrección y registro funcionan de extremo a extremo; `/hoy` suma bien; el error en gramos y kcal de cada modelo queda documentado y decide el valor de LLM\_VISION\_MODEL |
-| 5. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in queda guardado |
-| 6. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
-| 7. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
+| 1. Núcleo y manager | Bucle del agente con el AI SDK, manager, SQLite con `user_id`, historial, perfil, alta inicial, objetivo por fases y objetivos SMART | Completar `/start` deja el perfil y las fases guardados; cambiar `LLM_MODEL` a otro proveedor no exige tocar código |
+| 2. Dietista | `src/domain/`, `criteria.json`, especialista de dieta, planes con validación y versiones, búsqueda de alimentos con caché y lista inicial, presupuesto y lista de la compra | Las fórmulas pasan tests con casos calculados a mano; un plan fuera de tolerancia o de presupuesto se rechaza; activar exige confirmación; un alimento repetido se resuelve desde la caché; la lista de la compra suma bien |
+| 3. Entrenador | Especialista de entrenamiento, rutina, registro de entrenos y de otras actividades, catálogo de ejercicios y progresión | «Press banca 4x8 con 80» crea una sesión con 4 series; una sesión de artes marciales queda registrada; la respuesta compara con la sesión anterior; los tests de enrutado pasan |
+| 4. PDF | Generador común con las plantillas de dieta y de rutina | Activar un plan envía su PDF por Telegram; el contenido del PDF coincide con el plan guardado |
+| 5. Comidas por foto | Visión con salida estructurada, confirmación y totales del día; prueba comparativa de Sonnet 5.5 y Opus 5.5 con 10 a 15 platos pesados por Miguel | Foto, estimación, corrección y registro funcionan de extremo a extremo; `/hoy` suma bien; el error en gramos y kcal de cada modelo queda documentado y decide el valor de `LLM_VISION_MODEL` |
+| 6. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los dos especialistas y queda guardado |
+| 7. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
+| 8. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
 
 Reglas de trabajo para Claude Code:
 
@@ -384,11 +497,14 @@ Reglas de trabajo para Claude Code:
 
 Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 
+- [ ] Modelo de cada agente: los tres con Sonnet 5.5, o uno más barato para el manager. Antes de la fase 1.
+- [ ] Límites de `criteria.json` para validar que un objetivo es alcanzable, como el ritmo máximo de cambio de peso. Antes de la fase 1.
 - [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2.
-- [ ] Lista inicial de alimentos comunes para `foods.seed.json`. Durante la fase 2.
-- [ ] Peso actual en v1: si se actualiza a mano en el perfil hasta que llegue Corparex. Antes de la fase 2.
-- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 5.
-- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 7.
+- [ ] Lista inicial de alimentos comunes para `foods.seed.json`, con su precio por kilo y su grupo de intercambio. Durante la fase 2.
+- [ ] Presupuesto semanal de comida. Antes de la fase 2.
+- [ ] Diseño y cabecera de los PDF. Antes de la fase 4.
+- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 6.
+- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 8.
 
 ## Fuentes
 

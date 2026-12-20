@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { createLogger } from "../../../logger.ts";
+import { openDatabase } from "../../../storage/db.ts";
+import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
+
+/** Fictitious user id for the tests. */
+const USER_ID = 111111111;
+
+let deps: ToolDeps;
+let lines: string[];
+
+beforeEach(() => {
+  lines = [];
+  deps = {
+    profiles: new ProfileRepo(openDatabase(":memory:"), USER_ID),
+    logger: createLogger("debug", (line) => lines.push(line)),
+  };
+});
+
+describe("getProfile", () => {
+  it("reports a missing profile and every field still to ask", () => {
+    const result = getProfile(deps);
+    expect(result).toMatchObject({ ok: true, profile: null });
+    expect(result.ok && result.missing).toContain("goal");
+  });
+});
+
+describe("updateProfile", () => {
+  it("saves a partial profile and reports what is still missing", () => {
+    const result = updateProfile(deps, { goal: "Ganar fuerza", heightCm: 178 });
+    expect(result).toMatchObject({ ok: true, profile: { goal: "Ganar fuerza", heightCm: 178 } });
+    expect(result.ok && result.missing).not.toContain("goal");
+    expect(deps.profiles.get()).toEqual({ goal: "Ganar fuerza", heightCm: 178 });
+  });
+
+  it("merges with the saved profile", () => {
+    updateProfile(deps, { goal: "Ganar fuerza" });
+    updateProfile(deps, { weightKg: 80 });
+    expect(deps.profiles.get()).toEqual({ goal: "Ganar fuerza", weightKg: 80 });
+  });
+
+  it("returns an error the model can act on and saves nothing for impossible values", () => {
+    const result = updateProfile(deps, { heightCm: 0, birthDate: "2999-01-01" } as never);
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toMatch(/heightCm/);
+    expect(!result.ok && result.error).toMatch(/birthDate/);
+    expect(deps.profiles.get()).toBeNull();
+  });
+
+  it("returns an error instead of throwing when storage fails", () => {
+    deps.profiles.save = () => {
+      throw new Error("disk I/O error");
+    };
+    expect(updateProfile(deps, { goal: "x" })).toEqual({
+      ok: false,
+      error: "No se pudo guardar el perfil.",
+    });
+    expect(lines.join("")).toContain("tool_failed");
+  });
+
+  it("logs the call with the changed field names but not their values", () => {
+    updateProfile(deps, { goal: "texto-privado" });
+    const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "tool_called");
+    expect(entry).toMatchObject({ tool: "update_profile", ok: true, fields: ["goal"] });
+    expect(lines.join("")).not.toContain("texto-privado");
+  });
+});
+
+describe("createTools", () => {
+  it("exposes the manager's tools with input schemas", () => {
+    const db = openDatabase(":memory:");
+    const tools = createTools({
+      ...deps,
+      goalPhases: new GoalPhasesRepo(db, USER_ID),
+      goals: new GoalsRepo(db, USER_ID),
+      criteria: null,
+      turnStartedAt: new Date(),
+    });
+    expect(Object.keys(tools).sort()).toEqual([
+      "confirm_goal",
+      "get_goal_phases",
+      "get_goals",
+      "get_profile",
+      "propose_goal",
+      "set_goal_phases",
+      "update_profile",
+    ]);
+    expect(tools.update_profile.inputSchema).toBeDefined();
+  });
+});

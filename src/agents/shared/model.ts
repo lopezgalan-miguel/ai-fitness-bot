@@ -1,0 +1,36 @@
+// The only module that knows which language-model providers exist.
+import { anthropic } from "@ai-sdk/anthropic";
+import { google } from "@ai-sdk/google";
+import { openai } from "@ai-sdk/openai";
+import { createProviderRegistry, type LanguageModel } from "ai";
+
+export const PROVIDERS = ["anthropic", "openai", "google"] as const;
+export type Provider = (typeof PROVIDERS)[number];
+
+/** Environment variable each provider package reads its API key from. */
+export const PROVIDER_KEY_ENV: Record<Provider, string> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  google: "GOOGLE_GENERATIVE_AI_API_KEY",
+};
+
+const MODEL_ID = /^([a-z]+):(\S+)$/;
+
+/** Returns the provider of a `provider:model` id, or null if the id is malformed or unknown. */
+export function providerOf(id: string): Provider | null {
+  const match = MODEL_ID.exec(id);
+  const provider = match?.[1];
+  return PROVIDERS.find((p) => p === provider) ?? null;
+}
+
+const registry = createProviderRegistry({ anthropic, openai, google });
+
+/**
+ * Resolves `provider:model` (for example `anthropic:claude-sonnet-5-5`) to a model
+ * instance. Never a bare string, which the AI SDK would route through its gateway.
+ */
+export function resolveModel(id: string): LanguageModel {
+  const provider = providerOf(id);
+  if (provider === null) throw new Error(`Modelo no válido: ${id}`);
+  return registry.languageModel(id as `${Provider}:${string}`);
+}

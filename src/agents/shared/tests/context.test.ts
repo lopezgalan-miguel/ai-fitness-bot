@@ -1,0 +1,117 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  buildInstructions,
+  buildMessages,
+  loadAgentKnowledge,
+  profileSection,
+} from "../context.ts";
+import type { StoredMessage } from "../../../storage/repos/message-repo.ts";
+
+function dirWith(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmpdir(), "knowledge-"));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(dir, name), content);
+  return dir;
+}
+
+const now = new Date("2026-01-15T12:00:00Z");
+
+describe("loadAgentKnowledge", () => {
+  it("reads the persona, the agent prompt and its criteria file", () => {
+    const knowledgeDir = dirWith({ "persona.md": "PERSONA", "criterios-nutricion.md": "NUTRI" });
+    const promptPath = join(dirWith({ "prompt.md": "PROMPT" }), "prompt.md");
+    expect(
+      loadAgentKnowledge({ knowledgeDir, promptPath, criteriaFile: "criterios-nutricion.md" }),
+    ).toEqual({ persona: "PERSONA", prompt: "PROMPT", criteria: "NUTRI" });
+  });
+
+  it("works without a criteria file, which stays out of git", () => {
+    const knowledgeDir = dirWith({ "persona.md": "PERSONA" });
+    const promptPath = join(dirWith({ "prompt.md": "PROMPT" }), "prompt.md");
+    expect(
+      loadAgentKnowledge({ knowledgeDir, promptPath, criteriaFile: "criterios-nutricion.md" }).criteria,
+    ).toBeNull();
+    expect(loadAgentKnowledge({ knowledgeDir, promptPath }).criteria).toBeNull();
+  });
+
+  it("fails when the persona or the prompt is missing", () => {
+    const promptPath = join(dirWith({ "prompt.md": "P" }), "prompt.md");
+    expect(() => loadAgentKnowledge({ knowledgeDir: dirWith({}), promptPath })).toThrow(/persona\.md/);
+    expect(() =>
+      loadAgentKnowledge({ knowledgeDir: dirWith({ "persona.md": "P" }), promptPath: "/nope/prompt.md" }),
+    ).toThrow(/prompt\.md/);
+  });
+
+  it("ignores the .example templates", () => {
+    const knowledgeDir = dirWith({ "persona.md": "P", "criterios-nutricion.example.md": "PLANTILLA" });
+    const promptPath = join(dirWith({ "prompt.md": "P" }), "prompt.md");
+    expect(
+      loadAgentKnowledge({ knowledgeDir, promptPath, criteriaFile: "criterios-nutricion.md" }).criteria,
+    ).toBeNull();
+  });
+});
+
+describe("buildInstructions", () => {
+  const knowledge = { persona: "PERSONA", prompt: "PROMPT", criteria: "CRITERIOS" };
+
+  it("puts persona, prompt and criteria first, then the given sections, then the date", () => {
+    const text = buildInstructions({
+      knowledge,
+      sections: [
+        { title: "Perfil", body: "PERFIL" },
+        { title: "Resumen", body: "RESUMEN" },
+      ],
+      now,
+      timezone: "Europe/Madrid",
+    });
+    const order = ["PERSONA", "PROMPT", "CRITERIOS", "PERFIL", "RESUMEN", "Fecha y hora"].map((s) =>
+      text.indexOf(s),
+    );
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  it("leaves out the criteria section when the agent has none", () => {
+    const text = buildInstructions({
+      knowledge: { ...knowledge, criteria: null },
+      sections: [],
+      now,
+      timezone: "Europe/Madrid",
+    });
+    expect(text).not.toMatch(/Criterios/);
+  });
+
+  it("states the current date and time in Madrid", () => {
+    const text = buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" });
+    expect(text).toContain("13:00");
+    expect(text).toMatch(/15 de enero de 2026/);
+  });
+});
+
+describe("profileSection", () => {
+  it("tells the model the onboarding is pending when there is no profile", () => {
+    const body = profileSection(null).body;
+    expect(body).toMatch(/sin perfil/i);
+    expect(body).toContain("goal");
+  });
+
+  it("lists the fields still missing from a partial profile", () => {
+    expect(profileSection({ goal: "Ganar fuerza" }).body).toMatch(/Ganar fuerza[\s\S]*Faltan: .*birthDate/);
+  });
+});
+
+describe("buildMessages", () => {
+  it("appends the incoming text as a user message after the history", () => {
+    const history: StoredMessage[] = [
+      { id: 1, role: "user", message: { role: "user", content: "hola" }, createdAt: "", tokens: null },
+      { id: 2, role: "assistant", message: { role: "assistant", content: "¿Objetivo?" }, createdAt: "", tokens: null },
+    ];
+    expect(buildMessages(history, "Ganar fuerza")).toEqual([
+      { role: "user", content: "hola" },
+      { role: "assistant", content: "¿Objetivo?" },
+      { role: "user", content: "Ganar fuerza" },
+    ]);
+  });
+});
