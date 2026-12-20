@@ -233,4 +233,18 @@ export class FoodsRepo {
       )
       .run(this.userId, source, foodKey(query), JSON.stringify(refs), now.toISOString());
   }
+
+  /** External candidates already found for a Spanish food name; null if never looked up. */
+  getNameRefs(name: string): FoodRef[] | null {
+    const row = this.db
+      .prepare("SELECT refs FROM food_name_cache WHERE user_id = ? AND name_key = ?")
+      .get(this.userId, foodKey(name));
+    return row === undefined ? null : (JSON.parse(String(row.refs)) as FoodRef[]);
+  }
+
+  saveNameRefs(name: string, refs: FoodRef[], now: Date = new Date()): void {
+    this.db
+      .prepare("INSERT OR REPLACE INTO food_name_cache (user_id, name_key, refs, saved_at) VALUES (?, ?, ?, ?)")
+      .run(this.userId, foodKey(name), JSON.stringify(refs), now.toISOString());
+  }
 }

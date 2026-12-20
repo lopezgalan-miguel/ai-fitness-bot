@@ -24,7 +24,8 @@ const NOT_FOUND =
 
 /**
  * Nutrition values come from data, never from the model, in this order: the author's own foods,
- * earlier lookups, then the external API for the kind of food. A repeated food never hits the API again.
+ * earlier lookups (by barcode, by Spanish name, by English search), then the external API for the
+ * kind of food. A repeated food never hits the API again, however the model words the search.
  */
 export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; off: OffClient | null; logger: Logger }) {
   const { foods, usda, off, logger } = deps;
@@ -49,9 +50,19 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
         }
       }
 
+      // Only generic foods (USDA) are remembered by name: a barcode names one brand's product.
+      const named = foods.getNameRefs(query.name);
+      if (named !== null) {
+        const candidates = resolve(named);
+        if (candidates.length > 0) return { ok: true, from: "cache", candidates };
+      }
+
       const search = query.englishQuery ?? query.name;
       const cachedRefs = foods.getCachedSearch("usda", search);
-      if (cachedRefs !== null && cachedRefs.length > 0) return { ok: true, from: "cache", candidates: resolve(cachedRefs) };
+      if (cachedRefs !== null && cachedRefs.length > 0) {
+        foods.saveNameRefs(query.name, cachedRefs);
+        return { ok: true, from: "cache", candidates: resolve(cachedRefs) };
+      }
       if (cachedRefs === null && usda !== null) {
         const result = await usda.search(search);
         if (!result.ok) return result;
@@ -59,7 +70,10 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
         const refs = result.foods.map((food) => `usda:${food.fdcId}` as const);
         foods.saveSearch("usda", search, refs);
         logger.info("food_fetched", { source: "usda", results: refs.length });
-        if (refs.length > 0) return { ok: true, from: "usda", candidates: resolve(refs) };
+        if (refs.length > 0) {
+          foods.saveNameRefs(query.name, refs);
+          return { ok: true, from: "usda", candidates: resolve(refs) };
+        }
       }
       return { ok: true, candidates: [], note: NOT_FOUND };
     },
