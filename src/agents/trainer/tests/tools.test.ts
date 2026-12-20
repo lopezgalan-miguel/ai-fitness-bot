@@ -400,6 +400,9 @@ describe("save_plan (routine)", () => {
       ],
       lowVolume: [{ group: "isquiotibiales", sets: 3, min: 6 }],
       volumeRange: { min: 6, max: 20 },
+      kind: "new",
+      durationWeeks: 7,
+      startedOn: null,
     });
     expect(deps.plans.get(1)).toMatchObject({
       type: "training",
@@ -411,6 +414,8 @@ describe("save_plan (routine)", () => {
         generic: false,
         weeklySets: { chest: 6, back: 6, quads: 6, hamstrings: 3 },
         lowVolume: [{ group: "hamstrings", sets: 3 }],
+        durationWeeks: 7,
+        startedOn: null,
       },
     });
   });
@@ -544,5 +549,125 @@ describe("save_plan (routine)", () => {
     expect(getActiveRoutine(deps)).toMatchObject({ ok: true, active: null, draft: { id: 1, version: 1 } });
     deps.plans.activate(1);
     expect(getActiveRoutine(deps)).toMatchObject({ ok: true, active: { id: 1 }, draft: null });
+  });
+});
+
+describe("save_plan (routine duration and small variations)", () => {
+  const ACTIVATED = new Date("2026-01-15T10:00:00Z");
+  const at = (deps: ReturnType<typeof trainerFixture>["deps"], iso: string) => ({ ...deps, now: () => new Date(iso) });
+  /** Week 3 of a routine activated on 15 January (days 14 to 20). */
+  const WEEK_3 = "2026-01-30T10:00:00Z";
+  /** The last day of week 5 and the first of week 6. */
+  const WEEK_5 = "2026-02-18T10:00:00Z";
+  const WEEK_6 = "2026-02-19T10:00:00Z";
+
+  /** A small variation of routine(): one exercise swapped on the first day and other sets and reps. */
+  function variation() {
+    const plan = routine();
+    plan.days[0]!.exercises[0] = { exercise: "Press militar", sets: 4, repMin: 8, repMax: 10, rir: 2 };
+    plan.days[1]!.exercises[0]!.sets = 5;
+    return plan;
+  }
+
+  /** Another routine altogether: two full body days. */
+  function fullBody() {
+    return {
+      days: [
+        { name: "Cuerpo completo A", weekday: "mon" as const, exercises: [{ exercise: "Sentadilla", sets: 4, repMin: 5, repMax: 8 }, { exercise: "Dominadas", sets: 4, repMin: 6, repMax: 10 }] },
+        { name: "Cuerpo completo B", weekday: "thu" as const, exercises: [{ exercise: "Peso muerto rumano", sets: 4, repMin: 8, repMax: 10 }, { exercise: "Dominadas", sets: 3, repMin: 6, repMax: 10 }] },
+      ],
+      progression: "Doble progresión.",
+    };
+  }
+
+  function activate(deps: ReturnType<typeof trainerFixture>["deps"], durationWeeks?: number) {
+    const saved = saveRoutine(deps, { plan: routine(), reason: "Primera rutina", durationWeeks });
+    if (!saved.ok) throw new Error(saved.error);
+    deps.plans.activate(saved.planId, ACTIVATED);
+    return saved.planId;
+  }
+
+  it("keeps the duration the trainer picks inside the range, the default without one, and rejects one outside it", () => {
+    const { deps } = trainerFixture();
+    expect(saveRoutine(deps, { plan: routine(), reason: "x", durationWeeks: 8 })).toMatchObject({ ok: true, durationWeeks: 8, kind: "new" });
+    expect(deps.plans.getLatestDraft("training")?.content).toMatchObject({ durationWeeks: 8, startedOn: null });
+    for (const durationWeeks of [5, 9, 6.5, "7"]) {
+      expect(saveRoutine(deps, { plan: routine(), reason: "x", durationWeeks })).toEqual({
+        ok: false,
+        error: expect.stringMatching(/duración.*entre 6 y 8 semanas/),
+      });
+    }
+    expect(deps.plans.listDrafts("training")).toHaveLength(1);
+  });
+
+  it("before the minimum, refuses a new routine and says the week, the minimum and what a small variation allows", () => {
+    const { deps } = trainerFixture();
+    activate(deps);
+    const result = saveRoutine(at(deps, WEEK_3), { plan: fullBody(), reason: "Me aburro" });
+    expect(result).toMatchObject({ ok: false });
+    const error = result.ok ? "" : result.error;
+    expect(error).toMatch(/semana 3/);
+    expect(error).toMatch(/semana 6/);
+    expect(error).toMatch(/variación pequeña/);
+    expect(error).toMatch(/1 ejercicio/);
+    expect(error).toMatch(/series, las repeticiones, el RIR y las notas/);
+    expect(deps.plans.getLatestDraft("training")).toBeNull();
+    expect(saveRoutine(at(deps, WEEK_5), { plan: fullBody(), reason: "x" })).toMatchObject({ ok: false });
+  });
+
+  it("before the minimum, accepts a small variation: it keeps the duration and the start of the active routine", () => {
+    const { deps } = trainerFixture();
+    activate(deps, 8);
+    const result = saveRoutine(at(deps, WEEK_3), { plan: variation(), reason: "Cambio el press", durationWeeks: 6 });
+    expect(result).toMatchObject({ ok: true, kind: "variation", durationWeeks: 8, startedOn: "2026-01-15" });
+    expect(deps.plans.getLatestDraft("training")?.content).toMatchObject({ durationWeeks: 8, startedOn: "2026-01-15" });
+  });
+
+  it("counts the weeks of a variation from the first routine of the series, not from its own activation", () => {
+    const { deps } = trainerFixture();
+    activate(deps);
+    const first = saveRoutine(at(deps, WEEK_3), { plan: variation(), reason: "x" });
+    deps.plans.activate(first.ok ? first.planId : -1, new Date(WEEK_3));
+    // Activated in week 3, but the series began on 15 January: on 18 February it is still week 5.
+    expect(saveRoutine(at(deps, WEEK_5), { plan: fullBody(), reason: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/semana 5/) });
+    const again = variation();
+    again.days[1]!.exercises[1]!.sets = 4;
+    expect(saveRoutine(at(deps, WEEK_5), { plan: again, reason: "x" })).toMatchObject({ ok: true, kind: "variation", startedOn: "2026-01-15" });
+  });
+
+  it("from the minimum on, accepts a new routine, which starts its own count when it is activated", () => {
+    const { deps } = trainerFixture();
+    activate(deps);
+    expect(saveRoutine(at(deps, WEEK_6), { plan: fullBody(), reason: "Toca cambiar" })).toMatchObject({ ok: true, kind: "new", durationWeeks: 7, startedOn: null });
+    expect(saveRoutine(at(deps, WEEK_6), { plan: variation(), reason: "x" })).toMatchObject({ ok: true, kind: "variation", startedOn: "2026-01-15" });
+  });
+
+  it("accepts a new routine before the minimum when the active one clashes with an active injury", () => {
+    const { deps } = trainerFixture();
+    activate(deps);
+    deps.injuries.record(shoulder, new Date("2026-01-20T10:00:00Z"));
+    expect(saveRoutine(at(deps, WEEK_3), { plan: fullBody(), reason: "Lesión de hombro" })).toMatchObject({ ok: true, kind: "new" });
+  });
+
+  it("accepts a new routine before the minimum when the active phase is no longer the routine's", () => {
+    const { deps } = trainerFixture();
+    const stored = { plan: routine(), phase: "Definición", generic: false, weeklySets: {}, lowVolume: [], durationWeeks: 7, startedOn: null };
+    deps.plans.activate(deps.plans.saveDraft("training", stored, "x", ACTIVATED).id, ACTIVATED);
+    expect(saveRoutine(at(deps, WEEK_3), { plan: fullBody(), reason: "Nueva fase" })).toMatchObject({ ok: true, kind: "new" });
+  });
+
+  it("accepts a new routine before the minimum when the active one is generic", () => {
+    const { deps } = trainerFixture();
+    const stored = { plan: routine(), phase: "Genérica", generic: true, weeklySets: {}, lowVolume: [], durationWeeks: 7, startedOn: null };
+    deps.plans.activate(deps.plans.saveDraft("training", stored, "x", ACTIVATED).id, ACTIVATED);
+    expect(saveRoutine(at(deps, WEEK_3), { plan: variation(), reason: "Ya a medida" })).toMatchObject({ ok: true, kind: "new", startedOn: null });
+  });
+
+  it("an active routine saved before durations existed counts from its activation, with the default duration", () => {
+    const { deps } = trainerFixture();
+    const stored = { plan: routine(), phase: "Recomposición", generic: false, weeklySets: {}, lowVolume: [] };
+    deps.plans.activate(deps.plans.saveDraft("training", stored, "x", ACTIVATED).id, ACTIVATED);
+    expect(saveRoutine(at(deps, WEEK_3), { plan: fullBody(), reason: "x" })).toMatchObject({ ok: false });
+    expect(saveRoutine(at(deps, WEEK_3), { plan: variation(), reason: "x" })).toMatchObject({ ok: true, kind: "variation", durationWeeks: 7, startedOn: "2026-01-15" });
   });
 });

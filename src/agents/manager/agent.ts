@@ -15,7 +15,7 @@ import type { DietitianAnswer } from "../dietitian/agent.ts";
 import type { StoredDietPlan } from "../dietitian/tools/index.ts";
 import { withProfessionalAdvice, type PhysioAnswer } from "../physio/agent.ts";
 import type { TrainerAnswer } from "../trainer/agent.ts";
-import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
+import { routineProgress, type StoredRoutinePlan } from "../trainer/tools/index.ts";
 import { describeRestrictions } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
@@ -97,8 +97,14 @@ export function onboardingSection(status: OnboardingStatus): Section {
   };
 }
 
-/** Active plans and pending drafts, for the manager to present and to confirm. */
-export function planSection(plans: PlansRepo): Section {
+/**
+ * Active plans and pending drafts, for the manager to present and to confirm and, computed by code,
+ * the week of the active routine against its duration: once it is reached, the manager offers a new one.
+ */
+export function planSection(
+  plans: PlansRepo,
+  { criteria, timezone, now }: { criteria: Criteria | null; timezone: string; now: Date },
+): Section {
   const lines: string[] = [];
   const active = plans.getActive("diet");
   if (active === null) lines.push("Sin dieta activa.");
@@ -122,6 +128,22 @@ export function planSection(plans: PlansRepo): Section {
       `Rutina activa: versión ${routine.version} (${phase}), días: ${days.join(", ")}` +
         (generic === true ? ". Genérica: se hizo antes de terminar la entrevista." : "."),
     );
+    const progress = routineProgress(routine, timezone, now, criteria);
+    if (progress !== null) {
+      const { week, durationWeeks } = progress;
+      lines.push(durationWeeks === null ? `Rutina activa: semana ${week}.` : `Rutina activa: semana ${week} de ${durationWeeks}.`);
+      const minWeeks = criteria?.training?.routineDurationWeeks.min;
+      if (durationWeeks !== null && week >= durationWeeks) {
+        lines.push(
+          `La rutina activa ha cumplido su duración (${durationWeeks} semanas): ofrece al usuario pedir al entrenador una rutina nueva.`,
+        );
+      } else if (minWeeks !== undefined && generic !== true && week < minWeeks) {
+        lines.push(
+          `La rutina activa hasta la semana ${minWeeks} solo admite variaciones pequeñas, salvo que choque con una lesión ` +
+            "activa o haya cambiado la fase.",
+        );
+      }
+    }
   }
   const routineDraft = plans.getLatestDraft("training");
   if (routineDraft !== null && (routine === null || routineDraft.version > routine.version)) {
@@ -238,7 +260,7 @@ export function createAgent(deps: AgentDeps): Agent {
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
           onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
-          planSection(plans),
+          planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
           ...(retired.length === 0
             ? []

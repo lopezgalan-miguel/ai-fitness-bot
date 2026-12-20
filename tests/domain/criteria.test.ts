@@ -58,6 +58,24 @@ describe("loadCriteria", () => {
     expect(inverted.ok ? "" : inverted.detail).toContain("training.progression.defaultRepRange");
   });
 
+  it("requires the routine duration, in whole weeks from 1 to 52, and the swaps allowed per day, from 0 to 10", () => {
+    const withTraining = (training: object) => loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, training: { ...TEST_CRITERIA.training!, ...training } })));
+    expect(withTraining({})).toMatchObject({ ok: true });
+    expect(withTraining({ routineDurationWeeks: { min: 1, default: 1, max: 52 }, maxExerciseSwapsPerDay: 0 })).toMatchObject({ ok: true });
+    for (const routineDurationWeeks of [{ min: 6, default: 6.5, max: 8 }, { min: 0, default: 7, max: 8 }, { min: 6, default: 7, max: 53 }, { min: 8, default: 7, max: 6 }]) {
+      const result = withTraining({ routineDurationWeeks });
+      expect(result).toMatchObject({ ok: false });
+      expect(result.ok ? "" : result.detail).toContain("training.routineDurationWeeks");
+    }
+    for (const maxExerciseSwapsPerDay of [-1, 11, 1.5]) {
+      const result = withTraining({ maxExerciseSwapsPerDay });
+      expect(result.ok ? "" : result.detail).toContain("training.maxExerciseSwapsPerDay");
+    }
+    const { routineDurationWeeks: _d, maxExerciseSwapsPerDay: _s, ...withoutDuration } = TEST_CRITERIA.training!;
+    const missing = loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, training: withoutDuration })));
+    expect(missing.ok ? "" : missing.detail).toMatch(/training\.routineDurationWeeks.*training\.maxExerciseSwapsPerDay/);
+  });
+
   it("rejects the shipped template, whose values are empty on purpose", () => {
     const template = new URL("../../config/criteria.example.json", import.meta.url);
     readFileSync(template); // the template exists

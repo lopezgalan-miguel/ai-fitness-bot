@@ -20,8 +20,10 @@ import {
   MUSCLE_GROUPS,
   routineConflicts,
   routinePlanSchema,
+  routineWeek,
   suggestNext,
   topSet,
+  variationIssues,
   volumeLoadKg,
   weeklySets,
   type Comparison,
@@ -68,6 +70,13 @@ export type TrainerToolDeps = {
  * What a stored routine holds: the routine, the phase it was made for, whether it is generic (made
  * before the interview was complete, with the user's yes), and the weekly sets by main muscle group
  * that the code counted when saving it, with the groups below the author's minimum.
+ *
+ * A routine belongs to a series: a new routine and the small variations made of it afterwards. Its
+ * weeks count from the start of the series. `startedOn` is that start as a local date (AAAA-MM-DD),
+ * written only in a variation, copied from the active routine; null in a new routine, whose series
+ * starts on the local date of its own activation (`activatedAt`), unknown while it is a draft. So
+ * activating and versioning do not change. Routines saved before durations existed have neither
+ * field: they count from their activation, with the default duration of the criteria.
  */
 export type StoredRoutinePlan = {
   plan: RoutinePlan;
@@ -75,7 +84,28 @@ export type StoredRoutinePlan = {
   generic: boolean;
   weeklySets: MuscleGroupSets;
   lowVolume: GroupSets[];
+  /** Weeks the routine lasts, inside training.routineDurationWeeks. A variation keeps the active one's. */
+  durationWeeks?: number;
+  startedOn?: string | null;
 };
+
+export type RoutineProgress = { startedOn: string; week: number; durationWeeks: number | null };
+
+/**
+ * Where an active routine is, by code: the start of its series, the week under way (week 1 is days 0
+ * to 6) and its length in weeks (the default of the criteria for an older routine, or null without
+ * them). null if the plan was never activated.
+ */
+export function routineProgress(active: StoredPlan, timezone: string, now: Date, criteria: Criteria | null): RoutineProgress | null {
+  if (active.activatedAt === null) return null;
+  const content = active.content as StoredRoutinePlan;
+  const startedOn = content.startedOn ?? localIsoDate(new Date(active.activatedAt), timezone);
+  return {
+    startedOn,
+    week: routineWeek(startedOn, now, timezone),
+    durationWeeks: content.durationWeeks ?? criteria?.training?.routineDurationWeeks.default ?? null,
+  };
+}
 
 const MISSING_CRITERIA =
   "Faltan los criterios del autor (config/criteria.json): no puedo validar el volumen de la rutina. Díselo al manager.";
@@ -435,6 +465,11 @@ export type SaveRoutineResult =
       weeklySets: { group: string; sets: number }[];
       lowVolume: { group: string; sets: number; min: number }[];
       volumeRange: { min: number; max: number };
+      /** new: a routine of its own, counted from its activation; variation: a small variation of the active one. */
+      kind: "new" | "variation";
+      durationWeeks: number;
+      /** The start of the series of a variation; null in a new routine. */
+      startedOn: string | null;
     }
   | {
       ok: false;
@@ -444,13 +479,25 @@ export type SaveRoutineResult =
       tooHigh?: { group: string; sets: number }[];
     };
 
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /**
  * Checks a routine with code and stores it as a new draft version: schema, interview, author's
- * criteria, exercises in the catalog, active injuries (their restrictions apply even while pending
- * confirmation) and weekly sets by main muscle group (above the maximum is rejected; trained groups
- * below the minimum are accepted with a note).
+ * criteria, its duration in weeks (inside training.routineDurationWeeks; the default without one),
+ * exercises in the catalog, the duration of the active routine, active injuries (their restrictions
+ * apply even while pending confirmation) and weekly sets by main muscle group (above the maximum is
+ * rejected; trained groups below the minimum are accepted with a note).
+ *
+ * A small variation of the active routine (same phase, not generic) continues its series: it keeps its
+ * duration and its start. Anything else is a new routine, and before the minimum duration it is only
+ * accepted if the active one clashes with an active injury; a change of phase or a generic active
+ * routine never get here as a variation, so they are accepted too.
  */
-export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reason: unknown }, hooks: TrainerToolHooks = {}): SaveRoutineResult {
+export function saveRoutine(
+  deps: TrainerToolDeps,
+  input: { plan: unknown; reason: unknown; durationWeeks?: unknown },
+  hooks: TrainerToolHooks = {},
+): SaveRoutineResult {
   const log = (result: SaveRoutineResult, reason?: string) => {
     deps.logger.info("tool_called", { tool: "save_plan", ok: result.ok, ...(reason ? { reason } : {}) });
     return result;
@@ -480,6 +527,19 @@ export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reaso
     if (deps.criteria === null) return log({ ok: false, error: MISSING_CRITERIA }, "criteria");
     const criteria = trainingCriteria(deps);
     if (criteria === null) return log({ ok: false, error: MISSING_TRAINING_CRITERIA }, "training_criteria");
+    const duration = criteria.routineDurationWeeks;
+    const requested = input.durationWeeks ?? duration.default;
+    if (typeof requested !== "number" || !Number.isInteger(requested) || requested < duration.min || requested > duration.max) {
+      return log(
+        {
+          ok: false,
+          error:
+            `La duración de la rutina tiene que ser un número entero entre ${duration.min} y ${duration.max} semanas ` +
+            `(por defecto, ${duration.default}). Elige una dentro del rango en durationWeeks y vuelve a guardar.`,
+        },
+        "duration_weeks",
+      );
+    }
     const plan = parsed.data;
     const catalog = catalogOf(deps);
     const counted = weeklySets(plan, catalog);
@@ -495,7 +555,41 @@ export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reaso
         "unknown_exercises",
       );
     }
-    const conflicts = routineConflicts(plan, catalog, activeInjuries(deps));
+    const generic = !status.complete;
+    const phase = phases?.phases[phases.activePhase];
+    const phaseName = generic || phase === undefined ? "Genérica" : phase.name;
+    const injuries = activeInjuries(deps);
+    // The series: a small variation of the active routine continues it; anything else starts another.
+    let series: { kind: "new" | "variation"; durationWeeks: number; startedOn: string | null } = {
+      kind: "new",
+      durationWeeks: requested,
+      startedOn: null,
+    };
+    const active = deps.plans.getActive("training");
+    const current = active === null ? null : (active.content as StoredRoutinePlan);
+    const progress = active === null ? null : routineProgress(active, deps.timezone, deps.now(), deps.criteria);
+    if (current !== null && progress !== null && !current.generic && current.phase === phaseName) {
+      const issues = variationIssues(current.plan, plan, criteria.maxExerciseSwapsPerDay, catalog);
+      if (issues.length === 0) {
+        series = { kind: "variation", durationWeeks: progress.durationWeeks ?? requested, startedOn: progress.startedOn };
+      } else if (progress.week < duration.min && routineConflicts(current.plan, catalog, injuries).length === 0) {
+        const swaps = plural(criteria.maxExerciseSwapsPerDay, "ejercicio", "ejercicios");
+        return log(
+          {
+            ok: false,
+            error:
+              `La rutina activa va por la semana ${progress.week} y no se sustituye por otra antes de la semana ` +
+              `${duration.min}: hasta entonces solo cabe una variación pequeña de la activa. Una variación pequeña ` +
+              `mantiene los mismos días (nombre, orden y día de la semana), el tipo de cada día y su actividad, y las ` +
+              `sesiones por semana, y cambia como mucho ${swaps} por día (cuenta lo mayor entre los que quita y los que ` +
+              `añade); las series, las repeticiones, el RIR y las notas cambian libremente. Lo que no cumple: ` +
+              `${issues.join(" ")} Haz una variación pequeña o responde que la rutina sigue hasta la semana ${duration.min}.`,
+          },
+          "duration",
+        );
+      }
+    }
+    const conflicts = routineConflicts(plan, catalog, injuries);
     if (conflicts.length > 0) {
       hooks.onInjuryRelated?.();
       return log(
@@ -524,14 +618,14 @@ export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reaso
         "volume",
       );
     }
-    const generic = !status.complete;
-    const phase = phases?.phases[phases.activePhase];
     const content: StoredRoutinePlan = {
       plan,
-      phase: generic || phase === undefined ? "Genérica" : phase.name,
+      phase: phaseName,
       generic,
       weeklySets: counted.sets,
       lowVolume: volume.low,
+      durationWeeks: series.durationWeeks,
+      startedOn: series.startedOn,
     };
     const { id, version } = deps.plans.saveDraft("training", content, reason, deps.now());
     hooks.onDraftSaved?.(id);
@@ -543,6 +637,7 @@ export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reaso
       weeklySets: MUSCLE_GROUPS.filter((g) => (counted.sets[g] ?? 0) > 0).map((group) => groupView({ group, sets: counted.sets[group] ?? 0 })),
       lowVolume: volume.low.map((g) => ({ ...groupView(g), min: range.min })),
       volumeRange: { min: range.min, max: range.max },
+      ...series,
     });
   } catch (error) {
     return failed(deps, "save_plan", error, "No se pudo guardar la rutina.");
@@ -651,8 +746,10 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
       description:
         "Valida y guarda la rutina como borrador: días (con nombre único y, si toca, día de la semana), ejercicios del " +
         "catálogo con series y rango de repeticiones, o una actividad como artes marciales, y el criterio de progresión. " +
-        "El código rechaza ejercicios desconocidos, los que incumplen una lesión activa y el volumen semanal por encima " +
-        "del máximo del autor; devuelve el detalle para que corrijas y vuelvas a guardar.",
+        "El código rechaza ejercicios desconocidos, los que incumplen una lesión activa, el volumen semanal por encima " +
+        "del máximo del autor y, antes de la duración mínima de la rutina activa, una rutina que no sea una variación " +
+        "pequeña de ella; devuelve el detalle para que corrijas y vuelvas a guardar. Devuelve si es una rutina nueva " +
+        "(kind: new) o una variación de la activa (kind: variation), y su duración en semanas.",
       inputSchema: z.object({
         plan: z.object({
           days: z.array(
@@ -682,6 +779,13 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
           notes: z.string().optional(),
         }),
         reason: z.string().describe("Motivo de la rutina o del cambio, en una frase"),
+        durationWeeks: z
+          .number()
+          .optional()
+          .describe(
+            "Semanas que dura la rutina: un entero dentro del rango de duración de tu contexto; sin él, el valor por " +
+              "defecto. Una variación pequeña conserva la de la rutina activa",
+          ),
       }),
       execute: async (input) => saveRoutine(deps, input, hooks),
     }),

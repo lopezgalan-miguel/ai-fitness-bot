@@ -257,6 +257,29 @@ describe("routing to the trainer and the physio", () => {
     expect(system).toMatch(/La rutina activa choca con lesiones activas.*Torso: Press militar choca con la lesión de Hombro derecho \(id 1\)/s);
   });
 
+  it("shows, by code, the week of the active routine and offers a new one once it has completed its duration", async () => {
+    base.plans.activate(base.plans.saveDraft("training", { ...ROUTINE, durationWeeks: 8, startedOn: null }, "x", clock).id, new Date("2026-01-01T10:00:00Z"));
+    const early = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model: early }).runTurn("hola");
+    const first = systemPromptOf(early, 0);
+    expect(first).toContain("Rutina activa: semana 3 de 8.");
+    expect(first).toMatch(/hasta la semana 6 solo admite variaciones pequeñas/);
+    expect(first).not.toContain("ha cumplido su duración");
+    clock = new Date("2026-02-19T12:00:00Z");
+    const later = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model: later }).runTurn("hola");
+    const second = systemPromptOf(later, 0);
+    expect(second).toContain("Rutina activa: semana 8 de 8.");
+    expect(second).toMatch(/ha cumplido su duración.*ofrece/);
+  });
+
+  it("an active routine saved before durations existed takes the default duration of the criteria", async () => {
+    base.plans.activate(base.plans.saveDraft("training", ROUTINE, "x", clock).id, new Date("2025-11-01T10:00:00Z"));
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).toMatch(/Rutina activa: semana 11 de 7\..*ha cumplido su duración/s);
+  });
+
   it("says there are no injuries and no routine when there are none", async () => {
     const model = scriptedModel([textResult("ok")]);
     await createAgent({ ...base, model }).runTurn("hola");
