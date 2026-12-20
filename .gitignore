@@ -21,6 +21,7 @@ config/foods.seed.json
 config/exercises.seed.json
 knowledge/criterios-nutricion.md
 knowledge/criterios-entrenamiento.md
+knowledge/criterios-fisioterapia.md
 
 # Logs
 logs/
