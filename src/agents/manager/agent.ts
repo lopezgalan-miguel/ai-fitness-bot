@@ -1,4 +1,5 @@
 import { isStepCount, ToolLoopAgent, type LanguageModel, type ModelMessage } from "ai";
+import { systemMessages } from "../shared/model.ts";
 import type { Logger } from "../../logger.ts";
 import type { MessageRepo, StoredMessageInput } from "../../storage/repos/message-repo.ts";
 import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
@@ -164,7 +165,7 @@ export function createAgent(deps: AgentDeps): Agent {
 
       const agent = new ToolLoopAgent({
         model,
-        instructions,
+        instructions: systemMessages(instructions),
         tools,
         stopWhen: isStepCount(maxSteps),
       });
@@ -192,6 +193,8 @@ export function createAgent(deps: AgentDeps): Agent {
       logger.info("turn_completed", {
         steps: result.steps.length,
         inputTokens: result.usage.inputTokens,
+        cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,
+        cacheWriteTokens: result.usage.inputTokenDetails.cacheWriteTokens,
         outputTokens: result.usage.outputTokens,
         tools: [...new Set(result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)))],
         stoppedBy: result.stoppedBy,

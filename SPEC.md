@@ -403,6 +403,8 @@ Reglas de comportamiento que debe recoger `persona.md`:
 
 El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para las fotos. `src/agents/shared/model.ts` es el único archivo que conoce los proveedores.
 
+Las instrucciones de cada agente se envían en dos partes. La parte fija (persona, voz o papel, `prompt.md` y criterios) va primero y se marca para la caché de prompts del proveedor; la variable (perfil, fases, plan, resumen y fecha) va después. Así, las llamadas que llegan en menos de cinco minutos leen la parte fija de la caché a una fracción del precio. El log registra los tokens leídos y escritos en caché de cada turno.
+
 ## Integración futura con Corparex
 
 El histórico de peso, medidas y composición corporal no se implementa en el agente: lo aportará Corparex. La v1 solo guarda el peso semanal del check-in y deja preparado el punto de conexión.

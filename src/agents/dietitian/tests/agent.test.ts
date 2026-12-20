@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
+import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { createDietitian, loadDietitianKnowledge } from "../agent.ts";
 import { dietFixture, weekOf } from "./fixtures.ts";
 
@@ -29,6 +29,24 @@ describe("dietitian agent", () => {
     }
     expect(system).toMatch(/Sin dieta activa/);
     expect(model.doGenerateCalls[0]?.prompt.filter((m) => m.role !== "system")).toHaveLength(1);
+  });
+
+  it("sends its fixed instructions (persona, role, prompt, criteria) marked for the prompt cache", async () => {
+    const { deps } = dietFixture();
+    const model = scriptedModel([textResult("ok")]);
+    await createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    const [fixed, perTurn] = systemMessagesOf(model, 0);
+    expect(fixed?.providerOptions).toEqual({ anthropic: { cacheControl: { type: "ephemeral" } } });
+    for (const part of ["PERSONA", "ROL-DIETISTA", "PROMPT-DIETISTA", "CRITERIOS-NUTRICION"]) expect(fixed?.content).toContain(part);
+    expect(perTurn?.content).toContain("\"weightKg\": 61");
+  });
+
+  it("logs the tokens read from and written to the prompt cache", async () => {
+    const { deps, lines } = dietFixture();
+    const model = scriptedModel([textResult("ok", { input: 4000, output: 20, cacheRead: 0, cacheWrite: 3500 })]);
+    await createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "specialist_completed");
+    expect(entry).toMatchObject({ inputTokens: 4000, cacheReadTokens: 0, cacheWriteTokens: 3500 });
   });
 
   it("reports no draft when it did not save one", async () => {

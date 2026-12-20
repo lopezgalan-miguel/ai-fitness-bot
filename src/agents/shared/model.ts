@@ -2,7 +2,7 @@
 import { anthropic } from "@ai-sdk/anthropic";
 import { google } from "@ai-sdk/google";
 import { openai } from "@ai-sdk/openai";
-import { createProviderRegistry, type LanguageModel } from "ai";
+import { createProviderRegistry, type LanguageModel, type SystemModelMessage } from "ai";
 
 export const PROVIDERS = ["anthropic", "openai", "google"] as const;
 export type Provider = (typeof PROVIDERS)[number];
@@ -33,4 +33,15 @@ export function resolveModel(id: string): LanguageModel {
   const provider = providerOf(id);
   if (provider === null) throw new Error(`Modelo no válido: ${id}`);
   return registry.languageModel(id as `${Provider}:${string}`);
+}
+
+/**
+ * System messages with the part that never changes marked for Anthropic's prompt cache: later calls
+ * within five minutes read it at a fraction of the input price. Other providers ignore the mark.
+ */
+export function systemMessages({ stable, dynamic }: { stable: string; dynamic: string }): SystemModelMessage[] {
+  return [
+    { role: "system", content: stable, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } },
+    { role: "system", content: dynamic },
+  ];
 }

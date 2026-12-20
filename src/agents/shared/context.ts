@@ -67,21 +67,27 @@ export type InstructionsInput = {
 
 const render = ({ title, body }: Section) => `## ${title}\n\n${body}`;
 
-/** System instructions: persona and criteria first, then the agent's sections, then the local date. */
-export function buildInstructions({ knowledge, sections, now, timezone }: InstructionsInput): string {
+/**
+ * System instructions in two parts. `stable` (persona, role, prompt and criteria) is the same on
+ * every turn, so the provider can cache it; `dynamic` (the agent's sections and the local date)
+ * goes after it, because a change there would invalidate everything that follows.
+ */
+export type Instructions = { stable: string; dynamic: string };
+
+export function buildInstructions({ knowledge, sections, now, timezone }: InstructionsInput): Instructions {
   const localNow = new Intl.DateTimeFormat("es-ES", {
     timeZone: timezone,
     dateStyle: "full",
     timeStyle: "short",
   }).format(now);
-  return [
+  const stable = [
     knowledge.persona,
     ...(knowledge.role ? [knowledge.role] : []),
     knowledge.prompt,
     ...(knowledge.criteria === null ? [] : [render({ title: "Criterios del autor", body: knowledge.criteria })]),
-    ...sections.map(render),
-    render({ title: "Fecha y hora", body: `${localNow} (${timezone}).` }),
-  ].join("\n\n");
+  ];
+  const dynamic = [...sections.map(render), render({ title: "Fecha y hora", body: `${localNow} (${timezone}).` })];
+  return { stable: stable.join("\n\n"), dynamic: dynamic.join("\n\n") };
 }
 
 /**
