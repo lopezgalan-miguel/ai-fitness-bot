@@ -4,10 +4,9 @@ import type { GoalPhases } from "../../domain/goal-phases.ts";
 import type { Goal } from "../../domain/goals.ts";
 import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
-import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
-import { createTrainerTools, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
+import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the trainer's own prompt.md. */
 export function loadTrainerKnowledge(knowledgeDir: string): AgentKnowledge {
@@ -41,9 +40,15 @@ function goalSection(goals: Goal[]): Section {
 const dayLabel = (day: StoredRoutinePlan["plan"]["days"][number]) =>
   day.weekday === undefined ? day.name : `${day.name} (${DAY_ES[day.weekday]})`;
 
-function routineSection(plans: PlansRepo): Section {
+/**
+ * The active routine and the pending draft and, computed by code, the week of the active routine, its
+ * duration and, from the criteria, the duration range of a routine and the small variation rule.
+ */
+function routineSection(deps: Pick<TrainerToolDeps, "plans" | "criteria" | "timezone" | "now">): Section {
+  const { plans } = deps;
   const active = plans.getActive("training");
   const draft = plans.getLatestDraft("training");
+  const training = deps.criteria?.training;
   const lines: string[] = [];
   if (active === null) lines.push("Sin rutina activa.");
   else {
@@ -51,6 +56,31 @@ function routineSection(plans: PlansRepo): Section {
     lines.push(
       `Rutina activa: versión ${active.version} (${content.phase}${content.generic ? ", genérica" : ""}). ` +
         `Días: ${content.plan.days.map(dayLabel).join(", ")}. Motivo: ${active.reason}.`,
+    );
+    const progress = routineProgress(active, deps.timezone, deps.now(), deps.criteria);
+    if (progress !== null) {
+      lines.push(
+        progress.durationWeeks === null
+          ? `Rutina activa: semana ${progress.week}.`
+          : `Rutina activa: semana ${progress.week} de ${progress.durationWeeks}.`,
+      );
+      if (progress.durationWeeks !== null && progress.week >= progress.durationWeeks) {
+        lines.push("La rutina activa ha cumplido su duración: si te piden una rutina nueva, prepárala.");
+      } else if (training !== undefined && !content.generic && progress.week < training.routineDurationWeeks.min) {
+        lines.push(
+          `La rutina activa hasta la semana ${training.routineDurationWeeks.min} solo admite variaciones pequeñas, ` +
+            "salvo que choque con una lesión activa o haya cambiado la fase.",
+        );
+      }
+    }
+  }
+  if (training !== undefined) {
+    const { min, default: byDefault, max } = training.routineDurationWeeks;
+    const swaps = training.maxExerciseSwapsPerDay;
+    lines.push(
+      `Duración de una rutina: entre ${min} y ${max} semanas (por defecto, ${byDefault}). Antes de su semana ${min}, ` +
+        `una rutina solo se cambia con una variación pequeña: como mucho ${swaps} ${swaps === 1 ? "ejercicio" : "ejercicios"} ` +
+        "cambiados por día, con los mismos días y el mismo tipo de día.",
     );
   }
   if (draft !== null && (active === null || draft.version > active.version)) {
@@ -109,7 +139,7 @@ export function createTrainer(deps: TrainerDeps) {
           profileSection(deps.profiles.get()),
           phaseSection(deps.goalPhases.get()),
           goalSection(deps.goals.listCurrent()),
-          routineSection(deps.plans),
+          routineSection({ ...deps, now: () => startedAt }),
           injuriesSection(deps.injuries.listActive()),
         ],
         now: startedAt,

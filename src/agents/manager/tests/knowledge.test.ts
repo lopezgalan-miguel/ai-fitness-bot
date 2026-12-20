@@ -30,6 +30,13 @@ describe("the manager's prompt", () => {
     expect(prompt).toMatch(/primero.*`ask_physio`.*después.*`ask_trainer`/s);
   });
 
+  it("keeps a routine for its duration, offers a new one once it is over, and puts no figures of its own", () => {
+    expect(prompt).toMatch(/ha cumplido su duración/);
+    expect(prompt).toMatch(/variación pequeña/);
+    expect(prompt).toMatch(/capricho/);
+    expect(prompt).not.toMatch(/\d+\s*(–|-|a|y)?\s*\d*\s*semanas/);
+  });
+
   it("asks to pass on the routine day of a workout when it is known", () => {
     expect(prompt).toMatch(/día de la rutina/i);
   });

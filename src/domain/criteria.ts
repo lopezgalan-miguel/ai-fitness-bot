@@ -7,9 +7,9 @@ const pct = (max: number) => z.number().positive().max(max);
  * A healthy range: nothing outside [min, max] is ever used, whatever anyone asks. `default` is the
  * value for the average case, used when the dietitian has no reason to move away from it.
  */
-const range = (max: number) =>
+const range = (max: number, value: z.ZodNumber = pct(max)) =>
   z
-    .object({ min: pct(max), default: pct(max), max: pct(max) })
+    .object({ min: value, default: value, max: value })
     .strict()
     .refine((r) => r.min <= r.default && r.default <= r.max, "El valor por defecto debe estar entre el mínimo y el máximo");
 
@@ -79,6 +79,14 @@ export const criteriaSchema = z.object({
           .strict()
           .refine((r) => r.min <= r.max, "El mínimo de repeticiones no puede superar el máximo"),
       }),
+      /**
+       * How long a routine lasts, in whole weeks: the usual average of a routine, configurable. The
+       * trainer picks each routine's length inside it (default when it has no reason to move); before
+       * the minimum, a new routine is only accepted as a small variation of the active one.
+       */
+      routineDurationWeeks: range(52, z.number().int().min(1).max(52)),
+      /** In a small variation, the most exercises a day that may change (dropped or added). */
+      maxExerciseSwapsPerDay: z.number().int().min(0).max(10),
     })
     .optional(),
 });

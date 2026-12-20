@@ -8,4 +8,13 @@ describe("the trainer's prompt", () => {
     expect(prompt).toMatch(/no está en «Lesiones activas»/);
     expect(prompt).toMatch(/no guardes la rutina/i);
   });
+
+  it("sets the duration inside the range of the criteria and, before the minimum, only makes small variations", () => {
+    expect(prompt).toContain("durationWeeks");
+    expect(prompt).toMatch(/variación pequeña/);
+    expect(prompt).toMatch(/capricho/);
+    for (const exception of [/lesión activa/, /fase/, /genérica/]) expect(prompt).toMatch(exception);
+    // The figures come from the criteria in the context, never from the prompt.
+    expect(prompt).not.toMatch(/\d+\s*(–|-|a|y)?\s*\d*\s*semanas/);
+  });
 });

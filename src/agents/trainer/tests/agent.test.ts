@@ -89,6 +89,33 @@ describe("trainer agent", () => {
     expect(system).toContain("Sin lesiones activas.");
   });
 
+  it("shows, by code, the week of the active routine, its duration and the duration range of a routine", async () => {
+    const { deps } = trainerFixture();
+    const saved = saveRoutine(deps, { plan: routine(), reason: "Primera rutina", durationWeeks: 8 });
+    // Activated 45 days before 15 January: week 7.
+    deps.plans.activate(saved.ok ? saved.planId : -1, new Date("2025-12-01T10:00:00Z"));
+    const model = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    const system = systemPromptOf(model, 0);
+    expect(system).toContain("Rutina activa: semana 7 de 8.");
+    expect(system).not.toContain("ha cumplido su duración");
+    expect(system).toMatch(/Duración de una rutina: entre 6 y 8 semanas \(por defecto, 7\)/);
+    expect(system).toMatch(/Antes de su semana 6.*variación pequeña.*1 ejercicio/s);
+  });
+
+  it("says when the active routine has completed its duration, and that before the minimum only small variations go", async () => {
+    const { deps } = trainerFixture();
+    const saved = saveRoutine(deps, { plan: routine(), reason: "Primera rutina" });
+    deps.plans.activate(saved.ok ? saved.planId : -1, new Date("2026-01-01T10:00:00Z"));
+    const early = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, model: early, knowledge, maxSteps: 10 }).ask("hola");
+    expect(systemPromptOf(early, 0)).toMatch(/Rutina activa: semana 3 de 7\..*hasta la semana 6 solo admite variaciones pequeñas/s);
+    const later = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, now: () => new Date("2026-02-12T10:00:00Z"), model: later, knowledge, maxSteps: 10 }).ask("hola");
+    expect(systemPromptOf(later, 0)).toMatch(/Rutina activa: semana 7 de 7\..*ha cumplido su duración/s);
+    expect(systemPromptOf(later, 0)).not.toMatch(/solo admite variaciones pequeñas/);
+  });
+
   it("shows a pending routine draft", async () => {
     const { deps } = trainerFixture();
     saveRoutine(deps, { plan: routine(), reason: "Primera rutina" });

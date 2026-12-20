@@ -25,5 +25,7 @@ export const TEST_CRITERIA: Criteria = {
   training: {
     weeklySetsPerMuscleGroup: { min: 6, default: 12, max: 20 },
     progression: { upperBodyIncrementKg: 2.5, lowerBodyIncrementKg: 5, defaultRepRange: { min: 8, max: 12 } },
+    routineDurationWeeks: { min: 6, default: 7, max: 8 },
+    maxExerciseSwapsPerDay: 1,
   },
 };

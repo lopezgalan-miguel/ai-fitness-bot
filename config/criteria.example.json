@@ -45,6 +45,10 @@
       "lowerBodyIncrementKg": null,
       "_defaultRepRange": "Rango de repeticiones de un ejercicio que no está en la rutina activa: enteros entre 1 y 50, con min no mayor que max.",
       "defaultRepRange": { "min": null, "max": null }
-    }
+    },
+    "_routineDurationWeeks": "Duración de una rutina, en semanas enteras (de 1 a 52): la duración media habitual de una rutina, no un criterio clínico. El entrenador elige la de cada rutina dentro del rango; si no tiene motivo para moverse, usa default. Antes de llegar a la semana min, una rutina nueva solo se acepta si es una variación pequeña de la activa, salvo que la activa choque con una lesión, haya cambiado la fase o sea genérica. Al llegar a la duración elegida, el manager ofrece una rutina nueva.",
+    "routineDurationWeeks": { "min": null, "default": null, "max": null },
+    "_maxExerciseSwapsPerDay": "Un solo valor: en una variación pequeña, cuántos ejercicios puede cambiar como mucho cada día (entero de 0 a 10). Cuenta lo mayor entre los ejercicios que quita y los que añade. Los días, su orden, su día de la semana y su tipo no cambian; las series, las repeticiones, el RIR y las notas cambian libremente.",
+    "maxExerciseSwapsPerDay": null
   }
 }

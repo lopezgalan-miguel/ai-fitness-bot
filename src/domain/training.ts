@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Range } from "./criteria.ts";
+import { localIsoDate } from "./dates.ts";
 import { foodKey } from "./foods.ts";
 import { WEEKDAYS } from "./profile.ts";
 
@@ -438,6 +439,71 @@ export function sessionForToday(
   const last = lastRoutineDay === null ? -1 : plan.days.findIndex((d) => exerciseKey(d.name) === exerciseKey(lastRoutineDay));
   const day = plan.days[(last + 1) % plan.days.length] as RoutineDay;
   return { day, why: "rotation" };
+}
+
+const DAY_MS = 86_400_000;
+const LOCAL_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The week of a routine under way: week 1 is days 0 to 6 since its start, by local calendar days.
+ * `activatedAt` is an instant (a Date or an ISO 8601 date-time) or a local date AAAA-MM-DD, such as
+ * the `startedOn` of a routine. Never below 1.
+ */
+export function routineWeek(activatedAt: Date | string, today: Date, timezone: string): number {
+  const start =
+    typeof activatedAt === "string" && LOCAL_DATE.test(activatedAt) ? activatedAt : localIsoDate(new Date(activatedAt), timezone);
+  const days = Math.round((Date.parse(`${localIsoDate(today, timezone)}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS);
+  return Math.max(1, Math.floor(days / 7) + 1);
+}
+
+/**
+ * Why `next` is not a small variation of `active`, in Spanish; empty if it is one. A small variation
+ * keeps the same days (names without accents or case, order and weekday), the same sessions per week,
+ * the same kind of day (exercises or an activity, and the same activity) and changes at most
+ * `maxSwapsPerDay` exercises a day: the larger of the active exercises it drops and the new ones it
+ * adds, by catalog key when a catalog is given. Sets, reps, RIR, notes, the progression text and an
+ * activity's duration and intensity change freely.
+ */
+export function variationIssues(
+  active: RoutinePlan,
+  next: RoutinePlan,
+  maxSwapsPerDay: number,
+  catalog?: (name: string) => Exercise | null,
+): string[] {
+  const names = (plan: RoutinePlan) => plan.days.map((day) => exerciseKey(day.name)).join("|");
+  if (active.days.length !== next.days.length || names(active) !== names(next)) {
+    return [
+      `No tiene los mismos días, con el mismo nombre y en el mismo orden (${active.days.map((d) => d.name).join(", ")}).`,
+    ];
+  }
+  const issues: string[] = [];
+  if ((active.sessionsPerWeek ?? null) !== (next.sessionsPerWeek ?? null)) {
+    issues.push("Cambian las sesiones por semana.");
+  }
+  const key = (name: string) => (catalog === undefined ? exerciseKey(name) : canonicalKey(name, catalog));
+  for (const [i, before] of active.days.entries()) {
+    const after = next.days[i] as RoutineDay;
+    if (before.weekday !== after.weekday) issues.push(`${before.name}: cambia el día de la semana.`);
+    const activity = (day: RoutineDay) => (day.activity === undefined ? null : exerciseKey(day.activity.type));
+    if (activity(before) !== activity(after)) issues.push(`${before.name}: cambia el tipo de día o la actividad.`);
+    const was = new Set(before.exercises.map((e) => key(e.exercise)));
+    const is = new Set(after.exercises.map((e) => key(e.exercise)));
+    const changes = Math.max([...was].filter((k) => !is.has(k)).length, [...is].filter((k) => !was.has(k)).length);
+    if (changes > maxSwapsPerDay) {
+      issues.push(`${before.name}: cambia ${changes} ejercicios y el máximo es ${maxSwapsPerDay} por día.`);
+    }
+  }
+  return issues;
+}
+
+/** Whether `next` is a small variation of `active` (see variationIssues). */
+export function isSmallVariation(
+  active: RoutinePlan,
+  next: RoutinePlan,
+  maxSwapsPerDay: number,
+  catalog?: (name: string) => Exercise | null,
+): boolean {
+  return variationIssues(active, next, maxSwapsPerDay, catalog).length === 0;
 }
 
 const seedSchema = z
