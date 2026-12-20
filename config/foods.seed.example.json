@@ -1,0 +1,14 @@
+{
+  "_instrucciones": "Plantilla. Cópiala a config/foods.seed.json (fuera de git) y añade tus alimentos en \"foods\". Se carga al arrancar; las correcciones que hagas hablando con el bot tienen prioridad y no se pisan.",
+  "_campos": {
+    "name": "Nombre en español, único en la lista.",
+    "aliases": "Otros nombres con los que lo buscas (opcional).",
+    "per100g": "kcal, proteinG, carbsG y fatG por 100 g, en el estado en que se pesa (crudo o cocinado).",
+    "pricePerKg": "Precio aproximado por kilo en euros (opcional). En un alimento cocinado, el precio sale de su alimento crudo.",
+    "exchangeGroup": "Grupo de intercambio (opcional): solo los alimentos del mismo grupo se proponen como alternativa.",
+    "shopSection": "Sección de la tienda para la lista de la compra (opcional).",
+    "cookedFrom": "Solo para alimentos cocinados: { \"food\": nombre del alimento crudo de esta lista, \"yield\": gramos cocinados por gramo crudo }.",
+    "openPricesCategory": "Categoría de Open Prices para buscar precio si no pones pricePerKg, por ejemplo en:bananas (opcional)."
+  },
+  "foods": []
+}
