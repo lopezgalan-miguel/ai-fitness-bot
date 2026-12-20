@@ -72,7 +72,7 @@ const EXPERIENCE_ES: Record<(typeof EXPERIENCE_LEVELS)[number], string> = {
   intermediate: "intermedia",
   advanced: "avanzada",
 };
-const DAY_ES: Record<(typeof WEEKDAYS)[number], string> = {
+export const DAY_ES: Record<(typeof WEEKDAYS)[number], string> = {
   mon: "lunes",
   tue: "martes",
   wed: "miércoles",
