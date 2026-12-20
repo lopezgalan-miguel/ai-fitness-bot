@@ -116,7 +116,7 @@ describe("runTurn", () => {
   });
 
   it("only fixes a SMART goal after the user confirms it in a later turn", async () => {
-    base.profiles.save({ weightKg: 80 });
+    base.profiles.save({ weightKg: 80, heightCm: 178 });
     base.goalPhases.save({ finalGoal: "Perder grasa", phases: [{ name: "Definición", focus: "Déficit" }] });
     let clock = new Date("2026-01-01T10:00:00Z");
     const deps = { ...base, now: () => clock };
@@ -168,7 +168,7 @@ describe("runTurn", () => {
   });
 
   it("withdraws the goal proposals of a turn that fails, so they cannot be confirmed later", async () => {
-    base.profiles.save({ weightKg: 80 });
+    base.profiles.save({ weightKg: 80, heightCm: 178 });
     base.goalPhases.save({ finalGoal: "Perder grasa", phases: [{ name: "Definición", focus: "Déficit" }] });
     const clock = new Date("2026-01-01T10:00:00Z");
     const model = scriptedModel([toolCallResult("propose_goal", { targetWeightKg: 76, deadline: "2026-02-26" })]);

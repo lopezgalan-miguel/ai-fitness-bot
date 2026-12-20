@@ -35,6 +35,7 @@ export const profileInput = z
     birthDate: z.string().describe("AAAA-MM-DD"),
     heightCm: z.number(),
     weightKg: z.number(),
+    bodyFatPct: z.number().describe("Grasa corporal en %, de una medición del usuario (bioimpedancia u otra)"),
     activityLevel: z.string().describe("sedentary, light, moderate, intense o veryIntense"),
     experience: z.string().describe("beginner, intermediate o advanced"),
     trainingDays: z.array(z.string()).describe("Días: mon, tue, wed, thu, fri, sat, sun"),

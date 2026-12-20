@@ -33,7 +33,7 @@ const plain = (text: string) =>
  * followed by exactly three digits («1.200») could be thousands or decimals, so it is not read.
  */
 const number = (raw: string): number | undefined => {
-  const match = /^(\d+(?:[.,]\d+)?)\s*(cm|m|kg|kilos?|€|eur|euros?)?$/i.exec(raw.trim());
+  const match = /^(\d+(?:[.,]\d+)?)\s*(cm|m|kg|kilos?|€|eur|euros?|%)?$/i.exec(raw.trim());
   if (!match || /[.,]\d{3}$/.test(match[1]!)) return undefined;
   return Number(match[1]!.replace(",", "."));
 };
@@ -137,6 +137,13 @@ const FIELDS: Field[] = [
     write: writeNumber,
   },
   { key: "weightKg", label: "Peso", hint: "en kilos, por ejemplo 72,5", read: number, write: writeNumber },
+  {
+    key: "bodyFatPct",
+    label: "Grasa corporal",
+    hint: "en %, si tienes una medición propia (bioimpedancia u otra); vacío si no la tienes",
+    read: number,
+    write: writeNumber,
+  },
   {
     key: "activityLevel",
     label: "Actividad diaria",

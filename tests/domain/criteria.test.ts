@@ -47,7 +47,8 @@ describe("loadCriteria", () => {
 
   it("has the shape of the schema: filling every empty value makes it load, notes included", () => {
     const template = readFileSync(new URL("../../config/criteria.example.json", import.meta.url), "utf8");
-    const filled = JSON.parse(template, (key, value) => (value === null ? (key === "max" ? 3 : key === "default" ? 2 : 1) : value));
+    const sample: Record<string, number> = { max: 3, default: 2, obesityBmi: 30, overweightBmi: 25, minTargetBmi: 18.5, M: 25, F: 25 };
+    const filled = JSON.parse(template, (key, value) => (value === null ? (sample[key] ?? 1) : value));
     expect(loadCriteria(file(JSON.stringify(filled)))).toMatchObject({ ok: true });
   });
 });

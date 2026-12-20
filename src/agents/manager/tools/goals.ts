@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Criteria } from "../../../domain/criteria.ts";
-import { checkWeightGoal, managerGoalInputSchema, type Goal } from "../../../domain/goals.ts";
+import { checkTargetWeight, checkWeightGoal, managerGoalInputSchema, type Goal } from "../../../domain/goals.ts";
 import type { Logger } from "../../../logger.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -52,6 +52,16 @@ export function proposeGoal(
     if (startKg === undefined) {
       return rejected(deps, "missing_weight", "Falta el peso actual del usuario en el perfil.");
     }
+
+    const { heightCm, sex, bodyFatPct } = deps.profiles.get() ?? {};
+    if (heightCm === undefined) {
+      return rejected(deps, "missing_height", "Falta la altura del usuario en el perfil: sin ella no se puede comprobar que el peso objetivo es saludable.");
+    }
+    const unhealthy = checkTargetWeight(
+      { startKg, targetKg: parsed.data.targetWeightKg, heightCm, sex, bodyFatPct },
+      deps.criteria.bodyComposition,
+    );
+    if (unhealthy !== null) return rejected(deps, "unhealthy_target", unhealthy);
 
     const today = deps.turnStartedAt.toISOString().slice(0, 10);
     const check = checkWeightGoal({

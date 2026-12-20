@@ -83,6 +83,8 @@
           <input id="weightKg" type="text" inputmode="decimal" autocomplete="off" placeholder="70,5">
         </div>
       </div>
+      <label for="bodyFatPct">Grasa corporal <span class="hint">en %, solo si tienes una medición propia (bioimpedancia u otra)</span></label>
+      <input id="bodyFatPct" type="text" inputmode="decimal" autocomplete="off" placeholder="opcional">
     </fieldset>
 
     <fieldset>
@@ -148,7 +150,10 @@
   const $ = (id) => document.getElementById(id);
   const DAYS = [["mon", "Lunes"], ["tue", "Martes"], ["wed", "Miércoles"], ["thu", "Jueves"], ["fri", "Viernes"], ["sat", "Sábado"], ["sun", "Domingo"]];
   $("trainingDays").innerHTML = DAYS.map(([v, l]) => `<label><input type="checkbox" name="trainingDays" value="${v}"><span>${l}</span></label>`).join("");
-  $("birthDate").max = new Date().toLocaleDateString("sv");
+  // Adults only: the latest birth date is 18 years ago today.
+  const adultFrom = new Date();
+  adultFrom.setFullYear(adultFrom.getFullYear() - 18);
+  $("birthDate").max = adultFrom.toLocaleDateString("sv");
 
   // Only inside Telegram, from the keyboard button, can the form send its data.
   const insideTelegram = Boolean(tg && tg.initData !== undefined && tg.platform && tg.platform !== "unknown");
@@ -183,6 +188,7 @@
       birthDate: text("birthDate") || undefined,
       heightCm: height(),
       weightKg: number("weightKg"),
+      bodyFatPct: number("bodyFatPct"),
       activityLevel: text("activityLevel") || undefined,
       experience: text("experience") || undefined,
       trainingDays: (() => {
@@ -209,6 +215,7 @@
     };
     range("heightCm", "Altura", 100, 250);
     range("weightKg", "Peso", 30, 300);
+    range("bodyFatPct", "Grasa corporal", 3, 70);
     range("weeklyFoodBudgetEur", "Presupuesto", 0, 1000);
     if (Object.keys(data).length === 0) out.push("Rellena al menos un campo.");
     return out;

@@ -15,6 +15,8 @@ const range = (max: number) =>
 
 export type Range = { min: number; default: number; max: number };
 
+const bySex = (schema: z.ZodNumber) => z.object({ M: schema, F: schema }).strict();
+
 /**
  * The author's numeric criteria (config/criteria.json). The trainer's coefficients join in
  * phase 3. Keys starting with `_` are notes in the template and are ignored.
@@ -25,6 +27,17 @@ export const criteriaSchema = z.object({
     weeklyWeightLossPct: range(5),
     /** Weight gained per week, in % of body weight. */
     weeklyWeightGainPct: range(5),
+  }),
+  /** Body composition thresholds: BMI alone cannot tell muscle from fat, so body fat decides when known. */
+  bodyComposition: z.object({
+    /** BMI from which, without a body fat measurement, the weight counts as obesity. */
+    obesityBmi: z.number().min(20).max(40),
+    /** BMI from which a weight gain goal needs a healthy body fat measurement. */
+    overweightBmi: z.number().min(18).max(35),
+    /** No weight goal may have a lower BMI. */
+    minTargetBmi: z.number().min(15).max(22),
+    /** Body fat, in %, from which the weight counts as obesity, by sex. */
+    obesityBodyFatPct: bySex(z.number().positive().max(60)),
   }),
   nutrition: z.object({
     /** Calories below the TDEE in a deficit phase, in %. */
@@ -37,6 +50,8 @@ export const criteriaSchema = z.object({
     fatPctOfCalories: range(80),
     /** The deepest deficit allowed, in kcal below the TDEE, whatever the % says. */
     maxDailyDeficitKcal: z.number().positive().max(1500),
+    /** No diet goes below this many kcal a day for an adult, by sex. */
+    minDailyKcal: bySex(z.number().positive().max(3000)),
     /** How far a plan day may stray from the calorie target, in %. */
     kcalTolerancePct: pct(50),
     /** How far a plan day may stray from each macronutrient target, in %. */

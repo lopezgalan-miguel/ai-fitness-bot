@@ -108,7 +108,7 @@ function requirements(deps: DietitianToolDeps, choice: unknown = undefined): Too
   const result = calculateRequirements({
     profile: deps.profiles.get() ?? {},
     energy,
-    criteria: deps.criteria.nutrition,
+    criteria: deps.criteria,
     settings: parsedChoice.data as NutritionChoice | undefined,
     today: localIsoDate(deps.now(), deps.timezone),
   });

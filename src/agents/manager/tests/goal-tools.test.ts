@@ -24,7 +24,7 @@ beforeEach(() => {
     criteria,
     logger: createLogger("error", () => {}),
   };
-  deps.profiles.save({ weightKg: 80 });
+  deps.profiles.save({ weightKg: 80, heightCm: 178, sex: "M" });
   deps.goalPhases.save({ finalGoal: "Perder grasa", phases: [{ name: "Definición", focus: "Déficit" }] });
 });
 
@@ -56,7 +56,7 @@ describe("proposeGoal", () => {
     expect(result).toEqual({ ok: false, error: expect.stringMatching(/faltan los criterios del autor/i) });
   });
 
-  it("needs phases and a current weight first", () => {
+  it("needs phases, a current weight and the height first", () => {
     const db = openDatabase(":memory:");
     const bare = {
       ...deps,
@@ -67,6 +67,16 @@ describe("proposeGoal", () => {
     expect(proposeGoal(bare, goal)).toMatchObject({ ok: false, error: expect.stringMatching(/fases/) });
     bare.goalPhases.save({ finalGoal: "x", phases: [{ name: "a", focus: "b" }] });
     expect(proposeGoal(bare, goal)).toMatchObject({ ok: false, error: expect.stringMatching(/peso/) });
+    bare.profiles.save({ weightKg: 80 });
+    expect(proposeGoal(bare, goal)).toMatchObject({ ok: false, error: expect.stringMatching(/altura/) });
+  });
+});
+
+describe("proposeGoal, healthy target", () => {
+  it("refuses a target weight under the minimum BMI, whatever the pace", () => {
+    // 1.78 m: BMI 18.5 → 58.6 kg
+    const result = proposeGoal({ ...deps, turnStartedAt: turn1 }, { targetWeightKg: 58, deadline: "2027-06-01" });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/por debajo del mínimo saludable \(18.5\)\. El objetivo más bajo posible es 58.7 kg/) });
   });
 });
 

@@ -77,7 +77,7 @@ Requisitos: Docker con Docker Compose.
    cp knowledge/criterios-entrenamiento.example.md knowledge/criterios-entrenamiento.md
    ```
 
-   - `config/criteria.json` lleva tus criterios como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, las tolerancias del plan. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula dietas, y lo avisa en el log al arrancar (`criteria_unavailable`).
+   - `config/criteria.json` lleva tus criterios como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula dietas, y lo avisa en el log al arrancar (`criteria_unavailable`).
    - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
 
 6. Arranca el servicio:

@@ -34,6 +34,14 @@ describe("dietRangeProblem", () => {
     expect(dietRangeProblem({ ...deep, targets: { ...deep.targets, targetKcal: 2000 } }, TEST_CRITERIA)).toBeNull();
   });
 
+  it("retires a deficit diet under the adult minimum for the user's sex", () => {
+    const low = { ...base, tdee: 1500, targets: { ...base.targets, targetKcal: 1150 } };
+    expect(dietRangeProblem(low, TEST_CRITERIA, "F")).toMatch(/Objetivo de 1150 kcal al día: por debajo del mínimo para adultos de 1200 kcal/);
+    expect(dietRangeProblem({ ...low, targets: { ...low.targets, targetKcal: 1250 } }, TEST_CRITERIA, "F")).toBeNull();
+    // Without the sex, the higher minimum applies.
+    expect(dietRangeProblem({ ...low, targets: { ...low.targets, targetKcal: 1250 } }, TEST_CRITERIA)).toMatch(/1500 kcal/);
+  });
+
   it("does not trust a deficit diet without the TDEE it was made with", () => {
     const { tdee: _t, ...noTdee } = { ...base, tdee: 2162 };
     expect(dietRangeProblem(noTdee, TEST_CRITERIA)).toMatch(/no se puede comprobar/);

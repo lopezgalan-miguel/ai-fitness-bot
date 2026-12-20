@@ -6,6 +6,16 @@
     "_weeklyWeightGainPct": "Ritmo de ganancia de peso, en % del peso corporal por semana (mayor que 0, hasta 5). Igual que el anterior.",
     "weeklyWeightGainPct": { "min": null, "default": null, "max": null }
   },
+  "bodyComposition": {
+    "_obesityBmi": "IMC a partir del cual, sin medición de grasa corporal, el peso cuenta como obesidad: la proteína se calcula entonces sobre el peso que daría este IMC, no sobre el peso real (entre 20 y 40).",
+    "obesityBmi": null,
+    "_overweightBmi": "IMC a partir del cual un objetivo de ganar peso solo se acepta si hay una medición de grasa corporal por debajo del umbral de obesidad (entre 18 y 35).",
+    "overweightBmi": null,
+    "_minTargetBmi": "Ningún objetivo de peso puede tener un IMC menor que este (entre 15 y 22).",
+    "minTargetBmi": null,
+    "_obesityBodyFatPct": "Grasa corporal, en %, a partir de la cual el peso cuenta como obesidad, por sexo (M hombre, F mujer). Si el usuario tiene medición, decide esto y no el IMC.",
+    "obesityBodyFatPct": { "M": null, "F": null }
+  },
   "nutrition": {
     "_calorieDeficitPct": "Déficit calórico en una fase de déficit: calorías por debajo del gasto diario (TDEE), en % (mayor que 0, hasta 50).",
     "calorieDeficitPct": { "min": null, "default": null, "max": null },
@@ -17,6 +27,8 @@
     "fatPctOfCalories": { "min": null, "default": null, "max": null },
     "_maxDailyDeficitKcal": "Un solo valor: el déficit más profundo permitido, en kcal por debajo del gasto diario, sea cual sea el % (mayor que 0, hasta 1500). Por ejemplo, con 500 y un gasto de 2100 kcal, nunca menos de 1600 kcal.",
     "maxDailyDeficitKcal": null,
+    "_minDailyKcal": "Calorías mínimas al día de cualquier dieta para un adulto, por sexo (M hombre, F mujer). Un déficit que baje de aquí se rechaza.",
+    "minDailyKcal": { "M": null, "F": null },
     "_kcalTolerancePct": "Un solo valor, no un rango: cuánto puede desviarse un día del plan de sus calorías objetivo, en % (mayor que 0, hasta 50).",
     "kcalTolerancePct": null,
     "_macroTolerancePct": "Un solo valor: cuánto puede desviarse cada macronutriente de un día de su objetivo, en % (mayor que 0, hasta 100). También limita las alternativas de un alimento dentro de su grupo de intercambio.",

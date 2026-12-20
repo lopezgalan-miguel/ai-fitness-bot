@@ -148,7 +148,7 @@ export function createAgent(deps: AgentDeps): Agent {
       // Built per turn: goal confirmation compares against when this turn began.
       const tools = createTools({ profiles, goalPhases, goals, plans, dietitian, criteria, logger, turnStartedAt });
       // A diet outside the author's healthy ranges never continues: it goes before the model sees it.
-      const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger);
+      const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger, profiles.get()?.sex);
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
 
       // If summarizing failed, the window still never exceeds the configured size.

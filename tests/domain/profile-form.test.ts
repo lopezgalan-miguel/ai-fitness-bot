@@ -14,6 +14,7 @@ const profile: Profile = {
   birthDate: "1992-04-10",
   heightCm: 168,
   weightKg: 61.5,
+  bodyFatPct: 24.5,
   activityLevel: "veryIntense",
   experience: "intermediate",
   trainingDays: ["mon", "wed", "sat"],
@@ -59,6 +60,7 @@ describe("profile template (.txt)", () => {
         "Alimentos que no comes": " ninguno",
         "Presupuesto semanal": " 75 €",
         "Dietas antes": " Sí",
+        "Grasa corporal": " 18,5 %",
       }),
     );
     expect(errors).toEqual([]);
@@ -73,6 +75,7 @@ describe("profile template (.txt)", () => {
       foodExclusions: [],
       weeklyFoodBudgetEur: 75,
       hasDietedBefore: true,
+      bodyFatPct: 18.5,
     });
   });
 
