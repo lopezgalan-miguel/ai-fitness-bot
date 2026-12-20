@@ -22,6 +22,7 @@ import {
   type Section,
 } from "../shared/context.ts";
 import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
+import type { Speaker } from "../shared/speakers.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
 export const INCOMPLETE_TURN_REPLY =
@@ -120,7 +121,9 @@ export type AgentDeps = {
   now?: () => Date;
 };
 
-export type Agent = { runTurn(text: string): Promise<string> };
+/** The reply of a turn and who prepared it: a specialist when it answered in this turn. */
+export type TurnReply = { text: string; speaker: Speaker };
+export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
 function roleOf(message: ModelMessage): StoredMessageInput["role"] {
   if (message.role === "system") throw new Error("Unexpected system message in a response");
@@ -133,7 +136,7 @@ export function createAgent(deps: AgentDeps): Agent {
   const now = deps.now ?? (() => new Date());
 
   return {
-    async runTurn(text: string): Promise<string> {
+    async runTurn(text: string): Promise<TurnReply> {
       const startedAt = Date.now();
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
@@ -197,7 +200,10 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // The final step can be empty after a tool call even though an earlier step wrote the answer.
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
-      return reply ?? INCOMPLETE_TURN_REPLY;
+      const dietitianAnswered = result.steps.some((step) =>
+        step.toolResults.some((r) => r.toolName === "ask_dietitian" && (r.output as { ok?: boolean }).ok === true),
+      );
+      return { text: reply ?? INCOMPLETE_TURN_REPLY, speaker: dietitianAnswered ? "dietitian" : "manager" };
     },
   };
 }

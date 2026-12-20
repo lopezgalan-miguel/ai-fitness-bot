@@ -68,7 +68,7 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 - Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
 - Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista.
-- El usuario ve siempre una sola voz: las respuestas de los especialistas salen con el mismo formato y tono que las del manager.
+- Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos.
 
 ## Objetivos SMART
 

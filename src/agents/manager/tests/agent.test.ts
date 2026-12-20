@@ -52,7 +52,7 @@ describe("runTurn", () => {
     ]);
     const reply = await createAgent({ ...base, model }).runTurn("Quiero ganar fuerza, mido 1,78");
 
-    expect(reply).toBe("Apuntado. ¿Qué días puedes entrenar?");
+    expect(reply).toEqual({ text: "Apuntado. ¿Qué días puedes entrenar?", speaker: "manager" });
     expect(base.profiles.get()).toEqual({ goal: "Ganar fuerza", heightCm: 178 });
   });
 
@@ -157,7 +157,7 @@ describe("runTurn", () => {
       textResult(""),
     ]);
     const reply = await createAgent({ ...base, model }).runTurn("quiero ganar fuerza");
-    expect(reply).toBe("Apuntado, guardo tu objetivo.");
+    expect(reply.text).toBe("Apuntado, guardo tu objetivo.");
   });
 
   it("withdraws the goal proposals of a turn that fails, so they cannot be confirmed later", async () => {
@@ -184,7 +184,13 @@ describe("runTurn", () => {
     const reply = await createAgent({ ...base, model }).runTurn("hazme la dieta");
     expect(dietitianRequests).toEqual(["Dieta semanal para la fase activa"]);
     expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain("Borrador de dieta listo");
-    expect(reply).toMatch(/¿La activo\?/);
+    expect(reply).toEqual({ text: expect.stringMatching(/¿La activo\?/), speaker: "dietitian" });
+  });
+
+  it("answers as the manager when the dietitian could not answer", async () => {
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" }), textResult("El dietista no está disponible.")]);
+    const reply = await createAgent({ ...base, model, dietitian: { ask: async () => Promise.reject(new Error("x")) } }).runTurn("dieta");
+    expect(reply.speaker).toBe("manager");
   });
 
   it("only activates the diet after the user confirms it in a later turn", async () => {
@@ -248,7 +254,7 @@ describe("runTurn", () => {
     ]);
     const reply = await createAgent({ ...base, model, maxSteps: 2 }).runTurn("hola");
     expect(model.doGenerateCalls).toHaveLength(2);
-    expect(reply).toBe(INCOMPLETE_TURN_REPLY);
+    expect(reply.text).toBe(INCOMPLETE_TURN_REPLY);
   });
 
   it("logs steps, tokens and tool names without any message text", async () => {

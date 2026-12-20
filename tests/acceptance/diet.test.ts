@@ -81,7 +81,7 @@ describe("diet flow through Telegram", () => {
     expect(deps.plans.getActive("diet")).toMatchObject({ id: 1, version: 1 });
 
     const replies = telegram.sent().map((c) => c.payload.text);
-    expect(replies).toEqual(["Tu dieta: 2162 kcal al día, unos 14 € a la semana. ¿La activo?", "Dieta activada."]);
+    expect(replies).toEqual(["🥗 Dietista\nTu dieta: 2162 kcal al día, unos 14 € a la semana. ¿La activo?", "🧭 Manager\nDieta activada."]);
   });
 
   it("with the interview pending, warns first and makes a generic diet only after the user's yes", async () => {
@@ -132,8 +132,8 @@ describe("diet flow through Telegram", () => {
     await channel.bot.handleUpdate(messageUpdate({ text: "Sí, una genérica" }));
     expect(deps.plans.getLatestDraft("diet")?.content).toMatchObject({ generic: true });
     expect(telegram.sent().map((c) => c.payload.text)).toEqual([
-      "Aún no hemos fijado tu objetivo SMART. ¿Te preparo una dieta genérica mientras tanto?",
-      "Aquí tienes una dieta genérica. ¿La activo?",
+      "🥗 Dietista\nAún no hemos fijado tu objetivo SMART. ¿Te preparo una dieta genérica mientras tanto?",
+      "🥗 Dietista\nAquí tienes una dieta genérica. ¿La activo?",
     ]);
   });
 

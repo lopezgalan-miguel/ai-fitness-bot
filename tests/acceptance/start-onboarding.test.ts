@@ -90,7 +90,7 @@ describe("onboarding through /start", () => {
     expect(replies[0]).toContain(START_DISCLAIMER);
     expect(replies[0]).toContain("¿Cuál es tu objetivo?");
     expect(replies[1]).toMatch(/dos fases/);
-    expect(replies[2]).toBe("Fases guardadas. ¿Preparamos tu dieta y tu rutina?");
+    expect(replies[2]).toBe("🧭 Manager\nFases guardadas. ¿Preparamos tu dieta y tu rutina?");
     expect(profiles.get()).toEqual(fictitiousProfile);
     expect(goalPhases.get()).toEqual({ ...fictitiousPhases, activePhase: 0 });
     expect(missingProfileFields(profiles.get())).toEqual([]);
