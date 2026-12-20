@@ -32,7 +32,7 @@ describe("loadAgentKnowledge", () => {
     const promptPath = join(dirWith({ "prompt.md": "PROMPT" }), "prompt.md");
     const knowledge = loadAgentKnowledge({ knowledgeDir, promptPath, roleFile: "dietista.md" });
     expect(knowledge.role).toBe("ROL");
-    const text = buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" });
+    const text = joined(buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" }));
     expect(text.indexOf("PERSONA")).toBeLessThan(text.indexOf("ROL"));
     expect(text.indexOf("ROL")).toBeLessThan(text.indexOf("PROMPT"));
   });
@@ -63,11 +63,13 @@ describe("loadAgentKnowledge", () => {
   });
 });
 
+const joined = ({ stable, dynamic }: { stable: string; dynamic: string }) => `${stable}\n\n${dynamic}`;
+
 describe("buildInstructions", () => {
   const knowledge = { persona: "PERSONA", prompt: "PROMPT", criteria: "CRITERIOS" };
 
   it("puts persona, prompt and criteria first, then the given sections, then the date", () => {
-    const text = buildInstructions({
+    const text = joined(buildInstructions({
       knowledge,
       sections: [
         { title: "Perfil", body: "PERFIL" },
@@ -75,7 +77,7 @@ describe("buildInstructions", () => {
       ],
       now,
       timezone: "Europe/Madrid",
-    });
+    }));
     const order = ["PERSONA", "PROMPT", "CRITERIOS", "PERFIL", "RESUMEN", "Fecha y hora"].map((s) =>
       text.indexOf(s),
     );
@@ -84,19 +86,36 @@ describe("buildInstructions", () => {
   });
 
   it("leaves out the criteria section when the agent has none", () => {
-    const text = buildInstructions({
+    const text = joined(buildInstructions({
       knowledge: { ...knowledge, criteria: null },
       sections: [],
       now,
       timezone: "Europe/Madrid",
-    });
+    }));
     expect(text).not.toMatch(/Criterios/);
   });
 
   it("states the current date and time in Madrid", () => {
-    const text = buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" });
+    const text = joined(buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" }));
     expect(text).toContain("13:00");
     expect(text).toMatch(/15 de enero de 2026/);
+  });
+
+  it("keeps what never changes apart from what changes every turn, so the provider can cache it", () => {
+    const withRole = { ...knowledge, role: "VOZ" };
+    const first = buildInstructions({ knowledge: withRole, sections: [{ title: "Perfil", body: "PERFIL-1" }], now, timezone: "Europe/Madrid" });
+    const later = buildInstructions({
+      knowledge: withRole,
+      sections: [{ title: "Perfil", body: "PERFIL-2" }],
+      now: new Date(now.getTime() + 61_000),
+      timezone: "Europe/Madrid",
+    });
+    for (const part of ["PERSONA", "VOZ", "PROMPT", "CRITERIOS"]) expect(first.stable).toContain(part);
+    for (const part of ["PERFIL", "Fecha y hora"]) expect(first.stable).not.toContain(part);
+    expect(first.dynamic).toContain("PERFIL-1");
+    expect(first.dynamic).toContain("Fecha y hora");
+    expect(later.stable).toBe(first.stable);
+    expect(later.dynamic).not.toBe(first.dynamic);
   });
 });
 

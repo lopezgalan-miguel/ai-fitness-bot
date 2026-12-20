@@ -3,16 +3,18 @@ import { MockLanguageModelV4 } from "ai/test";
 // Derived from the mock so the tests need no direct dependency on @ai-sdk/provider.
 type LanguageModelV4GenerateResult = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
 
-const usage = (input: number, output: number) => ({
-  inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
+type Tokens = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
+
+const usage = ({ input, output, cacheRead = 0, cacheWrite = 0 }: Tokens) => ({
+  inputTokens: { total: input, noCache: input - cacheRead - cacheWrite, cacheRead, cacheWrite },
   outputTokens: { total: output, text: output, reasoning: 0 },
 });
 
-export function textResult(text: string, tokens = { input: 100, output: 20 }): LanguageModelV4GenerateResult {
+export function textResult(text: string, tokens: Tokens = { input: 100, output: 20 }): LanguageModelV4GenerateResult {
   return {
     content: [{ type: "text", text }],
     finishReason: { unified: "stop", raw: undefined },
-    usage: usage(tokens.input, tokens.output),
+    usage: usage(tokens),
     warnings: [],
   };
 }
@@ -25,7 +27,7 @@ export function toolCallResult(toolName: string, input: unknown): LanguageModelV
       { type: "tool-call", toolCallId: `call-${nextCall++}`, toolName, input: JSON.stringify(input) },
     ],
     finishReason: { unified: "tool-calls", raw: undefined },
-    usage: usage(100, 10),
+    usage: usage({ input: 100, output: 10 }),
     warnings: [],
   };
 }
@@ -42,4 +44,9 @@ export function systemPromptOf(model: MockLanguageModelV4, call: number): string
     .filter((m) => m.role === "system")
     .map((m) => m.content)
     .join("\n");
+}
+
+/** The system messages the model received on a given call, as sent (with their provider options). */
+export function systemMessagesOf(model: MockLanguageModelV4, call: number) {
+  return (model.doGenerateCalls[call]?.prompt ?? []).filter((m) => m.role === "system");
 }

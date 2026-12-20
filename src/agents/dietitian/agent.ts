@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { isStepCount, ToolLoopAgent, type LanguageModel } from "ai";
+import { systemMessages } from "../shared/model.ts";
 import type { GoalPhases } from "../../domain/goal-phases.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
@@ -68,7 +69,12 @@ export function createDietitian(deps: DietitianDeps) {
         now: deps.now(),
         timezone: deps.timezone,
       });
-      const agent = new ToolLoopAgent({ model: deps.model, instructions, tools, stopWhen: isStepCount(deps.maxSteps) });
+      const agent = new ToolLoopAgent({
+        model: deps.model,
+        instructions: systemMessages(instructions),
+        tools,
+        stopWhen: isStepCount(deps.maxSteps),
+      });
       let result;
       try {
         result = await agent.generate({ prompt: request });
@@ -81,6 +87,8 @@ export function createDietitian(deps: DietitianDeps) {
         agent: "dietitian",
         steps: result.steps.length,
         inputTokens: result.usage.inputTokens,
+        cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,
+        cacheWriteTokens: result.usage.inputTokenDetails.cacheWriteTokens,
         outputTokens: result.usage.outputTokens,
         tools: [...new Set(result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)))],
         stoppedBy: result.stoppedBy,

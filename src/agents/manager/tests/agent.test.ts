@@ -8,7 +8,7 @@ import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
-import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
+import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -255,6 +255,25 @@ describe("runTurn", () => {
     const reply = await createAgent({ ...base, model, maxSteps: 2 }).runTurn("hola");
     expect(model.doGenerateCalls).toHaveLength(2);
     expect(reply.text).toBe(INCOMPLETE_TURN_REPLY);
+  });
+
+  it("sends the fixed instructions marked for the prompt cache and the per-turn context after them", async () => {
+    const model = scriptedModel([textResult("hola")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    const [fixed, perTurn, ...rest] = systemMessagesOf(model, 0);
+    expect(rest).toEqual([]);
+    expect(fixed?.providerOptions).toEqual({ anthropic: { cacheControl: { type: "ephemeral" } } });
+    expect(fixed?.content).not.toContain("Fecha y hora");
+    expect(perTurn?.providerOptions).toBeUndefined();
+    expect(perTurn?.content).toContain("Fecha y hora");
+    expect(perTurn?.content).toContain("Perfil del usuario");
+  });
+
+  it("logs the tokens read from and written to the prompt cache", async () => {
+    const model = scriptedModel([textResult("hola", { input: 3000, output: 20, cacheRead: 2500, cacheWrite: 0 })]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "turn_completed");
+    expect(entry).toMatchObject({ inputTokens: 3000, cacheReadTokens: 2500, cacheWriteTokens: 0 });
   });
 
   it("logs steps, tokens and tool names without any message text", async () => {

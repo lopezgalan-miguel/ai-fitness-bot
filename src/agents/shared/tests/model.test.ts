@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveModel } from "../model.ts";
+import { resolveModel, systemMessages } from "../model.ts";
 
 // Building a provider model makes no network request, so these run offline.
 describe("resolveModel", () => {
@@ -17,5 +17,14 @@ describe("resolveModel", () => {
 
   it("throws for an unknown provider", () => {
     expect(() => resolveModel("mistral:large")).toThrow();
+  });
+});
+
+describe("systemMessages", () => {
+  it("marks only the part that never changes for Anthropic's prompt cache", () => {
+    expect(systemMessages({ stable: "FIJO", dynamic: "VARIABLE" })).toEqual([
+      { role: "system", content: "FIJO", providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } },
+      { role: "system", content: "VARIABLE" },
+    ]);
   });
 });
