@@ -1,5 +1,5 @@
 {
-  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Cada criterio es un rango saludable: min y max son los límites que nunca se cruzan, y default es el valor para el caso medio. El dietista elige el valor de cada usuario dentro del rango, según su objetivo, su plazo y su experiencia con dietas; si no tiene motivo para moverse, usa default. El código rechaza cualquier valor fuera del rango y retira en el acto una dieta que se salga de él. Mientras el archivo falte o no valide, el bot funciona, pero no fija objetivos SMART ni prepara dietas.",
+  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Cada criterio es un rango saludable: min y max son los límites que nunca se cruzan, y default es el valor para el caso medio. El dietista elige el valor de cada usuario dentro del rango, según su objetivo, su plazo y su experiencia con dietas; si no tiene motivo para moverse, usa default. El código rechaza cualquier valor fuera del rango y retira en el acto una dieta que se salga de él. Mientras el archivo falte o no valide, el bot funciona, pero no fija objetivos SMART ni prepara dietas ni rutinas.",
   "goals": {
     "_weeklyWeightLossPct": "Ritmo de pérdida de peso, en % del peso corporal por semana (mayor que 0, hasta 5). Un objetivo más rápido que max se rechaza; uno más lento que min se acepta con un aviso de que es lento.",
     "weeklyWeightLossPct": { "min": null, "default": null, "max": null },
@@ -33,5 +33,18 @@
     "kcalTolerancePct": null,
     "_macroTolerancePct": "Un solo valor: cuánto puede desviarse cada macronutriente de un día de su objetivo, en % (mayor que 0, hasta 100). También limita las alternativas de un alimento dentro de su grupo de intercambio.",
     "macroTolerancePct": null
+  },
+  "training": {
+    "_weeklySetsPerMuscleGroup": "Series semanales por grupo muscular en una rutina (mayor que 0, hasta 60). Solo cuenta el grupo principal de cada ejercicio. Una rutina por encima de max se rechaza; por debajo de min se acepta con una nota de volumen bajo. Un grupo sin series no se comprueba.",
+    "weeklySetsPerMuscleGroup": { "min": null, "default": null, "max": null },
+    "_progression": "Doble progresión: cuando todas las series a la carga de trabajo llegan al tope del rango de repeticiones, la carga sube y se vuelve al mínimo del rango; si no, se mantiene la carga y se busca una repetición más.",
+    "progression": {
+      "_upperBodyIncrementKg": "Un solo valor: kg que se suben en un ejercicio de tren superior (mayor que 0, hasta 20).",
+      "upperBodyIncrementKg": null,
+      "_lowerBodyIncrementKg": "Un solo valor: kg que se suben en un ejercicio de tren inferior, cuyo grupo principal es glúteos, cuádriceps, isquiotibiales o gemelos (mayor que 0, hasta 40).",
+      "lowerBodyIncrementKg": null,
+      "_defaultRepRange": "Rango de repeticiones de un ejercicio que no está en la rutina activa: enteros entre 1 y 50, con min no mayor que max.",
+      "defaultRepRange": { "min": null, "max": null }
+    }
   }
 }

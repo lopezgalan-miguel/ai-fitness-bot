@@ -1,0 +1,41 @@
+{
+  "_instrucciones": "Plantilla. Cópiala a config/exercises.seed.json (fuera de git) y añade tus ejercicios en \"exercises\". Se carga al arrancar; los ejercicios que el entrenador añada hablando con el bot tienen prioridad y no se pisan. Las restricciones de una lesión se comprueban contra los grupos y los patrones de cada ejercicio, así que etiquétalos con cuidado.",
+  "_campos": {
+    "name": "Nombre en español, único en la lista.",
+    "aliases": "Otros nombres con los que lo escribes (opcional). Ni el nombre ni los alias pueden repetirse entre ejercicios.",
+    "muscleGroup": "Grupo muscular principal, uno de _gruposMusculares. Es el único que cuenta para el volumen semanal.",
+    "secondaryGroups": "Otros grupos que trabaja, de _gruposMusculares (opcional, hasta 5).",
+    "patterns": "Patrones de movimiento que implica, de _patrones (opcional, hasta 8)."
+  },
+  "_gruposMusculares": {
+    "chest": "pecho",
+    "back": "espalda",
+    "shoulders": "hombros",
+    "biceps": "bíceps",
+    "triceps": "tríceps",
+    "forearms": "antebrazos",
+    "abs": "abdomen",
+    "glutes": "glúteos",
+    "quads": "cuádriceps",
+    "hamstrings": "isquiotibiales",
+    "calves": "gemelos"
+  },
+  "_patrones": {
+    "axial_load": "carga axial sobre la columna",
+    "overhead": "brazos por encima de la cabeza",
+    "horizontal_push": "empuje horizontal",
+    "horizontal_pull": "tracción horizontal",
+    "vertical_pull": "tracción vertical",
+    "hip_hinge": "bisagra de cadera",
+    "squat": "sentadilla (flexión de rodilla y cadera con carga)",
+    "lunge": "zancada (apoyo unilateral)",
+    "knee_extension": "extensión de rodilla aislada",
+    "impact": "impacto y saltos",
+    "spinal_flexion": "flexión de columna",
+    "spinal_rotation": "rotación de columna",
+    "grip": "agarre intenso",
+    "wrist_load": "carga sobre la muñeca en extensión",
+    "striking": "golpeo"
+  },
+  "exercises": []
+}

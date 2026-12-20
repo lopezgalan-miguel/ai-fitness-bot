@@ -17,9 +17,11 @@ export type Range = { min: number; default: number; max: number };
 
 const bySex = (schema: z.ZodNumber) => z.object({ M: schema, F: schema }).strict();
 
+const reps = z.number().int().min(1).max(50);
+
 /**
- * The author's numeric criteria (config/criteria.json). The trainer's coefficients join in
- * phase 3. Keys starting with `_` are notes in the template and are ignored.
+ * The author's numeric criteria (config/criteria.json). Keys starting with `_` are notes in the
+ * template and are ignored.
  */
 export const criteriaSchema = z.object({
   goals: z.object({
@@ -56,6 +58,22 @@ export const criteriaSchema = z.object({
     kcalTolerancePct: pct(50),
     /** How far a plan day may stray from each macronutrient target, in %. */
     macroTolerancePct: pct(100),
+  }),
+  training: z.object({
+    /** Weekly sets per muscle group, counting only each exercise's main group. Above max a routine is rejected. */
+    weeklySetsPerMuscleGroup: range(60),
+    /** Double progression: the load goes up once every set reaches the top of the rep range. */
+    progression: z.object({
+      /** Load added to an upper body exercise, in kg. */
+      upperBodyIncrementKg: z.number().positive().max(20),
+      /** Load added to a lower body exercise (glutes, quads, hamstrings, calves), in kg. */
+      lowerBodyIncrementKg: z.number().positive().max(40),
+      /** Rep range for an exercise that is not in the active routine. */
+      defaultRepRange: z
+        .object({ min: reps, max: reps })
+        .strict()
+        .refine((r) => r.min <= r.max, "El mínimo de repeticiones no puede superar el máximo"),
+    }),
   }),
 });
 

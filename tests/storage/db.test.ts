@@ -16,7 +16,7 @@ describe("openDatabase", () => {
     const db = openDatabase(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }]);
+    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }]);
   });
 
   it("creates the parent folder and keeps data across reopenings", () => {

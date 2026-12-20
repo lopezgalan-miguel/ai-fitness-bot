@@ -39,6 +39,25 @@ describe("loadCriteria", () => {
     expect(loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, nutrition })))).toMatchObject({ ok: false, reason: "invalid" });
   });
 
+  it("rejects criteria written before the trainer arrived, without training values, and names them", () => {
+    const { training: _training, ...old } = TEST_CRITERIA;
+    const result = loadCriteria(file(JSON.stringify(old)));
+    expect(result).toMatchObject({ ok: false, reason: "invalid" });
+    expect(result.ok ? "" : result.detail).toContain("training");
+  });
+
+  it("rejects training values out of their limits", () => {
+    const withTraining = (training: unknown) => loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, training })));
+    const { weeklySetsPerMuscleGroup, progression } = TEST_CRITERIA.training;
+    expect(withTraining({ weeklySetsPerMuscleGroup: { min: 6, default: 12, max: 80 }, progression })).toMatchObject({ ok: false });
+    expect(withTraining({ weeklySetsPerMuscleGroup, progression: { ...progression, lowerBodyIncrementKg: 0 } })).toMatchObject({ ok: false });
+    const inverted = loadCriteria(
+      file(JSON.stringify({ ...TEST_CRITERIA, training: { weeklySetsPerMuscleGroup, progression: { ...progression, defaultRepRange: { min: 12, max: 8 } } } })),
+    );
+    expect(inverted).toMatchObject({ ok: false });
+    expect(inverted.ok ? "" : inverted.detail).toContain("training.progression.defaultRepRange");
+  });
+
   it("rejects the shipped template, whose values are empty on purpose", () => {
     const template = new URL("../../config/criteria.example.json", import.meta.url);
     readFileSync(template); // the template exists

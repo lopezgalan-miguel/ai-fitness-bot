@@ -22,4 +22,8 @@ export const TEST_CRITERIA: Criteria = {
     kcalTolerancePct: 5,
     macroTolerancePct: 10,
   },
+  training: {
+    weeklySetsPerMuscleGroup: { min: 6, default: 12, max: 20 },
+    progression: { upperBodyIncrementKg: 2.5, lowerBodyIncrementKg: 5, defaultRepRange: { min: 8, max: 12 } },
+  },
 };

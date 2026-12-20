@@ -1,0 +1,390 @@
+import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
+import type { Range } from "./criteria.ts";
+import { foodKey } from "./foods.ts";
+import { WEEKDAYS } from "./profile.ts";
+
+export const MUSCLE_GROUPS = [
+  "chest",
+  "back",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "forearms",
+  "abs",
+  "glutes",
+  "quads",
+  "hamstrings",
+  "calves",
+] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+
+export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
+  chest: "pecho",
+  back: "espalda",
+  shoulders: "hombros",
+  biceps: "bíceps",
+  triceps: "tríceps",
+  forearms: "antebrazos",
+  abs: "abdomen",
+  glutes: "glúteos",
+  quads: "cuádriceps",
+  hamstrings: "isquiotibiales",
+  calves: "gemelos",
+};
+
+const LOWER_BODY: readonly MuscleGroup[] = ["glutes", "quads", "hamstrings", "calves"];
+
+/** Lower body groups take the larger load increment. */
+export function isLowerBody(group: MuscleGroup): boolean {
+  return LOWER_BODY.includes(group);
+}
+
+/** Closed list of movement patterns: an injury's restrictions and each exercise speak this language. */
+export const MOVEMENT_PATTERNS = [
+  "axial_load",
+  "overhead",
+  "horizontal_push",
+  "horizontal_pull",
+  "vertical_pull",
+  "hip_hinge",
+  "squat",
+  "lunge",
+  "knee_extension",
+  "impact",
+  "spinal_flexion",
+  "spinal_rotation",
+  "grip",
+  "wrist_load",
+  "striking",
+] as const;
+export type MovementPattern = (typeof MOVEMENT_PATTERNS)[number];
+
+export const MOVEMENT_PATTERN_LABELS: Record<MovementPattern, string> = {
+  axial_load: "carga axial sobre la columna",
+  overhead: "brazos por encima de la cabeza",
+  horizontal_push: "empuje horizontal",
+  horizontal_pull: "tracción horizontal",
+  vertical_pull: "tracción vertical",
+  hip_hinge: "bisagra de cadera",
+  squat: "sentadilla (flexión de rodilla y cadera con carga)",
+  lunge: "zancada (apoyo unilateral)",
+  knee_extension: "extensión de rodilla aislada",
+  impact: "impacto y saltos",
+  spinal_flexion: "flexión de columna",
+  spinal_rotation: "rotación de columna",
+  grip: "agarre intenso",
+  wrist_load: "carga sobre la muñeca en extensión",
+  striking: "golpeo",
+};
+
+export const INTENSITIES = ["low", "moderate", "high"] as const;
+export type Intensity = (typeof INTENSITIES)[number];
+export const INTENSITY_LABELS: Record<Intensity, string> = { low: "baja", moderate: "moderada", high: "alta" };
+
+const name = z.string().trim().min(1).max(80);
+
+/** One exercise of the catalog. Only the main group counts for the weekly volume. */
+export const exerciseSchema = z
+  .object({
+    name,
+    aliases: z.array(name).max(10).default([]),
+    muscleGroup: z.enum(MUSCLE_GROUPS),
+    secondaryGroups: z.array(z.enum(MUSCLE_GROUPS)).max(5).default([]),
+    patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).default([]),
+  })
+  .strict();
+export type Exercise = z.infer<typeof exerciseSchema>;
+
+/** Name key for matching, the same as for foods: lower case, no accents, single spaces. */
+export function exerciseKey(value: string): string {
+  return foodKey(value);
+}
+
+const reps = z.number().int().min(1).max(50);
+
+const routineExerciseSchema = z
+  .object({
+    /** Name in the catalog. */
+    exercise: name,
+    sets: z.number().int().min(1).max(10),
+    repMin: reps,
+    repMax: reps,
+    /** Reps in reserve to aim for. */
+    rir: z.number().min(0).max(5).optional(),
+    notes: z.string().trim().max(200).optional(),
+  })
+  .strict()
+  .refine((e) => e.repMin <= e.repMax, { message: "repMin no puede superar repMax", path: ["repMax"] });
+
+const activitySchema = z
+  .object({
+    type: z.string().trim().min(1).max(60),
+    durationMin: z.number().int().min(5).max(300),
+    intensity: z.enum(INTENSITIES),
+  })
+  .strict();
+
+const routineDaySchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    weekday: z.enum(WEEKDAYS).optional(),
+    exercises: z.array(routineExerciseSchema).max(15).default([]),
+    /** A session that is not sets and reps, such as martial arts or cardio. */
+    activity: activitySchema.optional(),
+  })
+  .strict()
+  .refine((d) => d.exercises.length > 0 || d.activity !== undefined, "Cada día necesita al menos un ejercicio o una actividad");
+
+/** A training routine: the content of a `training` plan. */
+export const routinePlanSchema = z
+  .object({
+    days: z.array(routineDaySchema).min(1).max(7),
+    /** The progression criterion, in words. */
+    progression: z.string().trim().min(1).max(500),
+    notes: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .superRefine(({ days }, ctx) => {
+    const weekdays = new Set<string>();
+    const names = new Set<string>();
+    for (const [i, day] of days.entries()) {
+      if (day.weekday !== undefined) {
+        if (weekdays.has(day.weekday)) ctx.addIssue({ code: "custom", path: ["days", i, "weekday"], message: `Día de la semana repetido: ${day.weekday}` });
+        weekdays.add(day.weekday);
+      }
+      const key = exerciseKey(day.name);
+      if (names.has(key)) ctx.addIssue({ code: "custom", path: ["days", i, "name"], message: `Nombre de día repetido: ${day.name}` });
+      names.add(key);
+    }
+  });
+export type RoutinePlan = z.infer<typeof routinePlanSchema>;
+export type RoutineDay = RoutinePlan["days"][number];
+
+export type MuscleGroupSets = Partial<Record<MuscleGroup, number>>;
+
+/** Weekly sets by main muscle group, and the names that are not in the catalog (each once). */
+export function weeklySets(plan: RoutinePlan, catalog: (name: string) => Exercise | null): { sets: MuscleGroupSets; unknown: string[] } {
+  const sets: MuscleGroupSets = {};
+  const unknown: string[] = [];
+  for (const day of plan.days) {
+    for (const entry of day.exercises) {
+      const exercise = catalog(entry.exercise);
+      if (exercise === null) {
+        if (!unknown.some((n) => exerciseKey(n) === exerciseKey(entry.exercise))) unknown.push(entry.exercise);
+        continue;
+      }
+      sets[exercise.muscleGroup] = (sets[exercise.muscleGroup] ?? 0) + entry.sets;
+    }
+  }
+  return { sets, unknown };
+}
+
+export type GroupSets = { group: MuscleGroup; sets: number };
+
+/** Groups above the maximum (rejected) and trained groups below the minimum (accepted with a note). */
+export function checkVolume(sets: MuscleGroupSets, range: Range): { tooHigh: GroupSets[]; low: GroupSets[] } {
+  const tooHigh: GroupSets[] = [];
+  const low: GroupSets[] = [];
+  for (const group of MUSCLE_GROUPS) {
+    const value = sets[group] ?? 0;
+    if (value > range.max) tooHigh.push({ group, sets: value });
+    else if (value > 0 && value < range.min) low.push({ group, sets: value });
+  }
+  return { tooHigh, low };
+}
+
+/** What an injury rules out: patterns and muscle groups from the closed lists, plus free notes. */
+export type Restriction = { avoidPatterns: MovementPattern[]; avoidMuscleGroups: MuscleGroup[]; notes?: string | undefined };
+export type InjuryRestrictions = { id: number; zone: string; restrictions: Restriction };
+export type ExerciseConflict = { injuryId: number; zone: string; reasons: string[] };
+
+/** The injuries an exercise clashes with, and why, in Spanish. */
+export function exerciseConflicts(exercise: Exercise, injuries: InjuryRestrictions[]): ExerciseConflict[] {
+  const conflicts: ExerciseConflict[] = [];
+  for (const injury of injuries) {
+    const { avoidPatterns, avoidMuscleGroups } = injury.restrictions;
+    const reasons = [
+      ...exercise.patterns.filter((p) => avoidPatterns.includes(p)).map((p) => `implica ${MOVEMENT_PATTERN_LABELS[p]}`),
+      ...(avoidMuscleGroups.includes(exercise.muscleGroup)
+        ? [`trabaja ${MUSCLE_GROUP_LABELS[exercise.muscleGroup]} como grupo principal`]
+        : []),
+      ...exercise.secondaryGroups
+        .filter((g) => avoidMuscleGroups.includes(g))
+        .map((g) => `trabaja ${MUSCLE_GROUP_LABELS[g]} como grupo secundario`),
+    ];
+    if (reasons.length > 0) conflicts.push({ injuryId: injury.id, zone: injury.zone, reasons });
+  }
+  return conflicts;
+}
+
+export type RoutineConflict = { day: string; exercise: string } & ExerciseConflict;
+
+/** Every exercise of the routine that clashes with an injury. Exercises not in the catalog are skipped. */
+export function routineConflicts(
+  plan: RoutinePlan,
+  catalog: (name: string) => Exercise | null,
+  injuries: InjuryRestrictions[],
+): RoutineConflict[] {
+  const conflicts: RoutineConflict[] = [];
+  for (const day of plan.days) {
+    for (const entry of day.exercises) {
+      const exercise = catalog(entry.exercise);
+      if (exercise === null) continue;
+      for (const conflict of exerciseConflicts(exercise, injuries)) {
+        conflicts.push({ day: day.name, exercise: entry.exercise, ...conflict });
+      }
+    }
+  }
+  return conflicts;
+}
+
+/** One logged set. A null load is bodyweight. */
+export type SetEntry = { reps: number; loadKg: number | null; rir?: number | null };
+
+const loadOf = (set: SetEntry) => set.loadKg ?? 0;
+const round = (value: number, step: number) => Math.round(value / step) * step;
+const roundKg = (value: number) => Number(round(value, 0.01).toFixed(2));
+
+/** The heaviest set; among equals, the one with more reps. */
+export function topSet(sets: SetEntry[]): SetEntry {
+  const [first, ...rest] = sets;
+  if (first === undefined) throw new Error("topSet needs at least one set");
+  return rest.reduce((best, set) => {
+    if (loadOf(set) !== loadOf(best)) return loadOf(set) > loadOf(best) ? set : best;
+    return set.reps > best.reps ? set : best;
+  }, first);
+}
+
+/** Σ reps × load in kg, bodyweight counting as zero, rounded to 0.1. */
+export function volumeLoadKg(sets: SetEntry[]): number {
+  const total = sets.reduce((sum, set) => sum + set.reps * loadOf(set), 0);
+  return Number(round(total, 0.1).toFixed(1));
+}
+
+const totalReps = (sets: SetEntry[]) => sets.reduce((sum, set) => sum + set.reps, 0);
+
+export type Comparison = {
+  trend: "better" | "same" | "worse" | "first";
+  currentTop: SetEntry;
+  previousTop: SetEntry | null;
+  currentVolumeKg: number;
+  previousVolumeKg: number | null;
+};
+
+/**
+ * Compares a session of an exercise with the previous one: first the top set (load, then reps),
+ * then the volume in kg, then the total reps (which decides between bodyweight sessions).
+ */
+export function compareWithPrevious(current: SetEntry[], previous: SetEntry[] | null): Comparison {
+  const currentTop = topSet(current);
+  const currentVolumeKg = volumeLoadKg(current);
+  if (previous === null || previous.length === 0) {
+    return { trend: "first", currentTop, previousTop: null, currentVolumeKg, previousVolumeKg: null };
+  }
+  const previousTop = topSet(previous);
+  const previousVolumeKg = volumeLoadKg(previous);
+  const steps = [
+    loadOf(currentTop) - loadOf(previousTop),
+    currentTop.reps - previousTop.reps,
+    currentVolumeKg - previousVolumeKg,
+    totalReps(current) - totalReps(previous),
+  ];
+  const decisive = steps.find((step) => step !== 0) ?? 0;
+  const trend = decisive > 0 ? "better" : decisive < 0 ? "worse" : "same";
+  return { trend, currentTop, previousTop, currentVolumeKg, previousVolumeKg };
+}
+
+export type Suggestion = { loadKg: number | null; targetReps: number; reason: string };
+
+/**
+ * Double progression. When every set at the working load (the session's heaviest) reaches the top
+ * of the rep range, the load goes up and the reps go back to the bottom; otherwise the load stays
+ * and the target is one more rep. Without load (bodyweight) only the reps progress.
+ */
+export function suggestNext(input: {
+  sets: SetEntry[];
+  repRange: { min: number; max: number };
+  lowerBody: boolean;
+  increments: { upperBodyIncrementKg: number; lowerBodyIncrementKg: number };
+}): Suggestion {
+  const { sets, repRange, lowerBody, increments } = input;
+  const top = topSet(sets);
+  const working = sets.filter((set) => loadOf(set) === loadOf(top));
+  const fewest = Math.min(...working.map((set) => set.reps));
+  if (top.loadKg === null) {
+    return {
+      loadKg: null,
+      targetReps: fewest + 1,
+      reason: `Sin carga: busca ${fewest + 1} repeticiones en cada serie.`,
+    };
+  }
+  if (fewest >= repRange.max) {
+    const loadKg = roundKg(top.loadKg + (lowerBody ? increments.lowerBodyIncrementKg : increments.upperBodyIncrementKg));
+    return {
+      loadKg,
+      targetReps: repRange.min,
+      reason: `Todas las series con ${top.loadKg} kg llegaron a ${repRange.max} repeticiones: sube a ${loadKg} kg y vuelve a ${repRange.min}.`,
+    };
+  }
+  const targetReps = Math.min(fewest + 1, repRange.max);
+  return {
+    loadKg: top.loadKg,
+    targetReps,
+    reason: `Mantén ${top.loadKg} kg y busca ${targetReps} repeticiones en cada serie (rango ${repRange.min}–${repRange.max}).`,
+  };
+}
+
+export type Weekday = (typeof WEEKDAYS)[number];
+
+/**
+ * The session that comes today. If any day has a weekday, today's one or rest; if none has, the day
+ * after the last one logged, starting over after the last day (or the first if nothing matches).
+ */
+export function sessionForToday(
+  plan: RoutinePlan,
+  todayWeekday: Weekday,
+  lastRoutineDay: string | null,
+): { day: RoutineDay; why: "weekday" | "rotation" } | { day: null; why: "rest" } {
+  if (plan.days.some((day) => day.weekday !== undefined)) {
+    const day = plan.days.find((d) => d.weekday === todayWeekday);
+    return day === undefined ? { day: null, why: "rest" } : { day, why: "weekday" };
+  }
+  const last = lastRoutineDay === null ? -1 : plan.days.findIndex((d) => exerciseKey(d.name) === exerciseKey(lastRoutineDay));
+  const day = plan.days[(last + 1) % plan.days.length] as RoutineDay;
+  return { day, why: "rotation" };
+}
+
+const seedSchema = z
+  .object({ exercises: z.array(exerciseSchema) })
+  .superRefine(({ exercises }, ctx) => {
+    const keys = new Set<string>();
+    for (const [i, exercise] of exercises.entries()) {
+      const own = new Map([exercise.name, ...exercise.aliases].map((value) => [exerciseKey(value), value]));
+      for (const [key, value] of own) {
+        if (keys.has(key)) ctx.addIssue({ code: "custom", path: ["exercises", i], message: `Nombre o alias repetido: ${value}` });
+      }
+      for (const key of own.keys()) keys.add(key);
+    }
+  });
+
+export type ExercisesSeedLoad =
+  | { ok: true; exercises: Exercise[] }
+  | { ok: false; reason: "missing" | "invalid"; detail: string };
+
+/** Reads the author's exercise catalog. Keys starting with `_` are notes in the template and are ignored. */
+export function loadExercisesSeed(path: string): ExercisesSeedLoad {
+  if (!existsSync(path)) return { ok: false, reason: "missing", detail: `No existe ${path}` };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    return { ok: false, reason: "invalid", detail: `JSON no válido: ${(error as Error).message}` };
+  }
+  const parsed = seedSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+    return { ok: false, reason: "invalid", detail: issues.join("; ") };
+  }
+  return { ok: true, exercises: parsed.data.exercises };
+}
