@@ -43,6 +43,8 @@ let lines: string[];
 const logger = () => createLogger("debug", (line) => lines.push(line));
 const echoAgent: Agent = { runTurn: async (text) => ({ text: `respuesta a ${text}`, speaker: "manager" }) };
 const M = "🧭 Manager\n";
+/** An installation already in use: the health notice went out with an earlier message. */
+const noticeAlreadyShown = () => settings.set("disclaimer_shown", "2026-01-01T00:00:00.000Z");
 
 beforeEach(() => {
   const db = openDatabase(":memory:");
@@ -54,6 +56,7 @@ beforeEach(() => {
 
 describe("createCoachHandler", () => {
   it("passes the text to the agent and returns its reply", async () => {
+    noticeAlreadyShown();
     const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("hola"))).toEqual({ text: `${M}respuesta a hola` });
   });
@@ -65,14 +68,15 @@ describe("createCoachHandler", () => {
     expect(await afterRestart(msg("/start"))).toEqual({ text: `${M}respuesta a /start` });
   });
 
-  it("does not treat other commands or text mentioning /start as /start", async () => {
+  it("shows the health notice on the first message of any kind, not only on /start", async () => {
     const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("hola"))).toEqual({ text: `${START_DISCLAIMER}\n\n${M}respuesta a hola` });
     expect(await handler(msg("/startx"))).toEqual({ text: `${M}respuesta a /startx` });
-    expect(await handler(msg("¿qué hace /start?"))).toEqual({ text: `${M}respuesta a ¿qué hace /start?` });
-    expect(settings.get("disclaimer_shown")).toBeNull();
+    expect(await handler(msg("/start"))).toEqual({ text: `${M}respuesta a /start` });
   });
 
   it("answers a failed turn with a short notice and logs it without the text", async () => {
+    noticeAlreadyShown();
     const failing: Agent = {
       runTurn: async () => {
         throw new Error("boom");
@@ -85,6 +89,7 @@ describe("createCoachHandler", () => {
   });
 
   it("labels the reply with the specialist that prepared it", async () => {
+    noticeAlreadyShown();
     const agent: Agent = { runTurn: async () => ({ text: "Dieta lista.", speaker: "dietitian" }) };
     const handler = createCoachHandler({ agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("dieta"))).toEqual({ text: "🥗 Dietista\nDieta lista." });
@@ -123,6 +128,21 @@ describe("profile form", () => {
       text: expect.stringMatching(new RegExp(`^${START_DISCLAIMER.slice(0, 20)}.*${FORM_BUTTON}.*${FILE_BUTTON}`, "s")),
       keyboard: { buttons: [{ text: FORM_BUTTON, webAppUrl: FORM_URL }, { text: FILE_BUTTON }] },
     });
+  });
+
+  it("answers the first message of any kind with the form, without the model", async () => {
+    const reply = await handlerWith()(msg("hola, quiero ponerme en forma"));
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({
+      text: expect.stringMatching(new RegExp(`^${START_DISCLAIMER.slice(0, 20)}.*${FORM_BUTTON}`, "s")),
+      keyboard: { buttons: [{ text: FORM_BUTTON, webAppUrl: FORM_URL }, { text: FILE_BUTTON }] },
+    });
+  });
+
+  it("once the buttons are on screen, the next messages go to the manager", async () => {
+    await handlerWith()(msg("hola"));
+    await handlerWith()(msg("¿cuánta proteína tiene el pollo?"));
+    expect(turns).toEqual(["¿cuánta proteína tiene el pollo?"]);
   });
 
   it("offers only the file when there is no form page", async () => {

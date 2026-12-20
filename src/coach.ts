@@ -15,7 +15,7 @@ import { SerialQueue } from "./queue.ts";
 import type { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import type { SettingsRepo } from "./storage/repos/settings-repo.ts";
 
-/** Short version of the README notice, shown the first time /start runs on an installation. */
+/** Short version of the README notice, shown with the first message on an installation. */
 export const START_DISCLAIMER =
   "Aviso: soy un proyecto personal configurado por y para mi autor, dietista y entrenador. " +
   "No soy un producto sanitario ni sustituyo a un profesional, y mis estimaciones de calorías " +
@@ -121,12 +121,15 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
         };
       }
 
+      // The health notice goes with the first message of any kind, before anything else.
       let prefix = "";
-      if (START_COMMAND.test(text) && settings.get(DISCLAIMER_SETTING) === null) {
+      if (settings.get(DISCLAIMER_SETTING) === null) {
         settings.set(DISCLAIMER_SETTING, new Date().toISOString());
         prefix = `${START_DISCLAIMER}\n\n`;
       }
-      if (START_COMMAND.test(text) && !profileComplete()) {
+      // With the profile incomplete, the first message (or /start) gets the form, not the model.
+      const firstContact = settings.get(KEYBOARD_SETTING) === null;
+      if ((START_COMMAND.test(text) || firstContact) && !profileComplete()) {
         const how =
           formUrl === null
             ? `pulsa «${FILE_ONLY_BUTTON}», aquí abajo, y te lo envío como archivo para que lo rellenes.`

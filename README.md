@@ -86,7 +86,7 @@ Requisitos: Docker con Docker Compose.
    docker compose up -d --build
    ```
 
-7. Escribe `/start` al bot desde tu cuenta de Telegram. La primera vez muestra un aviso breve y el botón «📝 Rellenar mi perfil», que abre el formulario dentro de Telegram; si no se abre, «No se abre el formulario» te lo envía como archivo para rellenarlo y devolverlo. Después, el manager acuerda contigo las fases del objetivo. Cualquier otra cuenta, grupo o canal se ignora sin respuesta.
+7. Escribe `/start`, o cualquier mensaje, al bot desde tu cuenta de Telegram. La primera vez muestra un aviso breve y el botón «📝 Rellenar mi perfil», que abre el formulario dentro de Telegram; si no se abre, «No se abre el formulario» te lo envía como archivo para rellenarlo y devolverlo. Después, el manager acuerda contigo las fases del objetivo. Cualquier otra cuenta, grupo o canal se ignora sin respuesta.
 
 Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
