@@ -24,7 +24,17 @@ describe("loadAgentKnowledge", () => {
     const promptPath = join(dirWith({ "prompt.md": "PROMPT" }), "prompt.md");
     expect(
       loadAgentKnowledge({ knowledgeDir, promptPath, criteriaFile: "criterios-nutricion.md" }),
-    ).toEqual({ persona: "PERSONA", prompt: "PROMPT", criteria: "NUTRI" });
+    ).toEqual({ persona: "PERSONA", role: null, prompt: "PROMPT", criteria: "NUTRI" });
+  });
+
+  it("reads a specialist's role file and puts it between the persona and the prompt", () => {
+    const knowledgeDir = dirWith({ "persona.md": "PERSONA", "dietista.md": "ROL" });
+    const promptPath = join(dirWith({ "prompt.md": "PROMPT" }), "prompt.md");
+    const knowledge = loadAgentKnowledge({ knowledgeDir, promptPath, roleFile: "dietista.md" });
+    expect(knowledge.role).toBe("ROL");
+    const text = buildInstructions({ knowledge, sections: [], now, timezone: "Europe/Madrid" });
+    expect(text.indexOf("PERSONA")).toBeLessThan(text.indexOf("ROL"));
+    expect(text.indexOf("ROL")).toBeLessThan(text.indexOf("PROMPT"));
   });
 
   it("works without a criteria file, which stays out of git", () => {
