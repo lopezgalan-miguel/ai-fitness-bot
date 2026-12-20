@@ -1,9 +1,17 @@
 import { fileURLToPath } from "node:url";
-import { isStepCount, ToolLoopAgent, type LanguageModel } from "ai";
+import { generateText, isStepCount, Output, ToolLoopAgent, type LanguageModel } from "ai";
+import { z } from "zod";
 import { localIsoDate } from "../../domain/dates.ts";
 import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
-import { INTENSITY_LABELS, type RoutineDay } from "../../domain/training.ts";
+import {
+  cautionLabel,
+  INTENSITY_LABELS,
+  knownConcerns,
+  type RoutineConcern,
+  type RoutineDay,
+  type RoutinePlan,
+} from "../../domain/training.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
@@ -71,14 +79,62 @@ function injuriesSection(all: Injury[], today: string): Section {
   return { title: "Lesiones", body: lines.join("\n") };
 }
 
+const dayName = (day: RoutineDay) => (day.weekday === undefined ? day.name : `${day.name} (${DAY_ES[day.weekday]})`);
+
+const activityText = (activity: NonNullable<RoutineDay["activity"]>) =>
+  `${cautionLabel(activity.type, activity.caution)}, ${activity.durationMin} min, intensidad ${INTENSITY_LABELS[activity.intensity]}`;
+
+/** One line per day; an exercise with a caution carries its asterisk. */
 function dayLine(day: RoutineDay): string {
-  const label = day.weekday === undefined ? day.name : `${day.name} (${DAY_ES[day.weekday]})`;
-  const parts = day.exercises.map((e) => e.exercise);
-  if (day.activity !== undefined) {
-    parts.push(`${day.activity.type}, ${day.activity.durationMin} min, intensidad ${INTENSITY_LABELS[day.activity.intensity]}`);
-  }
-  return `- ${label}: ${parts.join(", ")}`;
+  const parts = day.exercises.map((e) => cautionLabel(e.exercise, e.caution));
+  if (day.activity !== undefined) parts.push(activityText(day.activity));
+  return `- ${dayName(day)}: ${parts.join(", ")}`;
 }
+
+/** The draft under review, day by day, one exercise per line with its sets and reps, named as the concerns must name them. */
+function draftSection(plan: RoutinePlan): Section {
+  const lines = plan.days.flatMap((day) => [
+    `${dayName(day)}:`,
+    ...day.exercises.map((e) => {
+      const reps = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
+      const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
+      const notes = e.notes === undefined ? "" : ` (${e.notes})`;
+      return `- ${e.exercise}: ${e.sets} × ${reps} repeticiones${rir}${notes}`;
+    }),
+    ...(day.activity === undefined ? [] : [`- ${activityText(day.activity)}`]),
+  ]);
+  return { title: "Rutina borrador que revisas", body: lines.join("\n") };
+}
+
+/** Only the active injuries: a review is about them. */
+function activeInjuriesSection(all: Injury[]): Section {
+  const active = all.filter((i) => i.status === "active");
+  return { title: "Lesiones activas", body: active.length === 0 ? "Sin lesiones activas." : active.map(activeLine).join("\n") };
+}
+
+/**
+ * What the physio's review returns, as structured output. `suggestion` is nullable rather than
+ * optional so the schema also works with providers that require every property (OpenAI strict mode).
+ */
+export const routineReviewSchema = z.object({
+  concerns: z
+    .array(
+      z.object({
+        day: z.string().trim().min(1).describe("Nombre del día tal como aparece en la rutina"),
+        exercise: z.string().trim().min(1).describe("Nombre del ejercicio, o de la actividad del día, tal como aparece"),
+        reason: z.string().trim().min(1).describe("El reparo, concreto y ligado a una lesión activa, en una frase"),
+        suggestion: z.string().trim().min(1).nullable().describe("Qué cambiar o cómo hacerlo, o null"),
+      }),
+    )
+    .describe("Reparos por ejercicio; vacía si la rutina está bien"),
+});
+
+/** The physio's review of a routine draft: the concerns about exercises it has (empty: all is fine) and the tokens used. */
+export type PhysioReview = { concerns: RoutineConcern[]; tokens: { input: number; output: number } };
+
+const REVIEW_REQUEST =
+  "Revisa la rutina borrador de «Rutina borrador que revisas» frente a las lesiones activas, siguiendo «Revisar una " +
+  "rutina». Devuelve solo los reparos, por ejercicio; una lista vacía si está bien.";
 
 /** The active routine, day by day, so the restrictions can be proposed with it in view. */
 function routineSection(plans: PlansRepo): Section {
@@ -140,6 +196,47 @@ export function createPhysio(deps: PhysioDeps) {
         reply: withProfessionalAdvice(reply ?? "El fisioterapeuta no ha llegado a una respuesta; prueba a concretar la petición."),
         injuryIds: [...injuryIds],
       };
+    },
+
+    /**
+     * Reviews a routine draft against the active injuries, with no tools: structured output validated
+     * with Zod. A concern about a day or an exercise the routine lacks is dropped by code. It never
+     * changes the routine: the code that coordinates the review asks the trainer to.
+     */
+    async review(plan: RoutinePlan): Promise<PhysioReview> {
+      const now = deps.now();
+      const instructions = buildInstructions({
+        knowledge: deps.knowledge,
+        sections: [activeInjuriesSection(deps.injuries.list()), draftSection(plan)],
+        now,
+        timezone: deps.timezone,
+      });
+      const result = await generateText({
+        model: deps.model,
+        instructions: systemMessages(instructions),
+        output: Output.object({
+          schema: routineReviewSchema,
+          name: "revision_rutina",
+          description: "Reparos del fisioterapeuta a la rutina borrador, por ejercicio",
+        }),
+        prompt: REVIEW_REQUEST,
+      });
+      const proposed = result.output.concerns.map(({ suggestion, ...concern }) =>
+        suggestion === null ? concern : { ...concern, suggestion },
+      );
+      const concerns = knownConcerns(plan, proposed);
+      const tokens = { input: result.usage.inputTokens ?? 0, output: result.usage.outputTokens ?? 0 };
+      deps.logger.info("specialist_completed", {
+        agent: "physio",
+        mode: "review",
+        inputTokens: result.usage.inputTokens,
+        cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,
+        cacheWriteTokens: result.usage.inputTokenDetails.cacheWriteTokens,
+        outputTokens: result.usage.outputTokens,
+        concerns: concerns.length,
+        dropped: proposed.length - concerns.length,
+      });
+      return { concerns, tokens };
     },
   };
 }

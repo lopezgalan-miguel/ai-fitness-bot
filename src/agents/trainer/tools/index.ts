@@ -9,6 +9,7 @@ import {
   exerciseConflicts,
   exerciseKey,
   exerciseSchema,
+  hasCautions,
   inferActivityDay,
   inferWorkoutDay,
   INTENSITIES,
@@ -504,6 +505,17 @@ export function saveRoutine(
   };
   const parsed = routinePlanSchema.safeParse(input.plan);
   if (!parsed.success) return log({ ok: false, error: `Rutina no válida. ${issuesOf(parsed.error)}` }, "invalid_input");
+  if (hasCautions(parsed.data)) {
+    return log(
+      {
+        ok: false,
+        error:
+          "Rutina no válida: caution lo escribe solo el código, tras la revisión del fisioterapeuta. Quita caution de los " +
+          "ejercicios y de las actividades y vuelve a guardar.",
+      },
+      "caution",
+    );
+  }
   const reason = typeof input.reason === "string" && input.reason.trim() !== "" ? input.reason.trim() : "Sin motivo";
   try {
     const phases = deps.goalPhases.get();

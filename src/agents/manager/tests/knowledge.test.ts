@@ -30,6 +30,15 @@ describe("the manager's prompt", () => {
     expect(prompt).toMatch(/primero.*`ask_physio`.*después.*`ask_trainer`/s);
   });
 
+  it("presents the exercises with a caution of the physio's review with their asterisk and note, and a professional", () => {
+    expect(prompt).toMatch(/### Revisión del fisioterapeuta/);
+    expect(prompt).toMatch(/asterisco/);
+    expect(prompt).toMatch(/«Cuidado/);
+    expect(prompt).toMatch(/consultar a un profesional/);
+    // The review is code's: the manager never asks the physio to review a routine.
+    expect(prompt).toMatch(/no se lo pidas con `ask_physio`/i);
+  });
+
   it("keeps a routine for its duration, offers a new one once it is over, and puts no figures of its own", () => {
     expect(prompt).toMatch(/ha cumplido su duración/);
     expect(prompt).toMatch(/variación pequeña/);

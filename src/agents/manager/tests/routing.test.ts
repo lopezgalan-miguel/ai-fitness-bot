@@ -94,6 +94,10 @@ beforeEach(() => {
         const id = injuries.record(SHOULDER, clock);
         return { reply: physioReply, injuryIds: [id] };
       },
+      review: async () => {
+        calls.push("physio:review");
+        return { concerns: [], tokens: { input: 0, output: 0 } };
+      },
     },
     criteria: TEST_CRITERIA,
     knowledge: { persona: "PERSONA-DE-PRUEBA", prompt: "PROMPT-DEL-MANAGER", criteria: null },
@@ -159,7 +163,7 @@ describe("routing to the trainer and the physio", () => {
     const reply = await createAgent({
       ...base,
       model,
-      physio: { ask: async () => Promise.reject(new Error("x")) },
+      physio: { ...base.physio, ask: async () => Promise.reject(new Error("x")) },
     }).runTurn("Me duele el hombro");
     expect(reply).toEqual({ text: `Ahora no puede responder.\n\n${PROFESSIONAL_ADVICE}`, speaker: "manager" });
   });
@@ -278,6 +282,40 @@ describe("routing to the trainer and the physio", () => {
     const model = scriptedModel([textResult("ok")]);
     await createAgent({ ...base, model }).runTurn("hola");
     expect(systemPromptOf(model, 0)).toMatch(/Rutina activa: semana 11 de 7\..*ha cumplido su duración/s);
+  });
+
+  it("has the physio review the routine draft in the same ask_trainer when there is an active injury", async () => {
+    const model = scriptedModel([
+      toolCallResult("ask_physio", { request: "Hombro" }),
+      toolCallResult("ask_trainer", { request: "Rutina de fuerza con el hombro" }),
+      textResult("Te propongo esta rutina, revisada por el fisioterapeuta."),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("Me duele el hombro y quiero rutina");
+    expect(calls).toEqual(["physio", "trainer:Rutina de fuerza con el hombro:false", "physio:review"]);
+    expect(JSON.stringify(model.doGenerateCalls[2]?.prompt)).toContain('"review":{"rounds":1,"cautions":[]}');
+    expect(reply.text).toContain(PROFESSIONAL_ADVICE);
+  });
+
+  it("a routine reviewed by the physio is about an injury even if only the trainer answered", async () => {
+    base.injuries.record(SHOULDER, new Date("2026-01-14T10:00:00Z"));
+    const model = scriptedModel([toolCallResult("ask_trainer", { request: "Rutina de fuerza" }), textResult("Aquí tienes la rutina.")]);
+    const reply = await createAgent({ ...base, model }).runTurn("Hazme una rutina");
+    expect(calls).toEqual(["trainer:Rutina de fuerza:false", "physio:review"]);
+    expect(reply).toEqual({ text: `Aquí tienes la rutina.\n\n${PROFESSIONAL_ADVICE}`, speaker: "trainer" });
+  });
+
+  it("shows the exercises with a caution of the physio, with their asterisk and note, in the active routine and the draft", async () => {
+    const cautious = structuredClone(ROUTINE);
+    (cautious.plan.days[1]!.exercises[0] as { caution?: string }).caution = "Barra alta sin dolor";
+    base.plans.activate(base.plans.saveDraft("training", cautious, "Primera rutina", new Date("2026-01-10T10:00:00Z")).id);
+    const draft = structuredClone(ROUTINE);
+    (draft.plan.days[0]!.exercises[0] as { caution?: string }).caution = "Rango sin dolor";
+    base.plans.saveDraft("training", draft, "Cambio", new Date("2026-01-11T10:00:00Z"));
+    const model = scriptedModel([textResult("ok")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    const system = systemPromptOf(model, 0);
+    expect(system).toMatch(/Rutina activa: versión 1[\s\S]*Pierna: \*Sentadilla\. Cuidado: Barra alta sin dolor/);
+    expect(system).toMatch(/Borrador de rutina pendiente[\s\S]*Torso: \*Press militar\. Cuidado: Rango sin dolor/);
   });
 
   it("says there are no injuries and no routine when there are none", async () => {

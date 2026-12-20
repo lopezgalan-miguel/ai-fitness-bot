@@ -124,6 +124,28 @@ describe("trainer agent", () => {
     expect(systemPromptOf(model, 0)).toContain("Borrador pendiente de confirmar: plan 1, versión 1. Motivo: Primera rutina.");
   });
 
+  it("shows the exercises with a caution of the physio, in the active routine and the draft", async () => {
+    const { deps } = trainerFixture();
+    const active = routine();
+    active.days[1]!.exercises[0]!.caution = "Barra alta sin dolor";
+    deps.plans.activate(deps.plans.saveDraft("training", { plan: active, phase: "Recomposición", generic: false, weeklySets: {}, lowVolume: [] }, "x").id);
+    const draft = routine();
+    draft.days[0]!.exercises[0]!.caution = "Rango sin dolor";
+    deps.plans.saveDraft("training", { plan: draft, phase: "Recomposición", generic: false, weeklySets: {}, lowVolume: [] }, "y");
+    const model = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    const system = systemPromptOf(model, 0);
+    expect(system).toMatch(/Rutina activa[\s\S]*Pierna y torso: \*Sentadilla\. Cuidado: Barra alta sin dolor/);
+    expect(system).toMatch(/Borrador pendiente[\s\S]*Torso: \*Press banca\. Cuidado: Rango sin dolor/);
+  });
+
+  it("its prompt explains the physio's review: change only what it flags and never write caution", () => {
+    const { prompt } = loadTrainerKnowledge(new URL("../../../../knowledge", import.meta.url).pathname);
+    expect(prompt).toMatch(/## Revisión del fisioterapeuta/);
+    expect(prompt).toMatch(/caution/);
+    expect(prompt).toMatch(/solo los ejercicios señalados/);
+  });
+
   it("sends its fixed instructions marked for the prompt cache", async () => {
     const { deps } = trainerFixture();
     const model = scriptedModel([textResult("ok")]);

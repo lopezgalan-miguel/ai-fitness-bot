@@ -104,6 +104,15 @@ export function exerciseKey(value: string): string {
 
 const reps = z.number().int().min(1).max(50);
 
+/** Longest caution note of an exercise, in characters. */
+export const CAUTION_MAX_LENGTH = 200;
+
+/**
+ * A qualitative concern of the physio about an exercise, kept after the third review: the exercise
+ * shows with an asterisk and «Cuidado: …». Only the code writes it, never the trainer's save_plan.
+ */
+const caution = z.string().trim().min(1).max(CAUTION_MAX_LENGTH);
+
 const routineExerciseSchema = z
   .object({
     /** Name in the catalog. */
@@ -114,6 +123,7 @@ const routineExerciseSchema = z
     /** Reps in reserve to aim for. */
     rir: z.number().min(0).max(5).optional(),
     notes: z.string().trim().max(200).optional(),
+    caution: caution.optional(),
   })
   .strict()
   .refine((e) => e.repMin <= e.repMax, { message: "repMin no puede superar repMax", path: ["repMax"] });
@@ -125,6 +135,7 @@ const activitySchema = z
     intensity: z.enum(INTENSITIES),
     /** Movement patterns it involves (boxing: striking, impact, wrist_load), checked against the injuries. */
     patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).optional(),
+    caution: caution.optional(),
   })
   .strict();
 
@@ -177,6 +188,82 @@ export type RoutinePlan = z.infer<typeof routinePlanSchema>;
 export type RoutineDay = RoutinePlan["days"][number];
 
 export type MuscleGroupSets = Partial<Record<MuscleGroup, number>>;
+
+/** A concern of the physio's review about one exercise (or a day's activity) of a routine. */
+export type RoutineConcern = { day: string; exercise: string; reason: string; suggestion?: string };
+
+/** A caution the code wrote in a routine: the day, the exercise (or activity) and the note. */
+export type RoutineCaution = { day: string; exercise: string; note: string };
+
+/** Whether a routine has any exercise or activity with a caution. */
+export function hasCautions(plan: RoutinePlan): boolean {
+  return plan.days.some((day) => day.exercises.some((e) => e.caution !== undefined) || day.activity?.caution !== undefined);
+}
+
+/**
+ * The concerns about a day and an exercise (or the day's activity) that the routine has, with the
+ * routine's own names (no accents or case to match). A concern about anything else is dropped.
+ */
+export function knownConcerns(plan: RoutinePlan, concerns: RoutineConcern[]): RoutineConcern[] {
+  const known: RoutineConcern[] = [];
+  for (const concern of concerns) {
+    const day = plan.days.find((d) => exerciseKey(d.name) === exerciseKey(concern.day));
+    if (day === undefined) continue;
+    const names = [...day.exercises.map((e) => e.exercise), ...(day.activity === undefined ? [] : [day.activity.type])];
+    const exercise = names.find((name) => exerciseKey(name) === exerciseKey(concern.exercise));
+    if (exercise === undefined) continue;
+    known.push({ ...concern, day: day.name, exercise });
+  }
+  return known;
+}
+
+/** A note cut to the maximum length of a caution, with an ellipsis. */
+const cautionNote = (text: string) =>
+  text.length <= CAUTION_MAX_LENGTH ? text : `${text.slice(0, CAUTION_MAX_LENGTH - 1).trimEnd()}…`;
+
+/**
+ * A copy of the routine with each concern's reason as the caution of its exercise (or its day's
+ * activity), joining the reasons of the same one. Concerns the routine does not have are ignored.
+ */
+export function withCautions(plan: RoutinePlan, concerns: RoutineConcern[]): { plan: RoutinePlan; cautions: RoutineCaution[] } {
+  const reasons = new Map<string, { day: string; exercise: string; reasons: string[] }>();
+  for (const concern of knownConcerns(plan, concerns)) {
+    const key = `${exerciseKey(concern.day)}|${exerciseKey(concern.exercise)}`;
+    const entry = reasons.get(key) ?? { day: concern.day, exercise: concern.exercise, reasons: [] };
+    if (!entry.reasons.includes(concern.reason)) entry.reasons.push(concern.reason);
+    reasons.set(key, entry);
+  }
+  const noteFor = (day: string, exercise: string) => {
+    const entry = reasons.get(`${exerciseKey(day)}|${exerciseKey(exercise)}`);
+    return entry === undefined ? undefined : cautionNote(entry.reasons.join("; "));
+  };
+  const marked: RoutinePlan = structuredClone(plan);
+  for (const day of marked.days) {
+    for (const entry of day.exercises) {
+      const note = noteFor(day.name, entry.exercise);
+      if (note !== undefined) entry.caution = note;
+    }
+    if (day.activity !== undefined) {
+      const note = noteFor(day.name, day.activity.type);
+      if (note !== undefined) day.activity.caution = note;
+    }
+  }
+  const cautions = [...reasons.values()].map(({ day, exercise }) => ({ day, exercise, note: noteFor(day, exercise) as string }));
+  return { plan: marked, cautions };
+}
+
+/** An exercise's name with the asterisk of a caution, if it has one. */
+export const cautionLabel = (name: string, caution: string | undefined) => (caution === undefined ? name : `*${name}`);
+
+/** «Día: *Ejercicio. Cuidado: …» for each exercise or activity of the routine with a caution. */
+export function cautionLines(plan: RoutinePlan): string[] {
+  return plan.days.flatMap((day) => [
+    ...day.exercises
+      .filter((e) => e.caution !== undefined)
+      .map((e) => `${day.name}: *${e.exercise}. Cuidado: ${e.caution}`),
+    ...(day.activity?.caution === undefined ? [] : [`${day.name}: *${day.activity.type}. Cuidado: ${day.activity.caution}`]),
+  ]);
+}
 
 /**
  * How many times each day of the routine comes in a week: once if every day has its weekday; in
