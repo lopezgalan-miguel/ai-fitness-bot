@@ -12,7 +12,7 @@ import type { StoredMessage } from "../../storage/repos/message-repo.ts";
  */
 export type AgentKnowledge = {
   persona: string;
-  /** The specialist's role in the author's words (knowledge/dietista.md, …); the manager has none. */
+  /** The agent's role in the author's words: the manager's voice (manager.md), a specialist's role (dietista.md, …). */
   role?: string | null;
   prompt: string;
   criteria: string | null;
