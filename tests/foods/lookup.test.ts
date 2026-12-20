@@ -79,6 +79,14 @@ describe("lookup_food order", () => {
     expect(net.calls).toHaveLength(2);
   });
 
+  it("does not repeat a search that already found nothing", async () => {
+    net = fakeFetch([{ match: /nal\.usda\.gov/, body: { foods: [] } }]);
+    await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
+    const again = await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
+    expect(again).toMatchObject({ ok: true, candidates: [], note: expect.stringMatching(/add_food/) });
+    expect(net.calls).toHaveLength(1);
+  });
+
   it("a food the user dictates later wins over the remembered name", async () => {
     await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "turkey breast raw" });
     foods.saveOwn({ name: "Pechuga de pavo", per100g: { kcal: 104, proteinG: 24, carbsG: 0, fatG: 1 }, origin: "user" });

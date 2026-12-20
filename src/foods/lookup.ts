@@ -34,15 +34,15 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
   return {
     async lookup(query: LookupQuery): Promise<LookupResult> {
       const own = foods.findOwn(query.name);
-      if (own.length > 0) return { ok: true, from: "own", candidates: own };
+      if (own.length) return { ok: true, from: "own", candidates: own };
 
-      if (query.barcode !== undefined) {
+      if (query.barcode) {
         const cached = foods.getByRef(`off:${query.barcode}`);
-        if (cached !== null) return { ok: true, from: "cache", candidates: [cached] };
-        if (off !== null) {
+        if (cached) return { ok: true, from: "cache", candidates: [cached] };
+        if (off) {
           const result = await off.product(query.barcode);
           if (!result.ok) return result;
-          if (result.food !== null) {
+          if (result.food) {
             foods.saveOff(result.food);
             logger.info("food_fetched", { source: "off" });
             return { ok: true, from: "off", candidates: resolve([`off:${result.food.barcode}`]) };
@@ -52,25 +52,27 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
 
       // Only generic foods (USDA) are remembered by name: a barcode names one brand's product.
       const named = foods.getNameRefs(query.name);
-      if (named !== null) {
+      if (named) {
         const candidates = resolve(named);
-        if (candidates.length > 0) return { ok: true, from: "cache", candidates };
+        if (candidates.length) return { ok: true, from: "cache", candidates };
       }
 
       const search = query.englishQuery ?? query.name;
       const cachedRefs = foods.getCachedSearch("usda", search);
-      if (cachedRefs !== null && cachedRefs.length > 0) {
+      if (cachedRefs?.length) {
         foods.saveNameRefs(query.name, cachedRefs);
         return { ok: true, from: "cache", candidates: resolve(cachedRefs) };
       }
-      if (cachedRefs === null && usda !== null) {
+      // `[]` is a search already made that found nothing: it must not call the API again,
+      // so this checks for "never searched" (null), not for an empty result.
+      if (!cachedRefs && usda) {
         const result = await usda.search(search);
         if (!result.ok) return result;
         foods.saveUsda(result.foods);
         const refs = result.foods.map((food) => `usda:${food.fdcId}` as const);
         foods.saveSearch("usda", search, refs);
         logger.info("food_fetched", { source: "usda", results: refs.length });
-        if (refs.length > 0) {
+        if (refs.length) {
           foods.saveNameRefs(query.name, refs);
           return { ok: true, from: "usda", candidates: resolve(refs) };
         }
