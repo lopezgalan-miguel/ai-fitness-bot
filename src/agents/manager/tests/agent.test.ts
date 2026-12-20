@@ -12,6 +12,13 @@ import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallRe
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
+/** A stored diet made inside the test ranges, as save_plan stores it. */
+const SAFE_DIET = {
+  targets: { targetKcal: 2162 },
+  phase: "Recomposición",
+  energy: "maintenance",
+  settings: { energyPct: null, proteinGPerKg: 2, fatPctOfCalories: 25 },
+};
 
 let lines: string[];
 let base: Omit<AgentDeps, "model">;
@@ -30,7 +37,7 @@ beforeEach(() => {
     dietitian: {
       ask: async (request: string) => {
         dietitianRequests.push(request);
-        const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Recomposición" }, "Primera dieta", base.now!());
+        const { id } = base.plans.saveDraft("diet", SAFE_DIET, "Primera dieta", base.now!());
         return { reply: "Borrador de dieta listo: 2162 kcal.", draftPlanId: id };
       },
     },
@@ -212,7 +219,7 @@ describe("runTurn", () => {
   });
 
   it("shows the active diet in the context", async () => {
-    const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Recomposición" }, "x");
+    const { id } = base.plans.saveDraft("diet", SAFE_DIET, "x");
     base.plans.activate(id);
     const model = scriptedModel([textResult("ok")]);
     await createAgent({ ...base, model }).runTurn("hola");
@@ -226,7 +233,7 @@ describe("runTurn", () => {
   });
 
   it("marks a generic diet in the context", async () => {
-    const { id } = base.plans.saveDraft("diet", { targets: { targetKcal: 2162 }, phase: "Genérica", generic: true }, "x");
+    const { id } = base.plans.saveDraft("diet", { ...SAFE_DIET, phase: "Genérica", generic: true }, "x");
     base.plans.activate(id);
     const model = scriptedModel([textResult("ok")]);
     await createAgent({ ...base, model }).runTurn("hola");
@@ -267,6 +274,29 @@ describe("runTurn", () => {
     expect(perTurn?.providerOptions).toBeUndefined();
     expect(perTurn?.content).toContain("Fecha y hora");
     expect(perTurn?.content).toContain("Perfil del usuario");
+  });
+
+  it("retires a diet outside the healthy ranges before anything else, and tells the manager why", async () => {
+    const unsafe = {
+      targets: { targetKcal: 1500 },
+      phase: "Definición",
+      energy: "deficit",
+      settings: { energyPct: 40, proteinGPerKg: 2, fatPctOfCalories: 25 },
+    };
+    base.plans.activate(base.plans.saveDraft("diet", unsafe, "Dieta antigua").id);
+    const model = scriptedModel([textResult("Te he quitado la dieta.")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(base.plans.getActive("diet")).toBeNull();
+    const system = systemPromptOf(model, 0);
+    expect(system).toContain("Aviso de seguridad");
+    expect(system).toContain("Déficit calórico: 40 % está fuera del rango saludable (10–25 %)");
+    expect(system).toContain("Sin dieta activa.");
+  });
+
+  it("gives no safety notice when every diet is inside the ranges", async () => {
+    const model = scriptedModel([textResult("Hola")]);
+    await createAgent({ ...base, model }).runTurn("hola");
+    expect(systemPromptOf(model, 0)).not.toContain("Aviso de seguridad");
   });
 
   it("logs the tokens read from and written to the prompt cache", async () => {

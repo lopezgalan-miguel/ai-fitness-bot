@@ -1,8 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
 
-const weeklyPct = z.number().positive().max(5);
 const pct = (max: number) => z.number().positive().max(max);
+
+/**
+ * A healthy range: nothing outside [min, max] is ever used, whatever anyone asks. `default` is the
+ * value for the average case, used when the dietitian has no reason to move away from it.
+ */
+const range = (max: number) =>
+  z
+    .object({ min: pct(max), default: pct(max), max: pct(max) })
+    .strict()
+    .refine((r) => r.min <= r.default && r.default <= r.max, "El valor por defecto debe estar entre el mínimo y el máximo");
+
+export type Range = { min: number; default: number; max: number };
 
 /**
  * The author's numeric criteria (config/criteria.json). The trainer's coefficients join in
@@ -10,17 +21,20 @@ const pct = (max: number) => z.number().positive().max(max);
  */
 export const criteriaSchema = z.object({
   goals: z.object({
-    maxWeeklyWeightLossPct: weeklyPct,
-    maxWeeklyWeightGainPct: weeklyPct,
+    /** Weight lost per week, in % of body weight. A SMART goal faster than the maximum is rejected. */
+    weeklyWeightLossPct: range(5),
+    /** Weight gained per week, in % of body weight. */
+    weeklyWeightGainPct: range(5),
   }),
   nutrition: z.object({
     /** Calories below the TDEE in a deficit phase, in %. */
-    deficitPct: pct(50),
+    calorieDeficitPct: range(50),
     /** Calories above the TDEE in a surplus phase, in %. */
-    surplusPct: pct(50),
-    proteinGPerKg: z.number().positive().max(5),
+    calorieSurplusPct: range(50),
+    /** Daily protein, in grams per kg of body weight. */
+    proteinGPerKg: range(5),
     /** Share of the calorie target that comes from fat, in %; carbohydrates take the rest. */
-    fatPctOfKcal: pct(80),
+    fatPctOfCalories: range(80),
     /** How far a plan day may stray from the calorie target, in %. */
     kcalTolerancePct: pct(50),
     /** How far a plan day may stray from each macronutrient target, in %. */
@@ -29,6 +43,12 @@ export const criteriaSchema = z.object({
 });
 
 export type Criteria = z.infer<typeof criteriaSchema>;
+
+/** null when `value` is inside the range (limits included); otherwise the reason, in Spanish. */
+export function checkInRange(label: string, value: number, { min, max }: Range, unit: string): string | null {
+  if (value >= min && value <= max) return null;
+  return `${label}: ${value} ${unit} está fuera del rango saludable (${min}–${max} ${unit}).`;
+}
 
 export type CriteriaLoad =
   | { ok: true; criteria: Criteria }

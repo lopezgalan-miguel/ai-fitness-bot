@@ -47,7 +47,8 @@ function addDays(isoDate: string, days: number): string {
 }
 
 export type WeightGoalCheck =
-  | { ok: true; weeklyRatePct: number; weeklyRateKg: number }
+  /** `note`: the pace is safe but below the author's recommended minimum. */
+  | { ok: true; weeklyRatePct: number; weeklyRateKg: number; note?: string }
   | {
       ok: false;
       error: string;
@@ -57,9 +58,23 @@ export type WeightGoalCheck =
       earliestDeadline?: string;
     };
 
+/** Weeks left and the weekly change needed, as % of `startKg` and in kg. Numbers for the model come from here. */
+export function weeklyPace(input: { startKg: number; targetKg: number; today: string; deadline: string }) {
+  const { startKg, targetKg, today, deadline } = input;
+  const weeks = (Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / (7 * DAY_MS);
+  const changeKg = Math.abs(targetKg - startKg);
+  return {
+    weeks,
+    changeKg,
+    weeklyRatePct: weeks > 0 ? round4(((changeKg / startKg) * 100) / weeks) : 0,
+    weeklyRateKg: weeks > 0 ? Math.round((changeKg / weeks) * 100) / 100 : 0,
+  };
+}
+
 /**
- * Achievable: the weekly change, as a percentage of the starting weight, must stay within
- * the author's limit for that direction (loss or gain). Every number the model may show the
+ * Achievable: the weekly change, as a percentage of the starting weight, must not exceed the
+ * maximum of the author's healthy range for that direction (loss or gain). A slower pace is safe:
+ * it is accepted with a note. Every number the model may show the
  * user comes from here: pace in % and kg, and, when the goal is too fast, the closest target
  * for that deadline and the earliest deadline for that target.
  */
@@ -71,16 +86,20 @@ export function checkWeightGoal(input: {
   limits: Criteria["goals"];
 }): WeightGoalCheck {
   const { startKg, targetKg, today, deadline, limits } = input;
-  const weeks = (Date.parse(`${deadline}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / (7 * DAY_MS);
+  const { weeks, changeKg, weeklyRatePct, weeklyRateKg } = weeklyPace(input);
   if (!(weeks >= 1)) {
     return { ok: false, error: "La fecha límite debe estar al menos a una semana vista.", weeklyRatePct: 0 };
   }
-  const changeKg = Math.abs(targetKg - startKg);
-  const weeklyRatePct = round4(((changeKg / startKg) * 100) / weeks);
-  const weeklyRateKg = Math.round((changeKg / weeks) * 100) / 100;
   const losing = targetKg < startKg;
-  const maxWeeklyRatePct = losing ? limits.maxWeeklyWeightLossPct : limits.maxWeeklyWeightGainPct;
-  if (weeklyRatePct <= maxWeeklyRatePct) return { ok: true, weeklyRatePct, weeklyRateKg };
+  const range = losing ? limits.weeklyWeightLossPct : limits.weeklyWeightGainPct;
+  const maxWeeklyRatePct = range.max;
+  if (weeklyRatePct <= maxWeeklyRatePct) {
+    if (weeklyRatePct === 0 || weeklyRatePct >= range.min) return { ok: true, weeklyRatePct, weeklyRateKg };
+    const note =
+      `Ritmo de ${weeklyRatePct.toFixed(2)} % del peso por semana, por debajo del ritmo mínimo recomendado ` +
+      `(${range.min} %): es seguro, pero lento.`;
+    return { ok: true, weeklyRatePct, weeklyRateKg, note };
+  }
 
   const maxChangeKg = (startKg * maxWeeklyRatePct * weeks) / 100;
   const closestTargetKg = round1Toward(losing ? startKg - maxChangeKg : startKg + maxChangeKg, startKg);

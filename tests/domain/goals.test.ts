@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { checkWeightGoal, managerGoalInputSchema } from "../../src/domain/goals.ts";
 
-const limits = { maxWeeklyWeightLossPct: 1, maxWeeklyWeightGainPct: 0.25 };
+const limits = {
+  weeklyWeightLossPct: { min: 0.25, default: 0.5, max: 1 },
+  weeklyWeightGainPct: { min: 0.1, default: 0.2, max: 0.25 },
+};
 const today = "2026-01-01";
 
 describe("checkWeightGoal (hand-calculated cases)", () => {
@@ -29,6 +32,18 @@ describe("checkWeightGoal (hand-calculated cases)", () => {
     const result = checkWeightGoal({ startKg: 70, targetKg: 72, today, deadline: "2026-03-12", limits });
     expect(result).toMatchObject({ ok: false, maxWeeklyRatePct: 0.25 });
     expect(result.weeklyRatePct).toBeCloseTo(0.2857, 4);
+  });
+
+  it("accepts a goal slower than the minimum, which is safe, and says it is below the recommended pace", () => {
+    // 80 → 79 kg in 8 weeks: 1.25 % over 8 weeks = 0.156 %/week < 0.25 %
+    const result = checkWeightGoal({ startKg: 80, targetKg: 79, today, deadline: "2026-02-26", limits });
+    expect(result).toMatchObject({ ok: true, weeklyRatePct: 0.1563 });
+    expect(result.ok && result.note).toMatch(/por debajo del ritmo mínimo recomendado \(0.25 %\)/);
+  });
+
+  it("adds no note inside the range", () => {
+    const result = checkWeightGoal({ startKg: 80, targetKg: 76, today, deadline: "2026-02-26", limits });
+    expect(result.ok && result.note).toBeUndefined();
   });
 
   it("accepts keeping the same weight", () => {

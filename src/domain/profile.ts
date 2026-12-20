@@ -31,6 +31,8 @@ export const profileSchema = z
     schedule: z.string().trim().min(1).max(500),
     /** Weekly food budget in euros; the dietitian plans and builds the shopping list within it. */
     weeklyFoodBudgetEur: z.number().min(0).max(1000),
+    /** Whether the user has followed a diet before: the dietitian weighs it for adherence. */
+    hasDietedBefore: z.boolean(),
     /** Other lasting facts that matter for the diet or the training and fit no other field. */
     otherNotes: z.string().trim().min(1).max(1000),
   })
@@ -53,6 +55,7 @@ export const INTERVIEW_FIELDS = [
   "foodPreferences",
   "foodExclusions",
   "weeklyFoodBudgetEur",
+  "hasDietedBefore",
 ] as const satisfies readonly (keyof Profile)[];
 
 /** Applies a partial update: given fields replace the old ones whole, lists included. */

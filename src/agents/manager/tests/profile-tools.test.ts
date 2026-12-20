@@ -1,3 +1,5 @@
+import { profileInput } from "../tools/update-profile.ts";
+import { profileSchema } from "../../../domain/profile.ts";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
@@ -94,5 +96,11 @@ describe("createTools", () => {
       "update_profile",
     ]);
     expect(tools.update_profile.inputSchema).toBeDefined();
+  });
+});
+
+describe("update_profile input", () => {
+  it("offers the model every profile field, so none can be left out of the chat", () => {
+    expect(Object.keys(profileInput.shape).sort()).toEqual(Object.keys(profileSchema.shape).sort());
   });
 });

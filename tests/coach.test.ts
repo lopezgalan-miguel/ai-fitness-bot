@@ -38,6 +38,7 @@ const complete: Profile = {
   foodPreferences: ["legumbres"],
   foodExclusions: [],
   weeklyFoodBudgetEur: 60,
+  hasDietedBefore: false,
 };
 let lines: string[];
 const logger = () => createLogger("debug", (line) => lines.push(line));

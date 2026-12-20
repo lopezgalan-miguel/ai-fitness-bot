@@ -54,7 +54,8 @@ describe("missingProfileFields", () => {
   it("lists every interview field when there is no profile", () => {
     expect(missingProfileFields(null)).toContain("birthDate");
     expect(missingProfileFields(null)).toContain("weeklyFoodBudgetEur");
-    expect(missingProfileFields(null)).toHaveLength(12);
+    expect(missingProfileFields(null)).toContain("hasDietedBefore");
+    expect(missingProfileFields(null)).toHaveLength(13);
   });
 
   it("treats an empty exclusions list as answered", () => {

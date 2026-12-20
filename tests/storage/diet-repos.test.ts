@@ -77,6 +77,19 @@ describe("PlansRepo", () => {
     expect(repo.get(v1.id)?.status).toBe("archived");
   });
 
+  it("retires a plan whatever its status, the active one included, and lists the pending drafts", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const active = repo.saveDraft("diet", content, "Activa");
+    repo.activate(active.id);
+    const draft = repo.saveDraft("diet", content, "Borrador");
+    expect(repo.listDrafts("diet").map((p) => p.id)).toEqual([draft.id]);
+    repo.retire(active.id);
+    repo.retire(draft.id);
+    expect(repo.getActive("diet")).toBeNull();
+    expect(repo.listDrafts("diet")).toEqual([]);
+    expect(repo.get(active.id)?.status).toBe("archived");
+  });
+
   it("archives the drafts made since a moment, for a turn that failed", () => {
     const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
     const before = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));

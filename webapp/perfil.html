@@ -123,6 +123,12 @@
       <input id="schedule" maxlength="500" placeholder="Desayuno 8:00, comida 14:30, cena 21:00">
       <label for="weeklyFoodBudgetEur">Presupuesto semanal para comida <span class="hint">en euros</span></label>
       <input id="weeklyFoodBudgetEur" type="text" inputmode="decimal" autocomplete="off" placeholder="60">
+      <label for="hasDietedBefore">¿Has seguido alguna dieta antes?</label>
+      <select id="hasDietedBefore">
+        <option value="">Elige una opción</option>
+        <option value="yes">Sí</option>
+        <option value="no">No</option>
+      </select>
     </fieldset>
 
     <fieldset>
@@ -188,6 +194,7 @@
       foodExclusions: list("foodExclusions"),
       schedule: text("schedule") || undefined,
       weeklyFoodBudgetEur: number("weeklyFoodBudgetEur"),
+      hasDietedBefore: text("hasDietedBefore") === "" ? undefined : text("hasDietedBefore") === "yes",
       otherNotes: text("otherNotes") || undefined,
     };
     return Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));

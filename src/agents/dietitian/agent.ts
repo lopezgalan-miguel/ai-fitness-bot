@@ -2,6 +2,9 @@ import { fileURLToPath } from "node:url";
 import { isStepCount, ToolLoopAgent, type LanguageModel } from "ai";
 import { systemMessages } from "../shared/model.ts";
 import type { GoalPhases } from "../../domain/goal-phases.ts";
+import { localIsoDate } from "../../domain/dates.ts";
+import { weeklyPace, type Goal } from "../../domain/goals.ts";
+import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
@@ -28,14 +31,43 @@ function phaseSection(goalPhases: GoalPhases | null): Section {
   };
 }
 
+/** The confirmed SMART goals and, worked out by code from today's weight, the weekly pace each still needs. */
+function goalSection(goals: Goal[], profile: Profile | null, today: string): Section {
+  const lines = goals
+    .filter((g) => g.status === "active")
+    .map((g) => {
+      const goal = `${g.metric}: de ${g.startValue} a ${g.targetValue} ${g.unit} antes del ${g.deadline}`;
+      if (g.unit !== "kg") return `- ${goal}.`;
+      const pace = weeklyPace({ startKg: profile?.weightKg ?? g.startValue, targetKg: g.targetValue, today, deadline: g.deadline });
+      return pace.weeks <= 0
+        ? `- ${goal}: el plazo ha vencido.`
+        : `- ${goal}: ritmo necesario ${pace.weeklyRatePct.toFixed(2)} % del peso por semana (${pace.weeklyRateKg} kg).`;
+    });
+  return { title: "Objetivo SMART confirmado", body: lines.length === 0 ? "Sin objetivo confirmado." : lines.join("\n") };
+}
+
+function settingsLine({ energy, settings, settingsReason }: StoredDietPlan): string | null {
+  if (settings === undefined) return null;
+  const energyText =
+    settings.energyPct === null ? "" : `${energy === "surplus" ? "superávit" : "déficit"} ${settings.energyPct} %, `;
+  return (
+    `Valores: ${energyText}proteína ${settings.proteinGPerKg} g/kg, grasa ${settings.fatPctOfCalories} % de las calorías.` +
+    (settingsReason === undefined ? "" : ` Por qué: ${settingsReason}.`)
+  );
+}
+
 function dietSection(plans: PlansRepo): Section {
   const active = plans.getActive("diet");
   const draft = plans.getLatestDraft("diet");
   const lines: string[] = [];
   if (active === null) lines.push("Sin dieta activa.");
   else {
-    const { targets, phase } = active.content as StoredDietPlan;
-    lines.push(`Dieta activa: versión ${active.version} (${phase}), ${targets.targetKcal} kcal al día. Motivo: ${active.reason}.`);
+    const content = active.content as StoredDietPlan;
+    lines.push(
+      `Dieta activa: versión ${active.version} (${content.phase}), ${content.targets.targetKcal} kcal al día. Motivo: ${active.reason}.`,
+    );
+    const values = settingsLine(content);
+    if (values !== null) lines.push(values);
   }
   if (draft !== null && (active === null || draft.version > active.version)) {
     lines.push(`Borrador pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`);
@@ -65,7 +97,12 @@ export function createDietitian(deps: DietitianDeps) {
       });
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
-        sections: [profileSection(deps.profiles.get()), phaseSection(deps.goalPhases.get()), dietSection(deps.plans)],
+        sections: [
+          profileSection(deps.profiles.get()),
+          phaseSection(deps.goalPhases.get()),
+          goalSection(deps.goals.listCurrent(), deps.profiles.get(), localIsoDate(deps.now(), deps.timezone)),
+          dietSection(deps.plans),
+        ],
         now: deps.now(),
         timezone: deps.timezone,
       });

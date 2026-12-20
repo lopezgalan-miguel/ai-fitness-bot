@@ -84,7 +84,7 @@ Reglas:
 
 - La tabla `goals` guarda agente responsable, fase, métrica, valor de partida, valor objetivo, unidad, fecha límite y estado.
 - Un objetivo sin métrica, valor objetivo o fecha límite no se guarda: lo específico, lo medible y lo temporal los exige el esquema.
-- Lo alcanzable se valida contra los límites de `criteria.json`, por ejemplo el ritmo máximo de cambio de peso por semana.
+- Lo alcanzable se valida contra el rango saludable de `criteria.json` para el ritmo semanal de pérdida o ganancia de peso: un ritmo por encima del máximo se rechaza, y uno por debajo del mínimo se acepta con el aviso de que es lento.
 - Lo relevante se garantiza enlazando cada objetivo a la fase activa.
 - Los objetivos los propone el agente y los confirma el usuario; nunca se fijan solos.
 - En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo.
@@ -159,7 +159,7 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 
 | Tabla | Contenido | Reglas |
 | --- | --- | --- |
-| `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios, presupuesto y otros datos | Los campos de lista van en JSON; «otros datos» es un texto libre de hechos duraderos |
+| `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios, presupuesto, si ha seguido dietas antes y otros datos | Los campos de lista van en JSON; «otros datos» es un texto libre de hechos duraderos |
 | `injuries` | Zona, descripción, si está diagnosticada y el diagnóstico que da el usuario, restricciones (movimientos que evitar, límites), estado (`active` o `resolved`), fechas | El bot nunca diagnostica; solo registra lo que cuenta el usuario |
 | `plans` | Tipo (`diet` o `training`), versión, estado (`draft`, `active`, `archived`), contenido JSON, motivo del cambio, fecha | Un solo plan activo por tipo; nunca se sobrescribe, se versiona |
 | `exercises` | Catálogo: nombre canónico, alias, grupo muscular | Evita duplicados por escribir el mismo ejercicio de formas distintas |
@@ -208,6 +208,8 @@ Reglas comunes:
 
 - Los cálculos viven en `src/domain/` como funciones puras con tests. TMB con Mifflin-St Jeor y TDEE con factor de actividad, igual que en Corparex, para que ambos den los mismos números.
 - Los coeficientes (déficit o superávit, gramos de proteína por kg, reparto de grasas e hidratos, tolerancias, rangos de volumen semanal) salen de `config/criteria.json`, nunca del código ni del modelo.
+- Cada criterio de objetivos y de nutrición es un rango saludable: mínimo, valor por defecto y máximo. El dietista elige los valores de cada usuario dentro del rango, según el ritmo que pide su objetivo, si ha seguido dietas antes y lo que favorezca la adherencia, y explica por qué; sin motivo, usa el valor por defecto. El código calcula con esos valores y rechaza cualquiera fuera de rango, sin excepciones, ni con la confirmación del usuario.
+- Cada dieta guarda los valores con que se hizo y su motivo. Al empezar cada turno, el código retira la dieta activa y los borradores con algún valor fuera de los rangos vigentes, o sin valores que comprobar, y el manager avisa al usuario en ese mensaje.
 - `save_plan` recalcula los totales del plan y lo rechaza si se desvía del objetivo más que la tolerancia; devuelve la desviación para que el modelo corrija.
 - `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje.
 - Las herramientas devuelven los errores como datos (`{ ok: false, error }`), no como excepciones, para que el modelo pueda reaccionar.

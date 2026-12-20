@@ -76,6 +76,11 @@ describe("proposeGoal, numbers from code", () => {
     expect(result).toMatchObject({ ok: true, weeklyRatePct: 0.625, weeklyRateKg: 0.5 });
   });
 
+  it("passes on the note when the pace is below the recommended minimum", () => {
+    const result = proposeGoal({ ...deps, turnStartedAt: turn1 }, { targetWeightKg: 79, deadline: "2026-02-26" });
+    expect(result).toMatchObject({ ok: true, note: expect.stringMatching(/por debajo del ritmo mínimo/) });
+  });
+
   it("on an unachievable pace, offers the closest target and the earliest deadline that fit", () => {
     // 80 → 72 kg in 8 weeks with a 1 %/week limit: at most 6.4 kg (→ 73.6 kg),
     // and 10 % needs 10 weeks (→ 2026-03-12).

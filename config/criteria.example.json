@@ -1,23 +1,23 @@
 {
-  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula requerimientos.",
+  "_instrucciones": "Plantilla. Cópiala a config/criteria.json (fuera de git) y rellena los valores. Cada criterio es un rango saludable: min y max son los límites que nunca se cruzan, y default es el valor para el caso medio. El dietista elige el valor de cada usuario dentro del rango, según su objetivo, su plazo y su experiencia con dietas; si no tiene motivo para moverse, usa default. El código rechaza cualquier valor fuera del rango y retira en el acto una dieta que se salga de él. Mientras el archivo falte o no valide, el bot funciona, pero no fija objetivos SMART ni prepara dietas.",
   "goals": {
-    "_maxWeeklyWeightLossPct": "Ritmo máximo de pérdida de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
-    "maxWeeklyWeightLossPct": null,
-    "_maxWeeklyWeightGainPct": "Ritmo máximo de ganancia de peso, en % del peso corporal por semana (mayor que 0, hasta 5).",
-    "maxWeeklyWeightGainPct": null
+    "_weeklyWeightLossPct": "Ritmo de pérdida de peso, en % del peso corporal por semana (mayor que 0, hasta 5). Un objetivo más rápido que max se rechaza; uno más lento que min se acepta con un aviso de que es lento.",
+    "weeklyWeightLossPct": { "min": null, "default": null, "max": null },
+    "_weeklyWeightGainPct": "Ritmo de ganancia de peso, en % del peso corporal por semana (mayor que 0, hasta 5). Igual que el anterior.",
+    "weeklyWeightGainPct": { "min": null, "default": null, "max": null }
   },
   "nutrition": {
-    "_deficitPct": "Calorías por debajo del gasto diario (TDEE) en una fase de déficit, en % (mayor que 0, hasta 50).",
-    "deficitPct": null,
-    "_surplusPct": "Calorías por encima del gasto diario en una fase de superávit, en % (mayor que 0, hasta 50).",
-    "surplusPct": null,
-    "_proteinGPerKg": "Proteína diaria en gramos por kg de peso corporal (mayor que 0, hasta 5).",
-    "proteinGPerKg": null,
-    "_fatPctOfKcal": "Parte de las calorías que viene de la grasa, en %; los hidratos completan el resto (mayor que 0, hasta 80).",
-    "fatPctOfKcal": null,
-    "_kcalTolerancePct": "Desviación máxima de las calorías de un día del plan respecto al objetivo, en % (mayor que 0, hasta 50).",
+    "_calorieDeficitPct": "Déficit calórico en una fase de déficit: calorías por debajo del gasto diario (TDEE), en % (mayor que 0, hasta 50).",
+    "calorieDeficitPct": { "min": null, "default": null, "max": null },
+    "_calorieSurplusPct": "Superávit calórico en una fase de superávit: calorías por encima del gasto diario, en % (mayor que 0, hasta 50).",
+    "calorieSurplusPct": { "min": null, "default": null, "max": null },
+    "_proteinGPerKg": "Proteína diaria, en gramos por kg de peso corporal (mayor que 0, hasta 5).",
+    "proteinGPerKg": { "min": null, "default": null, "max": null },
+    "_fatPctOfCalories": "Grasa: parte de las calorías del día que viene de la grasa, en %; los hidratos completan el resto (mayor que 0, hasta 80).",
+    "fatPctOfCalories": { "min": null, "default": null, "max": null },
+    "_kcalTolerancePct": "Un solo valor, no un rango: cuánto puede desviarse un día del plan de sus calorías objetivo, en % (mayor que 0, hasta 50).",
     "kcalTolerancePct": null,
-    "_macroTolerancePct": "Desviación máxima de cada macronutriente de un día del plan respecto a su objetivo, en % (mayor que 0, hasta 100).",
+    "_macroTolerancePct": "Un solo valor: cuánto puede desviarse cada macronutriente de un día de su objetivo, en % (mayor que 0, hasta 100). También limita las alternativas de un alimento dentro de su grupo de intercambio.",
     "macroTolerancePct": null
   }
 }

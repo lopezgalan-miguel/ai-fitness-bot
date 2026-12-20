@@ -22,6 +22,7 @@ const profile: Profile = {
   foodExclusions: [],
   schedule: "Desayuno 8:00, comida 14:30, cena 21:00",
   weeklyFoodBudgetEur: 60,
+  hasDietedBefore: false,
   otherNotes: "Trabaja a turnos",
 };
 
@@ -57,6 +58,7 @@ describe("profile template (.txt)", () => {
         "Días de entreno": " lunes, Miércoles y vie",
         "Alimentos que no comes": " ninguno",
         "Presupuesto semanal": " 75 €",
+        "Dietas antes": " Sí",
       }),
     );
     expect(errors).toEqual([]);
@@ -70,7 +72,15 @@ describe("profile template (.txt)", () => {
       trainingDays: ["mon", "wed", "fri"],
       foodExclusions: [],
       weeklyFoodBudgetEur: 75,
+      hasDietedBefore: true,
     });
+  });
+
+  it("reads whether the user has dieted before only as yes or no", () => {
+    expect(parseProfileTemplate(template({ "Dietas antes": " no" })).patch).toEqual({ hasDietedBefore: false });
+    const { patch, errors } = parseProfileTemplate(template({ "Dietas antes": " alguna" }));
+    expect(patch).toEqual({});
+    expect(errors).toEqual([expect.stringMatching(/^Dietas antes: «alguna» no es válido/)]);
   });
 
   it("keeps the valid fields and names each wrong one, without guessing", () => {

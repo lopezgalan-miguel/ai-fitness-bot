@@ -1,15 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Criteria } from "../../src/domain/criteria.ts";
 import { ageOn, calculateRequirements } from "../../src/domain/nutrition.ts";
+import { TEST_CRITERIA } from "../helpers/criteria.ts";
 
-const nutrition: Criteria["nutrition"] = {
-  deficitPct: 20,
-  surplusPct: 10,
-  proteinGPerKg: 2,
-  fatPctOfKcal: 25,
-  kcalTolerancePct: 5,
-  macroTolerancePct: 10,
-};
+// Ranges from the fictitious test criteria; every default equals the old fixed value.
+const nutrition = TEST_CRITERIA.nutrition;
 
 // Fictitious profiles. Every expected number is worked out by hand.
 const woman = {
@@ -45,6 +39,7 @@ describe("calculateRequirements", () => {
       proteinG: 122,
       fatG: 60,
       carbsG: 283,
+      settings: { energyPct: null, proteinGPerKg: 2, fatPctOfCalories: 25 },
     });
   });
 
@@ -68,7 +63,70 @@ describe("calculateRequirements", () => {
       proteinG: 180,
       fatG: 67,
       carbsG: 271,
+      settings: { energyPct: 10, proteinGPerKg: 2, fatPctOfCalories: 25 },
     });
+  });
+
+  it("uses the values chosen for this user inside the ranges instead of the defaults", () => {
+    // 2162.149 × 0.85 = 1837.83; protein 2.2·61 = 134.2 g (536.8 kcal); fat 30 % = 551.35 kcal = 61.26 g;
+    // carbs (1837.83 − 536.8 − 551.35)/4 = 187.42 g
+    const result = calculateRequirements({
+      profile: woman,
+      energy: "deficit",
+      criteria: nutrition,
+      settings: { energyPct: 15, proteinGPerKg: 2.2, fatPctOfCalories: 30 },
+      today: "2026-01-15",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      targetKcal: 1838,
+      proteinG: 134,
+      fatG: 61,
+      carbsG: 187,
+      settings: { energyPct: 15, proteinGPerKg: 2.2, fatPctOfCalories: 30 },
+    });
+  });
+
+  it("refuses any value outside the healthy range: no requirements, no diet", () => {
+    const tooDeep = calculateRequirements({
+      profile: woman,
+      energy: "deficit",
+      criteria: nutrition,
+      settings: { energyPct: 30 },
+      today: "2026-01-15",
+    });
+    expect(tooDeep).toEqual({ ok: false, error: "Déficit calórico: 30 % está fuera del rango saludable (10–25 %)." });
+    const both = calculateRequirements({
+      profile: woman,
+      energy: "maintenance",
+      criteria: nutrition,
+      settings: { proteinGPerKg: 3, fatPctOfCalories: 15 },
+      today: "2026-01-15",
+    });
+    expect(both.ok).toBe(false);
+    expect(both.ok ? "" : both.error).toMatch(/Proteína: 3 g\/kg.*Grasa: 15 %/s);
+  });
+
+  it("checks the surplus against its own range", () => {
+    const result = calculateRequirements({
+      profile: man,
+      energy: "surplus",
+      criteria: nutrition,
+      settings: { energyPct: 20 },
+      today: "2026-01-15",
+    });
+    expect(result).toEqual({ ok: false, error: "Superávit calórico: 20 % está fuera del rango saludable (5–15 %)." });
+  });
+
+  it("rejects a deficit or surplus in a maintenance phase", () => {
+    const result = calculateRequirements({
+      profile: woman,
+      energy: "maintenance",
+      criteria: nutrition,
+      settings: { energyPct: 10 },
+      today: "2026-01-15",
+    });
+    expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/mantenimiento/) });
   });
 
   it("names the profile fields it still needs", () => {
@@ -90,7 +148,11 @@ describe("calculateRequirements", () => {
     const result = calculateRequirements({
       profile: woman,
       energy: "deficit",
-      criteria: { ...nutrition, proteinGPerKg: 4, fatPctOfKcal: 60 },
+      criteria: {
+        ...nutrition,
+        proteinGPerKg: { min: 1, default: 4, max: 4 },
+        fatPctOfCalories: { min: 20, default: 60, max: 60 },
+      },
       today: "2026-01-15",
     });
     expect(result).toEqual({ ok: false, error: expect.stringMatching(/hidratos/) });

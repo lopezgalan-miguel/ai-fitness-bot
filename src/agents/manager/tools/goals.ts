@@ -36,7 +36,7 @@ function rejected(deps: GoalToolDeps, reason: string, error: string) {
 export function proposeGoal(
   deps: GoalToolDeps,
   input: unknown,
-): ToolResult<{ goal: Goal; weeklyRatePct: number; weeklyRateKg: number }> {
+): ToolResult<{ goal: Goal; weeklyRatePct: number; weeklyRateKg: number; note?: string }> {
   const parsed = managerGoalInputSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`);
@@ -80,6 +80,7 @@ export function proposeGoal(
       goal: deps.goals.get(id) as Goal,
       weeklyRatePct: check.weeklyRatePct,
       weeklyRateKg: check.weeklyRateKg,
+      ...(check.note === undefined ? {} : { note: check.note }),
     };
   } catch (error) {
     return failed(deps, "propose_goal", error, "No se pudo guardar la propuesta de objetivo.");

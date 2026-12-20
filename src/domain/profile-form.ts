@@ -57,6 +57,8 @@ function choice<T extends string>(names: Record<string, T>) {
   return (raw: string): T | undefined => names[plain(raw)];
 }
 
+const YES_NO: Record<string, boolean> = { si: true, s: true, no: false, n: false };
+
 const SEX: Record<string, "M" | "F"> = { hombre: "M", masculino: "M", h: "M", mujer: "F", femenino: "F", f: "F" };
 const ACTIVITY_ES: Record<(typeof ACTIVITY_LEVELS)[number], string> = {
   sedentary: "sedentaria",
@@ -167,6 +169,13 @@ const FIELDS: Field[] = [
   },
   { key: "schedule", label: "Horarios de comida", hint: "por ejemplo desayuno 8:00, comida 14:30, cena 21:00", read: text, write: writeText },
   { key: "weeklyFoodBudgetEur", label: "Presupuesto semanal", hint: "para comida, en euros", read: number, write: writeNumber },
+  {
+    key: "hasDietedBefore",
+    label: "Dietas antes",
+    hint: "¿has seguido alguna dieta antes? sí o no",
+    read: (raw) => YES_NO[plain(raw).replace(/[.!]+$/, "")],
+    write: (v: boolean) => (v ? "sí" : "no"),
+  },
   {
     key: "otherNotes",
     label: "Otros datos",

@@ -37,6 +37,7 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     activityLevel: "moderate",
     foodExclusions: ["cerdo"],
     weeklyFoodBudgetEur: 60,
+    hasDietedBefore: false,
   });
   const goalPhases = new GoalPhasesRepo(db, USER_ID);
   if (opts.phases !== false) {

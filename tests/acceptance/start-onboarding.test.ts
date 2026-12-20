@@ -35,6 +35,7 @@ const fictitiousProfile = {
   foodPreferences: ["legumbres"],
   foodExclusions: [],
   weeklyFoodBudgetEur: 60,
+  hasDietedBefore: false,
 };
 
 const fictitiousPhases = {
