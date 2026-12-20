@@ -1,6 +1,6 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 18 de diciembre de 2026, revisada el 20 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria y fisioterapeuta)
+Versión del 18 de diciembre de 2026, revisada el 20 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta y decisiones de la fase 3)
 
 ## Objetivo y alcance
 
@@ -47,17 +47,17 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
-| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, `ask_dietitian`, `ask_trainer`, `ask_physio`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
+| Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, objetivos SMART, `ask_dietitian`, `ask_trainer`, `ask_physio`, `activate_plan`, `confirm_injury_restrictions`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
 | Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list`, `generate_pdf` | `knowledge/dietista.md` y `criterios-nutricion.md` |
-| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina, `log_workout`, `log_activity`, historial y progresión, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
-| Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `get_profile`, `record_injury`, `update_injury`, `list_injuries` | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
+| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress`, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
+| Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
 
 Reglas de orquestación:
 
 - El manager lleva la conversación. Los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`, `ask_physio`), con entrada y salida estructuradas, y no conversan entre sí.
 - Hay un solo nivel de delegación: un especialista nunca llama a otro agente.
 - El estado compartido vive en SQLite. Un especialista recibe la petición y lee lo que necesita con sus herramientas; no recibe la conversación entera.
-- Fisioterapeuta y entrenador trabajan juntos a través del estado compartido: las lesiones activas y sus restricciones entran en el contexto del entrenador, y la validación de la rutina rechaza los ejercicios que las incumplen. Si se registra una lesión con una rutina activa, el manager ofrece adaptarla.
+- Fisioterapeuta y entrenador trabajan juntos a través del estado compartido: las lesiones activas y sus restricciones entran en el contexto del entrenador, y la validación de la rutina rechaza los ejercicios que las incumplen. Si se registra una lesión con una rutina activa, la rutina no se retira: el código calcula qué ejercicios chocan, el manager lo ve en su contexto y ofrece adaptarla.
 - Cuando una decisión cruza dos áreas, el manager consulta a los especialistas implicados y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
 - Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER` y `LLM_MODEL_PHYSIO`. Si falta alguno, usa `LLM_MODEL`.
 - Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/`, `trainer/` y `physio/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
@@ -67,8 +67,9 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 
 - Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
-- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista.
-- Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos.
+- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. `/entreno` ni siquiera llama al modelo: el código muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador, y la guarda en el historial para que el manager la vea. Con el perfil incompleto, el formulario sigue teniendo prioridad.
+- Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos. Si en un turno responde con éxito exactamente un especialista, la respuesta lleva su etiqueta; si no responde ninguno o responden varios, la del manager.
+- Red de seguridad del aviso sanitario: si el fisioterapeuta ha respondido en el turno y la respuesta no menciona a un profesional, el código añade la recomendación de acudir a uno. Lo mismo en la respuesta del fisioterapeuta al manager.
 
 ## Objetivos SMART
 
@@ -161,11 +162,11 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | Tabla | Contenido | Reglas |
 | --- | --- | --- |
 | `profile` | Fila única: objetivo, sexo, fecha de nacimiento, altura, peso actual, grasa corporal medida por el usuario (opcional), nivel de actividad, experiencia, días y equipamiento disponibles, preferencias y exclusiones de comida, horarios, presupuesto, si ha seguido dietas antes y otros datos | Los campos de lista van en JSON; «otros datos» es un texto libre de hechos duraderos |
-| `injuries` | Zona, descripción, si está diagnosticada y el diagnóstico que da el usuario, restricciones (movimientos que evitar, límites), estado (`active` o `resolved`), fechas | El bot nunca diagnostica; solo registra lo que cuenta el usuario |
+| `injuries` | Zona, descripción, si está diagnosticada y el diagnóstico que da el usuario, restricciones (patrones de movimiento y grupos musculares que evitar, de listas cerradas, y matices en texto libre), si el usuario las ha confirmado, estado (`active` o `resolved`), fechas | El bot nunca diagnostica; solo registra lo que cuenta el usuario. Las restricciones se aplican desde que se registran, aunque estén pendientes de confirmar; cambiarlas las devuelve a pendientes |
 | `plans` | Tipo (`diet` o `training`), versión, estado (`draft`, `active`, `archived`), contenido JSON, motivo del cambio, fecha | Un solo plan activo por tipo; nunca se sobrescribe, se versiona |
-| `exercises` | Catálogo: nombre canónico, alias, grupo muscular | Evita duplicados por escribir el mismo ejercicio de formas distintas |
-| `workout_sessions` | Fecha, día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
-| `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg, RPE o RIR opcional | Una fila por serie |
+| `exercises` | Catálogo: nombre canónico, alias, grupo muscular principal, grupos secundarios, patrones de movimiento y origen (`seed` o `user`) | Evita duplicados por escribir el mismo ejercicio de formas distintas: ni un nombre ni un alias se repiten |
+| `workout_sessions` | Fecha local (Europe/Madrid), día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
+| `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg (vacía si es con el peso corporal), RIR opcional | Una fila por serie |
 | `meals` | Fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada | Solo cuentan en los totales las confirmadas |
 | `checkins` | Fecha, respuestas, resumen de la semana, ajustes propuestos y aceptados | Uno por semana |
 | `reminders` | Tipo, expresión cron, texto, activo, última ejecución | El programador las carga al arrancar |
@@ -184,6 +185,7 @@ El equipo de agentes añade estos datos:
 - `goal_phases` guarda el objetivo final y sus fases, con la fase activa.
 - `foods_own` añade un precio por kilo opcional y el grupo de intercambio de cada alimento.
 - `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración e intensidad.
+- El catálogo inicial de ejercicios vive en `config/exercises.seed.json`, fuera de git, con plantilla `config/exercises.seed.example.json` en el repositorio; lo escribe Miguel. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade por chat.
 - `documents` guarda los PDF generados: tipo, versión del plan y fecha.
 
 ## Herramientas del agente
@@ -197,7 +199,12 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `save_plan` | Valida un plan de dieta o de rutina y lo guarda como borrador | Sí |
 | `activate_plan` | Activa un borrador y archiva el plan anterior | Sí, con confirmación |
 | `get_active_plan` | Devuelve el plan activo de un tipo | No |
-| `log_workout` | Guarda una sesión con sus series | Sí |
+| `ask_dietitian`, `ask_trainer`, `ask_physio` | El manager delega una petición en un especialista y recibe su respuesta | Según el especialista |
+| `confirm_injury_restrictions` | Confirma las restricciones de una lesión que el usuario vio en un mensaje anterior | Sí, con confirmación |
+| `find_exercise`, `add_exercise` | Busca un ejercicio en el catálogo por nombre o alias, y añade uno nuevo | Sí |
+| `log_workout` | Guarda una sesión con sus series, la compara con la anterior de cada ejercicio y sugiere la carga de la siguiente | Sí |
+| `log_activity` | Guarda una sesión de otra modalidad: tipo, duración e intensidad | Sí |
+| `record_injury`, `update_injury`, `list_injuries` | Registra una lesión con sus restricciones, la cambia o la da por resuelta, y las lista | Sí |
 | `get_workout_history`, `get_exercise_progress` | Consulta sesiones y la evolución de un ejercicio | No |
 | `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza | No |
 | `log_meal`, `get_meals` | Guarda una comida y consulta comidas con totales por día o rango | Sí |
@@ -212,7 +219,8 @@ Reglas comunes:
 - Cada criterio de objetivos y de nutrición es un rango saludable: mínimo, valor por defecto y máximo. El dietista elige los valores de cada usuario dentro del rango, según el ritmo que pide su objetivo, si ha seguido dietas antes y lo que favorezca la adherencia, y explica por qué; sin motivo, usa el valor por defecto. El código calcula con esos valores y rechaza cualquiera fuera de rango, sin excepciones, ni con la confirmación del usuario. Además, un déficit nunca quita al gasto diario más kcal que `maxDailyDeficitKcal` ni deja las calorías por debajo de `minDailyKcal` (el mínimo para adultos, por sexo), sea cual sea su %: si se pasa, el código dice el % más profundo que admite ese gasto. La proteína se calcula sobre un peso de referencia: el real, salvo con obesidad, en que se usa el peso que daría `bodyComposition.obesityBmi`. Si el usuario trae su propia medición de grasa corporal (`bodyFatPct`, opcional), decide ella si hay obesidad, con los umbrales por sexo de `obesityBodyFatPct`, porque el IMC no distingue el músculo de la grasa. El bot es solo para adultos: el perfil rechaza una fecha de nacimiento de menor de 18 años y el cálculo no hace dietas para menores.
 - Cada dieta guarda los valores con que se hizo y su motivo. Al empezar cada turno, el código retira la dieta activa y los borradores con algún valor fuera de los rangos vigentes, o sin valores que comprobar, y el manager avisa al usuario en ese mensaje.
 - `save_plan` recalcula los totales del plan y lo rechaza si se desvía del objetivo más que la tolerancia; devuelve la desviación para que el modelo corrija.
-- `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje.
+- `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje. Una rutina se vuelve a comprobar contra las lesiones activas al activarla: si choca con una registrada después del borrador, se rechaza con el detalle.
+- Si un turno falla, sus borradores de dieta o de rutina se descartan, porque el usuario no los ha visto; las lesiones registradas en él se conservan: proteger va primero.
 - Las herramientas devuelven los errores como datos (`{ ok: false, error }`), no como excepciones, para que el modelo pueda reaccionar.
 - Toda entrada se valida con Zod y cada llamada queda registrada con su resultado.
 
@@ -329,23 +337,27 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 1. El manager delega en el entrenador con `ask_trainer`.
 2. Con la fase activa, la experiencia, los días y el equipamiento, el entrenador propone la distribución semanal: sesiones de fuerza y de otras modalidades, ejercicios, series, rango de repeticiones y criterio de progresión.
-3. `save_plan` valida el esquema y el volumen semanal por grupo muscular frente a los rangos de `criteria.json`.
-4. Confirmación del usuario, `activate_plan` y envío del PDF de la rutina.
+3. `save_plan` valida el esquema, la entrevista, que todos los ejercicios estén en el catálogo, las restricciones de las lesiones activas y el volumen semanal por grupo muscular frente a `training.weeklySetsPerMuscleGroup` de `criteria.json`.
+4. Volumen: solo cuenta el grupo principal de cada ejercicio (una serie es una serie de ese grupo). Por encima del máximo se rechaza; por debajo del mínimo se acepta con una nota de volumen bajo; un grupo sin series no se comprueba, porque la fase puede no trabajarlo.
+5. Un día de la rutina puede llevar día de la semana; si ningún día lo lleva, los días rotan en orden. `/entreno` usa esa regla para mostrar la sesión de hoy: el día de la semana local o el siguiente a la última sesión registrada.
+6. Confirmación del usuario, `activate_plan` y envío del PDF de la rutina.
 
 ### Lesiones
 
 1. El usuario cuenta una lesión ya diagnosticada o una molestia sin diagnosticar; el manager delega en el fisioterapeuta con `ask_physio`.
 2. El fisioterapeuta recomienda siempre acudir a un profesional sanitario, con más insistencia si no hay diagnóstico o hay señales de alarma. Esa regla vive en su prompt fijo, no se añade en cada mensaje.
-3. Nunca diagnostica: registra con `record_injury` lo que cuenta el usuario y propone restricciones según los criterios de Miguel, que el usuario confirma.
-4. El entrenador ve las lesiones activas y sus restricciones; si hay una rutina activa, el manager ofrece adaptarla.
-5. Cuando el usuario dice que está recuperado, `update_injury` la marca como resuelta.
+3. Nunca diagnostica: registra con `record_injury` lo que cuenta el usuario y propone restricciones según los criterios de Miguel. Las restricciones son datos de listas cerradas (patrones de movimiento como la carga axial o el golpeo, y grupos musculares), para que el código pueda rechazar los ejercicios que las incumplen; los matices van en texto libre.
+4. Las restricciones se aplican desde que se registran. El manager se las presenta al usuario y, solo si las confirma en su mensaje siguiente, las fija con `confirm_injury_restrictions`. Si cambian, vuelven a quedar pendientes.
+5. El entrenador ve las lesiones activas y sus restricciones; si hay una rutina activa que choca con ellas, el manager lo ve en su contexto y ofrece adaptarla. Registrar un entreno con un ejercicio restringido no se rechaza: devuelve un aviso.
+6. Cuando el usuario dice que está recuperado, `update_injury` la marca como resuelta.
 
 ### Registro de entreno
 
 1. El usuario escribe en texto libre, por ejemplo «press banca 4x8 con 80».
-2. El agente normaliza el ejercicio contra el catálogo y pregunta solo si hay ambigüedad.
-3. `log_workout` guarda la sesión y las series.
-4. La respuesta compara con la última sesión del mismo ejercicio y da la carga sugerida para la siguiente.
+2. El manager se lo pasa al entrenador, que normaliza el ejercicio contra el catálogo y pregunta solo si hay ambigüedad; si es un ejercicio nuevo y está claro, lo añade al catálogo.
+3. `log_workout` guarda la sesión y las series, en la fecha local de Europe/Madrid. Artes marciales, cardio y otras modalidades van con `log_activity`.
+4. La respuesta compara con la última sesión del mismo ejercicio (serie más pesada y volumen) y da la carga sugerida para la siguiente, ambas calculadas por código.
+5. Progresión doble: si todas las series a la carga de trabajo llegan al tope del rango de repeticiones, la carga sube `training.progression.upperBodyIncrementKg` o `lowerBodyIncrementKg` (tren inferior: glúteos, cuádriceps, isquiotibiales y gemelos) y se vuelve al mínimo del rango; si no, misma carga y una repetición más. El rango es el de la rutina activa para ese ejercicio o, si no está en ella, `training.progression.defaultRepRange`. Sin carga, solo cuentan las repeticiones.
 
 ### Comida por foto
 
@@ -380,12 +392,14 @@ El comportamiento del agente se define en archivos de texto que Miguel edita sin
 | `knowledge/persona.md` | Rol, tono directo, español, respuestas cortas para móvil, formato compatible con Telegram | Claude Code propone, Miguel revisa |
 | `knowledge/manager.md` | La voz del manager, que es quien habla con el usuario: personalidad, forma de hablar y cómo acompaña. No cambia las reglas de `persona.md` ni los números | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-nutricion.md` | Criterios cualitativos de Miguel como dietista | Miguel |
+| `knowledge/entrenador.md` | Papel del entrenador | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-entrenamiento.md` | Criterios cualitativos de Miguel como entrenador | Miguel |
 | `knowledge/fisioterapeuta.md` | Papel del fisioterapeuta y aviso sanitario | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-fisioterapia.md` | Criterios cualitativos de Miguel ante lesiones y molestias | Miguel |
-| `config/criteria.json` | Coeficientes numéricos que usa `src/domain/` | Miguel |
+| `config/criteria.json` | Coeficientes numéricos que usa `src/domain/`, también los de entrenamiento: series semanales por grupo muscular e incrementos y rango de repeticiones de la progresión (sección `training`) | Miguel |
+| `config/exercises.seed.json` | Catálogo inicial de ejercicios: nombre, alias, grupos y patrones de movimiento | Miguel |
 
-Claude Code entrega plantillas `.example` de los archivos de criterios y de `criteria.json`, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
+Claude Code entrega plantillas `.example` de los archivos de criterios, de `criteria.json` y de las listas iniciales de alimentos y de ejercicios, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
 
 Contexto de cada turno, en este orden:
 
@@ -452,8 +466,8 @@ El código se publica en un repositorio público de GitHub; los datos, los secre
 | --- | --- |
 | Código, tests, `Dockerfile`, `docker-compose.yml` | `data/` (SQLite, copias, exportaciones) |
 | `.env.example` sin valores | `.env` |
-| `config/criteria.example.json` | `config/criteria.json` |
-| `knowledge/persona.md` y plantillas `criterios-*.example.md` | `knowledge/criterios-nutricion.md` y `knowledge/criterios-entrenamiento.md` |
+| `config/criteria.example.json`, `config/foods.seed.example.json`, `config/exercises.seed.example.json` | `config/criteria.json`, `config/foods.seed.json`, `config/exercises.seed.json` |
+| `knowledge/persona.md` y plantillas `criterios-*.example.md` | `knowledge/criterios-nutricion.md`, `knowledge/criterios-entrenamiento.md` y `knowledge/criterios-fisioterapia.md` |
 | `README.md`, `LICENSE`, `SPEC.md`, `AGENTS.md` | Logs y cualquier captura con datos reales |
 
 Reglas para mantenerlo limpio:
@@ -484,6 +498,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `TELEGRAM_BOT_TOKEN` | Token que entrega BotFather |
 | `TELEGRAM_ALLOWED_USER_ID` | ID numérico de Telegram de Miguel |
 | `LLM_MODEL` | Proveedor y modelo de texto; valor inicial: Claude Sonnet 5.5 (claude-sonnet-5-5) |
+| `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO` | Modelo de cada agente, opcional; si falta, se usa `LLM_MODEL` |
 | `LLM_VISION_MODEL` | Modelo para las fotos, vacío al inicio; si falta, se usa `LLM_MODEL` |
 | Clave del proveedor | Clave de API de Anthropic, creada en la organización de Claude Console vinculada al plan Max de Miguel, que incluye 100 $ de crédito mensual. El crédito no se acumula y, al agotarse, las peticiones se paran hasta el ciclo siguiente: el bot debe avisar al usuario en ese caso |
 | `TZ` | `Europe/Madrid` |
@@ -536,6 +551,7 @@ Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 - [ ] Límites de `criteria.json` para validar que un objetivo es alcanzable, como el ritmo máximo de cambio de peso. Antes de la fase 1.
 - [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2.
 - [ ] Lista inicial de alimentos comunes para `foods.seed.json`, con su precio por kilo y su grupo de intercambio. Durante la fase 2.
+- [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3.
 - [ ] Presupuesto semanal de comida. Antes de la fase 2.
 - [ ] Diseño y cabecera de los PDF. Antes de la fase 4.
 - [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 6.

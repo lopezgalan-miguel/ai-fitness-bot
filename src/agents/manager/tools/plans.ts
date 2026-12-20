@@ -3,44 +3,56 @@ import { z } from "zod";
 import type { Logger } from "../../../logger.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
 import type { DietitianAnswer } from "../../dietitian/agent.ts";
-import { isCreditExhausted } from "../../shared/errors.ts";
 import type { ToolResult } from "../../shared/types.ts";
+import { routineConflicts, type Exercise, type RoutinePlan } from "../../../domain/training.ts";
+import type { ExercisesRepo } from "../../../storage/repos/exercises-repo.ts";
+import type { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
+import type { StoredRoutinePlan } from "../../trainer/tools/index.ts";
+import { askSpecialist } from "./specialists.ts";
 
 export type PlanToolDeps = {
   plans: PlansRepo;
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
+  /** Active injuries and the exercise catalog: a routine that clashes with an injury is never activated. */
+  injuries: InjuriesRepo;
+  exercises: ExercisesRepo;
   logger: Logger;
   /** When the current turn began: a draft made before it is one the user has already seen. */
   turnStartedAt: Date;
 };
 
-export async function askDietitian(
+export function askDietitian(
   deps: PlanToolDeps,
   input: { request?: unknown; generic?: unknown },
 ): Promise<ToolResult<DietitianAnswer>> {
-  const request = typeof input.request === "string" ? input.request.trim() : "";
-  if (request === "") {
-    deps.logger.info("tool_called", { tool: "ask_dietitian", ok: false });
-    return { ok: false, error: "Escribe la petición para el dietista con los datos que necesite." };
-  }
-  try {
-    const answer = await deps.dietitian.ask(request, { generic: input.generic === true });
-    deps.logger.info("tool_called", { tool: "ask_dietitian", ok: true, draft: answer.draftPlanId !== null });
-    return { ok: true, ...answer };
-  } catch (error) {
-    deps.logger.error("tool_failed", { tool: "ask_dietitian", error: (error as Error).name, detail: (error as Error).message });
-    return {
-      ok: false,
-      error: isCreditExhausted(error)
-        ? "Se ha agotado el crédito del modelo de lenguaje: el dietista no puede responder hasta que se renueve."
-        : "El dietista no ha podido responder ahora. Díselo al usuario y que lo intente en un momento.",
-    };
-  }
+  return askSpecialist(deps, {
+    tool: "ask_dietitian",
+    name: "dietista",
+    request: input.request,
+    ask: (request) => deps.dietitian.ask(request, { generic: input.generic === true }),
+    logged: (answer) => ({ draft: answer.draftPlanId !== null }),
+  });
+}
+
+/** The exercises of a routine that clash with the active injuries, by code, one line each. */
+export function routineInjuryConflicts(
+  deps: Pick<PlanToolDeps, "injuries" | "exercises">,
+  plan: RoutinePlan,
+): string[] {
+  const injuries = deps.injuries.listActive().map((i) => ({ id: i.id, zone: i.zone, restrictions: i.restrictions }));
+  if (injuries.length === 0) return [];
+  const catalog = (name: string): Exercise | null => deps.exercises.byKey(name);
+  return routineConflicts(plan, catalog, injuries).map(
+    (c) => `${c.day}: ${c.exercise} choca con la lesión de ${c.zone} (id ${c.injuryId}): ${c.reasons.join("; ")}`,
+  );
 }
 
 const planView = (plan: StoredPlan) => ({ id: plan.id, type: plan.type, version: plan.version, reason: plan.reason });
 
-/** Activates the latest draft, only if it was made in an earlier turn: the user saw it and said yes. */
+/**
+ * Activates the latest draft, only if it was made in an earlier turn: the user saw it and said yes.
+ * A routine is checked again against the active injuries.
+ */
 export function activatePlan(deps: PlanToolDeps, input: { planId?: unknown }): ToolResult<{ plan: ReturnType<typeof planView> }> {
   const reject = (reason: string, error: string) => {
     deps.logger.info("tool_called", { tool: "activate_plan", ok: false, reason });
@@ -57,6 +69,17 @@ export function activatePlan(deps: PlanToolDeps, input: { planId?: unknown }): T
         "same_turn",
         "El borrador se acaba de crear: preséntaselo al usuario y espera a que lo confirme en su siguiente mensaje.",
       );
+    }
+    if (plan.type === "training") {
+      // An injury recorded after the draft was saved: its restrictions apply all the same.
+      const conflicts = routineInjuryConflicts(deps, (plan.content as StoredRoutinePlan).plan);
+      if (conflicts.length > 0) {
+        return reject(
+          "injuries",
+          "No se puede activar: la rutina choca con las restricciones de lesiones activas (se aplican aunque no estén " +
+            `confirmadas). ${conflicts.join(". ")}. Explícaselo al usuario y pide al entrenador que la adapte.`,
+        );
+      }
     }
     deps.plans.activate(plan.id, deps.turnStartedAt);
     deps.logger.info("tool_called", { tool: "activate_plan", ok: true, type: plan.type });

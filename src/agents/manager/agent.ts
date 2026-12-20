@@ -13,6 +13,14 @@ import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { DietitianAnswer } from "../dietitian/agent.ts";
 import type { StoredDietPlan } from "../dietitian/tools/index.ts";
+import { withProfessionalAdvice, type PhysioAnswer } from "../physio/agent.ts";
+import type { TrainerAnswer } from "../trainer/agent.ts";
+import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
+import { describeRestrictions } from "../../domain/injuries.ts";
+import { DAY_ES } from "../../domain/profile-form.ts";
+import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
+import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
+import { routineInjuryConflicts } from "./tools/plans.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -104,9 +112,58 @@ export function planSection(plans: PlansRepo): Section {
   if (draft !== null && (active === null || draft.version > active.version)) {
     lines.push(`Borrador de dieta pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`);
   }
-  lines.push("Rutina: llega con el entrenador.");
+  const routine = plans.getActive("training");
+  if (routine === null) lines.push("Sin rutina activa.");
+  else {
+    const { plan, phase, generic } = routine.content as StoredRoutinePlan;
+    const days = plan.days.map((d) => (d.weekday === undefined ? d.name : `${d.name} (${DAY_ES[d.weekday]})`));
+    lines.push(
+      `Rutina activa: versión ${routine.version} (${phase}), días: ${days.join(", ")}` +
+        (generic === true ? ". Genérica: se hizo antes de terminar la entrevista." : "."),
+    );
+  }
+  const routineDraft = plans.getLatestDraft("training");
+  if (routineDraft !== null && (routine === null || routineDraft.version > routine.version)) {
+    lines.push(
+      `Borrador de rutina pendiente de confirmar: plan ${routineDraft.id}, versión ${routineDraft.version}. Motivo: ${routineDraft.reason}.`,
+    );
+  }
   return { title: "Plan activo", body: lines.join("\n") };
 }
+
+/**
+ * Active injuries with their restrictions and whether the user confirmed them and, computed by code,
+ * the exercises of the active routine that clash with them, so the manager offers to adapt it.
+ */
+export function injuriesSection(injuries: InjuriesRepo, plans: PlansRepo, exercises: ExercisesRepo): Section {
+  const active = injuries.listActive();
+  if (active.length === 0) return { title: "Lesiones", body: "Sin lesiones activas." };
+  const lines = active.map(
+    (i) =>
+      `- ${i.zone} (id ${i.id}): ${i.description}. Restricciones: ${describeRestrictions(i.restrictions)}. ` +
+      (i.restrictionsConfirmed
+        ? "Confirmadas por el usuario."
+        : "Pendientes de confirmar por el usuario; se aplican ya."),
+  );
+  const routine = plans.getActive("training");
+  if (routine !== null) {
+    const conflicts = routineInjuryConflicts({ injuries, exercises }, (routine.content as StoredRoutinePlan).plan);
+    if (conflicts.length > 0) {
+      lines.push(
+        "La rutina activa choca con lesiones activas; ofrece al usuario pedir al entrenador que la adapte:",
+        ...conflicts.map((c) => `- ${c}.`),
+      );
+    }
+  }
+  return { title: "Lesiones", body: lines.join("\n") };
+}
+
+/** The specialists whose answer reached the manager, by tool. */
+const SPECIALIST_TOOLS: Record<string, Speaker> = {
+  ask_dietitian: "dietitian",
+  ask_trainer: "trainer",
+  ask_physio: "physio",
+};
 
 export type AgentDeps = {
   model: LanguageModel;
@@ -115,8 +172,12 @@ export type AgentDeps = {
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
   plans: PlansRepo;
+  injuries: InjuriesRepo;
+  exercises: ExercisesRepo;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
+  trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
+  physio: { ask(request: string): Promise<PhysioAnswer> };
   /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
   criteria: Criteria | null;
   knowledge: AgentKnowledge;
@@ -137,7 +198,8 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, plans, dietitian, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, criteria, knowledge, logger } = deps;
+  const { dietitian, trainer, physio } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
 
@@ -146,7 +208,20 @@ export function createAgent(deps: AgentDeps): Agent {
       const startedAt = Date.now();
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
-      const tools = createTools({ profiles, goalPhases, goals, plans, dietitian, criteria, logger, turnStartedAt });
+      const tools = createTools({
+        profiles,
+        goalPhases,
+        goals,
+        plans,
+        injuries,
+        exercises,
+        dietitian,
+        trainer,
+        physio,
+        criteria,
+        logger,
+        turnStartedAt,
+      });
       // A diet outside the author's healthy ranges never continues: it goes before the model sees it.
       const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger, profiles.get()?.sex);
       await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
@@ -161,6 +236,7 @@ export function createAgent(deps: AgentDeps): Agent {
           goalsSection(goals.listCurrent(), criteria !== null),
           onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
           planSection(plans),
+          injuriesSection(injuries, plans, exercises),
           ...(retired.length === 0
             ? []
             : [
@@ -190,7 +266,8 @@ export function createAgent(deps: AgentDeps): Agent {
       try {
         result = await agent.generate({ messages: buildMessages(history, text) });
       } catch (error) {
-        // The turn is not stored, so the user never saw what it proposed.
+        // The turn is not stored, so the user never saw what it proposed. Injuries recorded in it stay:
+        // their restrictions protect from the start, and they are confirmed in a later turn.
         goals.withdrawProposalsSince(turnStartedAt);
         plans.discardDraftsSince(turnStartedAt);
         throw error;
@@ -220,10 +297,20 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // The final step can be empty after a tool call even though an earlier step wrote the answer.
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
-      const dietitianAnswered = result.steps.some((step) =>
-        step.toolResults.some((r) => r.toolName === "ask_dietitian" && (r.output as { ok?: boolean }).ok === true),
+      // The label: the specialist who answered, if exactly one did; the manager otherwise.
+      const answered = new Set(
+        result.steps.flatMap((step) =>
+          step.toolResults
+            .filter((r) => r.toolName in SPECIALIST_TOOLS && (r.output as { ok?: boolean }).ok === true)
+            .map((r) => SPECIALIST_TOOLS[r.toolName] as Speaker),
+        ),
       );
-      return { text: reply ?? INCOMPLETE_TURN_REPLY, speaker: dietitianAnswered ? "dietitian" : "manager" };
+      const final = reply ?? INCOMPLETE_TURN_REPLY;
+      return {
+        // Safety net: a turn where the physio answered always recommends seeing a professional.
+        text: answered.has("physio") ? withProfessionalAdvice(final) : final,
+        speaker: answered.size === 1 ? ([...answered][0] as Speaker) : "manager",
+      };
     },
   };
 }

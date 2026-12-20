@@ -8,6 +8,7 @@ import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { createTools, getProfile, updateProfile, type ToolDeps } from "../tools/index.ts";
+import { idleTrainingTeam } from "../../../../tests/helpers/team.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -80,6 +81,7 @@ describe("createTools", () => {
       goalPhases: new GoalPhasesRepo(db, USER_ID),
       goals: new GoalsRepo(db, USER_ID),
       plans: new PlansRepo(db, USER_ID),
+      ...idleTrainingTeam(db, USER_ID),
       dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
       turnStartedAt: new Date(),
@@ -87,7 +89,10 @@ describe("createTools", () => {
     expect(Object.keys(tools).sort()).toEqual([
       "activate_plan",
       "ask_dietitian",
+      "ask_physio",
+      "ask_trainer",
       "confirm_goal",
+      "confirm_injury_restrictions",
       "get_goal_phases",
       "get_goals",
       "get_profile",

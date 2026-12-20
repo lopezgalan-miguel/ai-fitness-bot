@@ -6,7 +6,12 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 2 (dietista): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, el manager delega la nutrición en un dietista. El dietista calcula los requerimientos, compone la dieta semanal con alimentos de datos (los tuyos, USDA y Open Food Facts), la valida por código contra tus tolerancias y tu presupuesto, y prepara la lista de la compra con su coste aproximado. Si la entrevista no está completa, el bot lo avisa y ofrece una dieta genérica. Una dieta solo se activa cuando el usuario la confirma. El entrenador y el fisioterapeuta llegan en la fase siguiente. El diseño completo está en [`SPEC.md`](SPEC.md).
+Fase 3 (entrenador y fisioterapeuta): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, y del dietista de la fase 2, el manager delega en dos especialistas más.
+
+- El entrenador prepara la rutina de la fase activa con ejercicios de tu catálogo y la valida por código: volumen semanal por grupo muscular dentro de tus rangos y sin ejercicios que choquen con una lesión activa. Registra los entrenos en texto libre («press banca 4x8 con 80») y las sesiones de otras modalidades, como las artes marciales; compara cada ejercicio con la sesión anterior y sugiere la carga de la siguiente, todo calculado por código. `/entreno` muestra la sesión que toca hoy sin llamar al modelo.
+- El fisioterapeuta registra lesiones y molestias, nunca diagnostica y recomienda siempre acudir a un profesional sanitario. Propone restricciones (movimientos y grupos musculares que evitar) que se aplican desde ese momento y que confirmas en el mensaje siguiente; si chocan con la rutina activa, el manager ofrece adaptarla.
+
+Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rutina genérica. Un plan solo se activa cuando lo confirmas. El diseño completo está en [`SPEC.md`](SPEC.md).
 
 ## Qué hará
 
@@ -49,7 +54,7 @@ Requisitos: Docker con Docker Compose.
    - `LLM_MODEL`, con el formato `proveedor:modelo`; por ejemplo `anthropic:claude-sonnet-5-5`. Los proveedores disponibles son `anthropic`, `openai` y `google`, y cambiar de uno a otro no exige tocar código.
    - La clave del proveedor elegido: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GOOGLE_GENERATIVE_AI_API_KEY`.
 
-   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN` y `LLM_MODEL_TRAINER`; si falta alguno, usa `LLM_MODEL`.
+   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER` y `LLM_MODEL_PHYSIO`; si falta alguno, usa `LLM_MODEL`.
 
    Opcionales, para las fuentes externas de alimentos y precios:
 
@@ -73,12 +78,16 @@ Requisitos: Docker con Docker Compose.
    ```sh
    cp config/criteria.example.json config/criteria.json
    cp config/foods.seed.example.json config/foods.seed.json
+   cp config/exercises.seed.example.json config/exercises.seed.json
    cp knowledge/criterios-nutricion.example.md knowledge/criterios-nutricion.md
    cp knowledge/criterios-entrenamiento.example.md knowledge/criterios-entrenamiento.md
+   cp knowledge/criterios-fisioterapia.example.md knowledge/criterios-fisioterapia.md
    ```
 
-   - `config/criteria.json` lleva tus criterios como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni calcula dietas, y lo avisa en el log al arrancar (`criteria_unavailable`).
+   - `config/criteria.json` lleva tus criterios como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. La sección `training` lleva el rango de series semanales por grupo muscular y la progresión: kg que se suben en tren superior y en tren inferior, y el rango de repeticiones por defecto. Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni valida dietas ni rutinas, y lo avisa en el log al arrancar (`criteria_unavailable`). Ojo al actualizar desde la fase 2: un `criteria.json` sin la sección `training` ya no valida; cópiala de la plantilla y rellénala.
    - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
+   - `config/exercises.seed.json` es tu catálogo de ejercicios: nombre, alias, grupo muscular principal, grupos secundarios y patrones de movimiento (las listas válidas están en la plantilla). Los patrones permiten al código rechazar los ejercicios que incumplen una lesión. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade hablando con el bot (`exercises_seed_loaded` o `exercises_seed_unavailable` en el log).
+   - `knowledge/criterios-fisioterapia.md` recoge cómo quieres que el fisioterapeuta trate las lesiones y molestias y qué restricciones propone en cada caso.
 
 6. Arranca el servicio:
 
@@ -90,7 +99,7 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md` (papel del dietista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 

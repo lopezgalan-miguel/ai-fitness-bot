@@ -9,6 +9,10 @@ import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { createLogger } from "../src/logger.ts";
 import { openDatabase } from "../src/storage/db.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
+import { MessageRepo } from "../src/storage/repos/message-repo.ts";
+import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
+import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
+import type { RoutinePlan } from "../src/domain/training.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -21,6 +25,7 @@ const msg = (text: string): IncomingMessage => ({
 });
 
 let settings: SettingsRepo;
+let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; timezone: string; now: () => Date };
 let profiles: ProfileRepo;
 const FORM_URL = "https://example.org/perfil.html";
 
@@ -53,24 +58,32 @@ beforeEach(() => {
   profiles = new ProfileRepo(db, USER_ID);
   profiles.save(complete);
   lines = [];
+  // Thursday 15 January 2026, midday in Madrid.
+  training = {
+    messages: new MessageRepo(db, USER_ID),
+    plans: new PlansRepo(db, USER_ID),
+    workouts: new WorkoutsRepo(db, USER_ID),
+    timezone: "Europe/Madrid",
+    now: () => new Date("2026-01-15T12:00:00Z"),
+  };
 });
 
 describe("createCoachHandler", () => {
   it("passes the text to the agent and returns its reply", async () => {
     noticeAlreadyShown();
-    const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("hola"))).toEqual({ text: `${M}respuesta a hola` });
   });
 
   it("shows the health notice on the first /start only, also after a restart", async () => {
-    const first = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const first = createCoachHandler({ ...training, agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await first(msg("/start"))).toEqual({ text: `${START_DISCLAIMER}\n\n${M}respuesta a /start` });
-    const afterRestart = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const afterRestart = createCoachHandler({ ...training, agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await afterRestart(msg("/start"))).toEqual({ text: `${M}respuesta a /start` });
   });
 
   it("shows the health notice on the first message of any kind, not only on /start", async () => {
-    const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("hola"))).toEqual({ text: `${START_DISCLAIMER}\n\n${M}respuesta a hola` });
     expect(await handler(msg("/startx"))).toEqual({ text: `${M}respuesta a /startx` });
     expect(await handler(msg("/start"))).toEqual({ text: `${M}respuesta a /start` });
@@ -83,7 +96,7 @@ describe("createCoachHandler", () => {
         throw new Error("boom");
       },
     };
-    const handler = createCoachHandler({ agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("texto-privado"))).toEqual({ text: GENERIC_ERROR_REPLY });
     expect(lines.map((l) => JSON.parse(l).msg)).toContain("turn_failed");
     expect(lines.join("")).not.toContain("texto-privado");
@@ -92,7 +105,7 @@ describe("createCoachHandler", () => {
   it("labels the reply with the specialist that prepared it", async () => {
     noticeAlreadyShown();
     const agent: Agent = { runTurn: async () => ({ text: "Dieta lista.", speaker: "dietitian" }) };
-    const handler = createCoachHandler({ agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     expect(await handler(msg("dieta"))).toEqual({ text: "🥗 Dietista\nDieta lista." });
   });
 
@@ -106,7 +119,7 @@ describe("createCoachHandler", () => {
         return { text, speaker: "manager" };
       },
     };
-    const handler = createCoachHandler({ agent: slowAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent: slowAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     await Promise.all([handler(msg("uno")), handler(msg("dos"))]);
     expect(events).toEqual(["start uno", "end uno", "start dos", "end dos"]);
   });
@@ -116,7 +129,7 @@ describe("profile form", () => {
   const turns: string[] = [];
   const spyAgent: Agent = { runTurn: async (text) => (turns.push(text), { text: "Resumen y fases.", speaker: "manager" }) };
   const handlerWith = (formUrl: string | null = FORM_URL) =>
-    createCoachHandler({ agent: spyAgent, settings, profiles, formUrl, logger: logger() });
+    createCoachHandler({ ...training, agent: spyAgent, settings, profiles, formUrl, logger: logger() });
   beforeEach(() => {
     turns.length = 0;
     profiles.save({});
@@ -179,7 +192,7 @@ describe("profile form", () => {
 
   it("says the form was saved even when the manager's turn fails afterwards", async () => {
     const failing: Agent = { runTurn: async () => Promise.reject(new Error("API caída")) };
-    const handler = createCoachHandler({ agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const handler = createCoachHandler({ ...training, agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
     const reply = await handler({ ...msg(""), attachment: { kind: "form", data: JSON.stringify(complete) } });
     expect(profiles.get()).toEqual(complete);
     expect(reply).toEqual({ text: expect.stringMatching(/^He guardado tu perfil\. .*no hace falta que lo reenvíes/s), keyboard: "remove" });
@@ -228,8 +241,77 @@ describe("profile form", () => {
   it("removes the buttons after a normal turn that completed the profile", async () => {
     await handlerWith()(msg("/start"));
     const agent: Agent = { runTurn: async () => (profiles.save(complete), { text: "Perfil completo.", speaker: "manager" }) };
-    const reply = await createCoachHandler({ agent, settings, profiles, formUrl: FORM_URL, logger: logger() })(msg("mido 168"));
+    const reply = await createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() })(msg("mido 168"));
     expect(reply).toEqual({ text: "🧭 Manager\nPerfil completo.", keyboard: "remove" });
   });
 });
 
+
+describe("/entreno", () => {
+  const turns: string[] = [];
+  const spyAgent: Agent = { runTurn: async (text) => (turns.push(text), { text: "respuesta", speaker: "manager" }) };
+  const handler = () => createCoachHandler({ ...training, agent: spyAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  /** A fictitious routine: legs on Thursday. */
+  const routine: RoutinePlan = {
+    days: [
+      { name: "Torso", weekday: "mon", exercises: [{ exercise: "Press banca", sets: 4, repMin: 6, repMax: 8 }] },
+      { name: "Pierna", weekday: "thu", exercises: [{ exercise: "Sentadilla", sets: 4, repMin: 5, repMax: 8, rir: 2 }] },
+    ],
+    progression: "Doble progresión.",
+  };
+  const activate = () =>
+    training.plans.activate(
+      training.plans.saveDraft("training", { plan: routine, phase: "Fuerza", generic: false, weeklySets: {}, lowVolume: [] }, "x").id,
+    );
+
+  beforeEach(() => {
+    turns.length = 0;
+    noticeAlreadyShown();
+  });
+
+  it("answers by code, without the model, with today's session and the trainer's label", async () => {
+    activate();
+    const reply = await handler()(msg("/entreno"));
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({ text: expect.stringMatching(/^🏋️ Entrenador\nHoy, jueves, toca Pierna:\n- Sentadilla: 4 × 5–8 repeticiones, RIR 2/) });
+  });
+
+  it("also answers /entreno@bot", async () => {
+    activate();
+    expect(await handler()(msg("/entreno@MiBot"))).toEqual({ text: expect.stringContaining("toca Pierna") });
+    expect(turns).toEqual([]);
+  });
+
+  it("stores the command and the answer in the history, so the manager sees them", async () => {
+    activate();
+    await handler()(msg("/entreno"));
+    const stored = training.messages.unsummarized();
+    expect(stored.map((m) => m.message)).toEqual([
+      { role: "user", content: "/entreno" },
+      { role: "assistant", content: expect.stringMatching(/^Hoy, jueves, toca Pierna/) },
+    ]);
+  });
+
+  it("says there is no active routine and suggests asking for one", async () => {
+    expect(await handler()(msg("/entreno"))).toEqual({ text: expect.stringMatching(/^🏋️ Entrenador\nTodavía no tienes una rutina activa/) });
+    expect(turns).toEqual([]);
+  });
+
+  it("says when today is a rest day", async () => {
+    activate();
+    training.now = () => new Date("2026-01-16T12:00:00Z");
+    expect(await handler()(msg("/entreno"))).toEqual({ text: expect.stringContaining("Hoy, viernes, es día de descanso") });
+  });
+
+  it("leaves other commands and texts to the manager", async () => {
+    await handler()(msg("/entrenos"));
+    await handler()(msg("quiero entreno"));
+    expect(turns).toEqual(["/entrenos", "quiero entreno"]);
+  });
+
+  it("keeps the profile form first while the profile is incomplete", async () => {
+    profiles.save({});
+    const reply = await handler()(msg("/entreno"));
+    expect(reply).toMatchObject({ text: expect.stringContaining(FORM_BUTTON), keyboard: expect.anything() });
+  });
+});

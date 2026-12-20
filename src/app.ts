@@ -1,26 +1,32 @@
 import { fileURLToPath } from "node:url";
 import { createDietitian, loadDietitianKnowledge } from "./agents/dietitian/agent.ts";
 import { createAgent, loadManagerKnowledge } from "./agents/manager/agent.ts";
+import { createPhysio, loadPhysioKnowledge } from "./agents/physio/agent.ts";
+import { createTrainer, loadTrainerKnowledge } from "./agents/trainer/agent.ts";
 import { resolveModel } from "./agents/shared/model.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import { createCoachHandler } from "./coach.ts";
 import type { CoreConfig } from "./config.ts";
 import { loadCriteria } from "./domain/criteria.ts";
 import { loadFoodsSeed } from "./domain/foods.ts";
+import { loadExercisesSeed } from "./domain/training.ts";
 import { createLookup } from "./foods/lookup.ts";
 import { createOffClient } from "./foods/off.ts";
 import { createOpenPricesSource, createPriceResolver } from "./foods/prices.ts";
 import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
 import { openDatabase } from "./storage/db.ts";
+import { ExercisesRepo } from "./storage/repos/exercises-repo.ts";
 import { FoodsRepo } from "./storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "./storage/repos/goals-repo.ts";
+import { InjuriesRepo } from "./storage/repos/injuries-repo.ts";
 import { MessageRepo } from "./storage/repos/message-repo.ts";
 import { PlansRepo } from "./storage/repos/plans-repo.ts";
 import { PricesRepo } from "./storage/repos/prices-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
+import { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
 
 // knowledge/ and config/ sit next to src/ and dist/, so this works from both and from any cwd.
 const knowledgeDir = fileURLToPath(new URL("../knowledge", import.meta.url));
@@ -37,6 +43,8 @@ export function createCoach(opts: {
   const { config, userId, logger, formUrl } = opts;
   const knowledge = loadManagerKnowledge(knowledgeDir);
   const dietitianKnowledge = loadDietitianKnowledge(knowledgeDir);
+  const trainerKnowledge = loadTrainerKnowledge(knowledgeDir);
+  const physioKnowledge = loadPhysioKnowledge(knowledgeDir);
   const criteria = loadCriteria(configFile("criteria.json"));
   if (!criteria.ok) {
     logger.warn("criteria_unavailable", { reason: criteria.reason, detail: criteria.detail });
@@ -56,6 +64,17 @@ export function createCoach(opts: {
   } else {
     logger.warn("foods_seed_unavailable", { reason: seed.reason, detail: seed.detail });
   }
+  // The author's exercise catalog, the same way: exercises the trainer added by chat are kept.
+  const exercises = new ExercisesRepo(db, userId);
+  const exercisesSeed = loadExercisesSeed(configFile("exercises.seed.json"));
+  if (exercisesSeed.ok) {
+    exercises.upsertSeed(exercisesSeed.exercises);
+    logger.info("exercises_seed_loaded", { exercises: exercisesSeed.exercises.length });
+  } else {
+    logger.warn("exercises_seed_unavailable", { reason: exercisesSeed.reason, detail: exercisesSeed.detail });
+  }
+  const workouts = new WorkoutsRepo(db, userId);
+  const injuries = new InjuriesRepo(db, userId);
   const usda = config.usdaApiKey === null ? null : createUsdaClient({ apiKey: config.usdaApiKey });
   const off = config.offUserAgent === null ? null : createOffClient({ userAgent: config.offUserAgent });
   const priceSource = config.offUserAgent === null ? null : createOpenPricesSource({ userAgent: config.offUserAgent });
@@ -78,14 +97,49 @@ export function createCoach(opts: {
     now: () => new Date(),
   });
 
-  const agent = createAgent({
-    model: resolveModel(config.models.manager),
+  const trainer = createTrainer({
+    model: resolveModel(config.models.trainer),
+    knowledge: trainerKnowledge,
+    maxSteps: config.specialistMaxSteps,
     profiles,
-    messages: new MessageRepo(db, userId),
     goalPhases,
     goals,
     plans,
+    exercises,
+    workouts,
+    injuries,
+    criteria: criteria.ok ? criteria.criteria : null,
+    logger,
+    timezone: config.timezone,
+    now: () => new Date(),
+  });
+
+  const physio = createPhysio({
+    model: resolveModel(config.models.physio),
+    knowledge: physioKnowledge,
+    maxSteps: config.specialistMaxSteps,
+    profiles,
+    plans,
+    exercises,
+    injuries,
+    logger,
+    timezone: config.timezone,
+    now: () => new Date(),
+  });
+
+  const messages = new MessageRepo(db, userId);
+  const agent = createAgent({
+    model: resolveModel(config.models.manager),
+    profiles,
+    messages,
+    goalPhases,
+    goals,
+    plans,
+    injuries,
+    exercises,
     dietitian,
+    trainer,
+    physio,
     criteria: criteria.ok ? criteria.criteria : null,
     knowledge,
     logger,
@@ -93,6 +147,16 @@ export function createCoach(opts: {
     historyMaxMessages: config.historyMaxMessages,
     timezone: config.timezone,
   });
-  const handler = createCoachHandler({ agent, settings: new SettingsRepo(db, userId), profiles, formUrl, logger });
+  const handler = createCoachHandler({
+    agent,
+    settings: new SettingsRepo(db, userId),
+    profiles,
+    formUrl,
+    messages,
+    plans,
+    workouts,
+    timezone: config.timezone,
+    logger,
+  });
   return { handler, close: () => db.close() };
 }

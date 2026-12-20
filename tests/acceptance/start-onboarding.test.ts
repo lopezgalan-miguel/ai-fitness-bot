@@ -15,6 +15,7 @@ import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
+import { idleTrainingChannel, idleTrainingTeam } from "../helpers/team.ts";
 import { ALLOWED_USER_ID, createFakeTelegram, messageUpdate, TEST_TOKEN } from "../helpers/fake-telegram.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../helpers/mock-model.ts";
 
@@ -60,6 +61,7 @@ function setup(model: ReturnType<typeof scriptedModel>, telegramRespond?: Parame
     goalPhases,
     goals: new GoalsRepo(db, USER_ID),
     plans: new PlansRepo(db, USER_ID),
+    ...idleTrainingTeam(db, USER_ID),
     dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
     criteria: null,
     knowledge: loadManagerKnowledge(new URL("../../knowledge", import.meta.url).pathname),
@@ -77,7 +79,7 @@ function setup(model: ReturnType<typeof scriptedModel>, telegramRespond?: Parame
     botConfig: telegram.botConfig,
     downloadFile: async (path) => files.get(path) ?? "",
   });
-  channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), profiles, formUrl: FORM_URL, logger }));
+  channel.install(createCoachHandler({ ...idleTrainingChannel(db, USER_ID), agent, settings: new SettingsRepo(db, USER_ID), profiles, formUrl: FORM_URL, logger }));
   return { channel, telegram, profiles, goalPhases, files };
 }
 

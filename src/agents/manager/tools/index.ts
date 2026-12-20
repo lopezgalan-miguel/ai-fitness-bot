@@ -4,12 +4,14 @@ import type { ToolDeps } from "../../shared/types.ts";
 import { updateProfileTool } from "./update-profile.ts";
 import { goalTools, type GoalToolDeps } from "./goals.ts";
 import { planTools, type PlanToolDeps } from "./plans.ts";
+import { injuryTools, type InjuryToolDeps } from "./injuries.ts";
+import { specialistTools, type SpecialistToolDeps } from "./specialists.ts";
 
 export { getProfile } from "./get-profile.ts";
 export { updateProfile } from "./update-profile.ts";
 export type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
-export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToolDeps;
+export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToolDeps & SpecialistToolDeps & InjuryToolDeps;
 
 export function createTools(deps: ManagerToolDeps) {
   return {
@@ -19,5 +21,7 @@ export function createTools(deps: ManagerToolDeps) {
     set_goal_phases: setGoalPhasesTool(deps),
     ...goalTools(deps),
     ...planTools(deps),
+    ...specialistTools(deps),
+    ...injuryTools(deps),
   };
 }

@@ -14,6 +14,10 @@ import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";
 import type { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import type { SettingsRepo } from "./storage/repos/settings-repo.ts";
+import type { MessageRepo } from "./storage/repos/message-repo.ts";
+import type { PlansRepo } from "./storage/repos/plans-repo.ts";
+import type { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
+import { todayWorkout } from "./agents/trainer/today.ts";
 
 /** Short version of the README notice, shown with the first message on an installation. */
 export const START_DISCLAIMER =
@@ -32,6 +36,7 @@ export const FORM_RECEIVED = "[He enviado el formulario del perfil y ya está gu
 const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
 const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
+const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
 
 export type CoachDeps = {
   agent: Agent;
@@ -39,6 +44,12 @@ export type CoachDeps = {
   profiles: ProfileRepo;
   /** HTTPS page of the profile form (Telegram Mini App); without it only the .txt is offered. */
   formUrl: string | null;
+  /** /entreno: today's session of the active routine, by code, stored in the history for the manager. */
+  messages: MessageRepo;
+  plans: PlansRepo;
+  workouts: WorkoutsRepo;
+  timezone: string;
+  now?: () => Date;
   logger: Logger;
 };
 
@@ -46,7 +57,9 @@ export type CoachDeps = {
  * The channel's message handler: one turn at a time, notice on the first /start, short error
  * replies. The profile form is handled by code: the model only takes the turn after it is saved.
  */
-export function createCoachHandler({ agent, settings, profiles, formUrl, logger }: CoachDeps): MessageHandler {
+export function createCoachHandler(deps: CoachDeps): MessageHandler {
+  const { agent, settings, profiles, formUrl, logger } = deps;
+  const now = deps.now ?? (() => new Date());
   const queue = new SerialQueue();
   const profileComplete = () => missingProfileFields(profiles.get()).length === 0;
 
@@ -73,6 +86,23 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
         statusCode: (error as { statusCode?: number }).statusCode,
       });
       if (onError !== undefined) return { text: prefix + onError, ...keyboardAfterTurn(force) };
+      return { text: prefix + userFacingError(error) };
+    }
+  }
+
+  /** /entreno without the model: the session that comes today, with the trainer's label. */
+  function workoutToday(prefix: string): OutgoingMessage {
+    try {
+      const text = todayWorkout({ plans: deps.plans, workouts: deps.workouts, timezone: deps.timezone, now: now() });
+      // In the history, so the manager knows what the user was shown.
+      deps.messages.append([
+        { role: "user", message: { role: "user", content: "/entreno" } },
+        { role: "assistant", message: { role: "assistant", content: text } },
+      ]);
+      logger.info("workout_today_shown", {});
+      return { text: prefix + formatReply("trainer", text), ...keyboardAfterTurn(false) };
+    } catch (error) {
+      logger.error("workout_today_failed", { error: error instanceof Error ? error.name : typeof error });
       return { text: prefix + userFacingError(error) };
     }
   }
@@ -137,6 +167,7 @@ export function createCoachHandler({ agent, settings, profiles, formUrl, logger 
               `Si no se abre, pulsa «${FILE_BUTTON}» y te lo envío como archivo.`;
         return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
       }
+      if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       return managerTurn(msg.text, prefix);
     });
 }
