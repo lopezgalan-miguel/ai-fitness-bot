@@ -84,6 +84,18 @@ export function buildInstructions({ knowledge, sections, now, timezone }: Instru
   ].join("\n\n");
 }
 
+/**
+ * The reasoning of earlier turns is dropped: providers sign it against the system prompt of its own
+ * turn (Anthropic rejects it once the prompt changes, and ours carries the time and the profile),
+ * and the model does not need it. Within a turn the tool loop keeps it in memory.
+ */
+function withoutReasoning(message: ModelMessage): ModelMessage | null {
+  if (message.role !== "assistant" || typeof message.content === "string") return message;
+  const content = message.content.filter((part) => part.type !== "reasoning");
+  return content.length === 0 ? null : { ...message, content };
+}
+
 export function buildMessages(history: StoredMessage[], incoming: string): ModelMessage[] {
-  return [...history.map((m) => m.message), { role: "user", content: incoming }];
+  const past = history.map((m) => withoutReasoning(m.message)).filter((m): m is ModelMessage => m !== null);
+  return [...past, { role: "user", content: incoming }];
 }

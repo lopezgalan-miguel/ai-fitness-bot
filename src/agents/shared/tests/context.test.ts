@@ -124,4 +124,30 @@ describe("buildMessages", () => {
       { role: "user", content: "Ganar fuerza" },
     ]);
   });
+
+  it("drops the reasoning of earlier turns: its signature is bound to that turn's system prompt", () => {
+    const signed = { type: "reasoning" as const, text: "", providerOptions: { anthropic: { signature: "sig" } } };
+    const history: StoredMessage[] = [
+      { id: 1, role: "user", message: { role: "user", content: "/start" }, createdAt: "", tokens: null },
+      {
+        id: 2,
+        role: "assistant",
+        message: { role: "assistant", content: [signed, { type: "text", text: "¿Objetivo?" }] },
+        createdAt: "",
+        tokens: null,
+      },
+      {
+        id: 3,
+        role: "assistant",
+        message: { role: "assistant", content: [signed] },
+        createdAt: "",
+        tokens: null,
+      },
+    ];
+    expect(buildMessages(history, "Ganar fuerza")).toEqual([
+      { role: "user", content: "/start" },
+      { role: "assistant", content: [{ type: "text", text: "¿Objetivo?" }] },
+      { role: "user", content: "Ganar fuerza" },
+    ]);
+  });
 });
