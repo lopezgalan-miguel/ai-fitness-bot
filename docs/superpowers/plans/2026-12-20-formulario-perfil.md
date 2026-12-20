@@ -13,7 +13,7 @@
 - El `/start` sin perfil completo lo contesta el código, sin el modelo: aviso de salud la primera vez, una explicación breve y dos botones en el teclado, «📝 Rellenar mi perfil» (Mini App) y «No se abre el formulario» (envía el `.txt`).
 - Sin `PROFILE_FORM_URL` solo se ofrece el archivo.
 - El teclado se quita cuando el perfil queda completo.
-- La página del formulario es un HTML estático en `webapp/`, publicado con GitHub Pages desde `main`. Solo usa `telegram-web-app.js` y no envía datos a ningún otro sitio. El perfil actual llega en el fragmento `#` de la URL, que el navegador no manda al servidor, para precargar el formulario.
+- La página del formulario es un HTML estático en `webapp/`, publicado con GitHub Pages desde `main`. Solo usa `telegram-web-app.js` y no envía datos a ningún otro sitio. Decisión en la ejecución: la Mini App no se precarga. El botón vive en un teclado persistente cuya URL se quedaría con datos viejos, y pondría el perfil en una URL. Lo vacío no cambia nada, y la plantilla `.txt` sí va precargada.
 - En la terminal, el chat de desarrollo guarda el `.txt` en `data/` y acepta `/archivo <ruta>` para adjuntarlo.
 
 ## Tareas
