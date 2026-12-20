@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Agent } from "../src/agents/manager/agent.ts";
 import { GENERIC_ERROR_REPLY } from "../src/agents/shared/errors.ts";
 import type { IncomingMessage } from "../src/channels/channel.ts";
-import { createCoachHandler, START_DISCLAIMER } from "../src/coach.ts";
+import { createCoachHandler, FILE_BUTTON, FORM_BUTTON, FORM_RECEIVED, START_DISCLAIMER } from "../src/coach.ts";
+import { renderProfileTemplate } from "../src/domain/profile-form.ts";
+import type { Profile } from "../src/domain/profile.ts";
+import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { createLogger } from "../src/logger.ts";
 import { openDatabase } from "../src/storage/db.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
@@ -18,33 +21,54 @@ const msg = (text: string): IncomingMessage => ({
 });
 
 let settings: SettingsRepo;
+let profiles: ProfileRepo;
+const FORM_URL = "https://example.org/perfil.html";
+
+/** Fictitious, complete profile. */
+const complete: Profile = {
+  goal: "Ganar fuerza",
+  sex: "F",
+  birthDate: "1992-04-10",
+  heightCm: 168,
+  weightKg: 61,
+  activityLevel: "moderate",
+  experience: "beginner",
+  trainingDays: ["mon", "thu"],
+  equipment: ["mancuernas"],
+  foodPreferences: ["legumbres"],
+  foodExclusions: [],
+  weeklyFoodBudgetEur: 60,
+};
 let lines: string[];
 const logger = () => createLogger("debug", (line) => lines.push(line));
 const echoAgent: Agent = { runTurn: async (text) => ({ text: `respuesta a ${text}`, speaker: "manager" }) };
 const M = "🧭 Manager\n";
 
 beforeEach(() => {
-  settings = new SettingsRepo(openDatabase(":memory:"), USER_ID);
+  const db = openDatabase(":memory:");
+  settings = new SettingsRepo(db, USER_ID);
+  profiles = new ProfileRepo(db, USER_ID);
+  profiles.save(complete);
   lines = [];
 });
 
 describe("createCoachHandler", () => {
   it("passes the text to the agent and returns its reply", async () => {
-    const handler = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await handler(msg("hola"))).toBe(`${M}respuesta a hola`);
+    const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("hola"))).toEqual({ text: `${M}respuesta a hola` });
   });
 
   it("shows the health notice on the first /start only, also after a restart", async () => {
-    const first = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await first(msg("/start"))).toBe(`${START_DISCLAIMER}\n\n${M}respuesta a /start`);
-    const afterRestart = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await afterRestart(msg("/start"))).toBe(`${M}respuesta a /start`);
+    const first = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await first(msg("/start"))).toEqual({ text: `${START_DISCLAIMER}\n\n${M}respuesta a /start` });
+    const afterRestart = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await afterRestart(msg("/start"))).toEqual({ text: `${M}respuesta a /start` });
   });
 
   it("does not treat other commands or text mentioning /start as /start", async () => {
-    const handler = createCoachHandler({ agent: echoAgent, settings, logger: logger() });
-    expect(await handler(msg("/startx"))).toBe(`${M}respuesta a /startx`);
-    expect(await handler(msg("¿qué hace /start?"))).toBe(`${M}respuesta a ¿qué hace /start?`);
+    const handler = createCoachHandler({ agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("/startx"))).toEqual({ text: `${M}respuesta a /startx` });
+    expect(await handler(msg("¿qué hace /start?"))).toEqual({ text: `${M}respuesta a ¿qué hace /start?` });
     expect(settings.get("disclaimer_shown")).toBeNull();
   });
 
@@ -54,16 +78,16 @@ describe("createCoachHandler", () => {
         throw new Error("boom");
       },
     };
-    const handler = createCoachHandler({ agent: failing, settings, logger: logger() });
-    expect(await handler(msg("texto-privado"))).toBe(GENERIC_ERROR_REPLY);
+    const handler = createCoachHandler({ agent: failing, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("texto-privado"))).toEqual({ text: GENERIC_ERROR_REPLY });
     expect(lines.map((l) => JSON.parse(l).msg)).toContain("turn_failed");
     expect(lines.join("")).not.toContain("texto-privado");
   });
 
   it("labels the reply with the specialist that prepared it", async () => {
     const agent: Agent = { runTurn: async () => ({ text: "Dieta lista.", speaker: "dietitian" }) };
-    const handler = createCoachHandler({ agent, settings, logger: logger() });
-    expect(await handler(msg("dieta"))).toBe("🥗 Dietista\nDieta lista.");
+    const handler = createCoachHandler({ agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("dieta"))).toEqual({ text: "🥗 Dietista\nDieta lista." });
   });
 
   it("processes two messages in order without overlapping turns", async () => {
@@ -76,8 +100,94 @@ describe("createCoachHandler", () => {
         return { text, speaker: "manager" };
       },
     };
-    const handler = createCoachHandler({ agent: slowAgent, settings, logger: logger() });
+    const handler = createCoachHandler({ agent: slowAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
     await Promise.all([handler(msg("uno")), handler(msg("dos"))]);
     expect(events).toEqual(["start uno", "end uno", "start dos", "end dos"]);
   });
 });
+
+describe("profile form", () => {
+  const turns: string[] = [];
+  const spyAgent: Agent = { runTurn: async (text) => (turns.push(text), { text: "Resumen y fases.", speaker: "manager" }) };
+  const handlerWith = (formUrl: string | null = FORM_URL) =>
+    createCoachHandler({ agent: spyAgent, settings, profiles, formUrl, logger: logger() });
+  beforeEach(() => {
+    turns.length = 0;
+    profiles.save({});
+  });
+
+  it("answers /start without a complete profile by code: notice, explanation and the two buttons, no model", async () => {
+    const reply = await handlerWith()(msg("/start"));
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({
+      text: expect.stringMatching(new RegExp(`^${START_DISCLAIMER.slice(0, 20)}.*${FORM_BUTTON}.*${FILE_BUTTON}`, "s")),
+      keyboard: { buttons: [{ text: FORM_BUTTON, webAppUrl: FORM_URL }, { text: FILE_BUTTON }] },
+    });
+  });
+
+  it("offers only the file when there is no form page", async () => {
+    const reply = await handlerWith(null)(msg("/start"));
+    expect(reply).toMatchObject({ keyboard: { buttons: [{ text: expect.stringMatching(/Recibir el formulario/) }] } });
+  });
+
+  it("sends /start to the manager once the profile is complete", async () => {
+    profiles.save(complete);
+    await handlerWith()(msg("/start"));
+    expect(turns).toEqual(["/start"]);
+  });
+
+  it("the file button sends the template, filled with what is already known, without the model", async () => {
+    profiles.save({ heightCm: 170 });
+    const reply = await handlerWith()(msg(FILE_BUTTON));
+    expect(turns).toEqual([]);
+    expect(reply).toMatchObject({ document: { name: "perfil.txt", content: renderProfileTemplate({ heightCm: 170 }) } });
+  });
+
+  it("saves the form, lets the manager take one turn and removes the buttons once the profile is complete", async () => {
+    const reply = await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify(complete) } });
+    expect(profiles.get()).toEqual(complete);
+    expect(turns).toEqual([FORM_RECEIVED]);
+    expect(reply).toEqual({ text: "🧭 Manager\nResumen y fases.", keyboard: "remove" });
+  });
+
+  it("keeps the valid fields, shows the wrong ones first and keeps the buttons while data is missing", async () => {
+    const reply = await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ heightCm: 170, weightKg: 9999 }) } });
+    expect(profiles.get()).toEqual({ heightCm: 170 });
+    expect(reply).toEqual({ text: expect.stringMatching(/^No he podido leer:\n- Peso: .*\n\n🧭 Manager\nResumen y fases\.$/s) });
+  });
+
+  it("does not wake the model when nothing in the form is valid", async () => {
+    const reply = await handlerWith()({ ...msg(""), attachment: { kind: "form", data: "{" } });
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({ text: expect.stringMatching(/no se ha podido leer/) });
+  });
+
+  it("reads the template attached as a file or pasted as a message", async () => {
+    const filled = renderProfileTemplate({ heightCm: 171 });
+    await handlerWith()({ ...msg(""), attachment: { kind: "file", name: "perfil.txt", content: filled } });
+    expect(profiles.get()).toEqual({ heightCm: 171 });
+    await handlerWith()(msg(renderProfileTemplate({ heightCm: 172 })));
+    expect(profiles.get()).toEqual({ heightCm: 172 });
+    expect(turns).toEqual([FORM_RECEIVED, FORM_RECEIVED]);
+  });
+
+  it("answers a file that is not the form without the model", async () => {
+    const reply = await handlerWith()({ ...msg(""), attachment: { kind: "file", name: "notas.txt", content: "lista de la compra" } });
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({ text: expect.stringMatching(/no es el formulario/) });
+  });
+
+  it("never logs what the form contains", async () => {
+    await handlerWith()({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ ...complete, goal: "texto-privado" }) } });
+    expect(lines.join("")).not.toContain("texto-privado");
+    expect(lines.map((l) => JSON.parse(l).msg)).toContain("profile_form_saved");
+  });
+
+  it("removes the buttons after a normal turn that completed the profile", async () => {
+    await handlerWith()(msg("/start"));
+    const agent: Agent = { runTurn: async () => (profiles.save(complete), { text: "Perfil completo.", speaker: "manager" }) };
+    const reply = await createCoachHandler({ agent, settings, profiles, formUrl: FORM_URL, logger: logger() })(msg("mido 168"));
+    expect(reply).toEqual({ text: "🧭 Manager\nPerfil completo.", keyboard: "remove" });
+  });
+});
+

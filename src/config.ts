@@ -24,7 +24,12 @@ export type CoreConfig = {
   offUserAgent: string | null;
 };
 
-export type Config = CoreConfig & { telegramBotToken: string; telegramAllowedUserId: number };
+export type Config = CoreConfig & {
+  telegramBotToken: string;
+  telegramAllowedUserId: number;
+  /** HTTPS page of the profile form (Telegram Mini App). Optional: without it, only the .txt is offered. */
+  profileFormUrl: string | null;
+};
 
 /** An empty variable in `.env` (`LOG_LEVEL=`) counts as unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
@@ -49,6 +54,7 @@ const telegramSchema = z.object({
     .regex(/^[1-9]\d*$/)
     .transform(Number)
     .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)),
+  PROFILE_FORM_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https$/ }).optional()),
 });
 
 const coreSchema = z.object({
@@ -134,6 +140,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   return {
     telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
     telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
+    profileFormUrl: parsed.PROFILE_FORM_URL ?? null,
     ...toCoreConfig(env, parsed, parsed.DB_PATH),
   };
 }

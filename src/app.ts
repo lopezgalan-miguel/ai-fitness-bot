@@ -27,8 +27,14 @@ const knowledgeDir = fileURLToPath(new URL("../knowledge", import.meta.url));
 const configFile = (name: string) => fileURLToPath(new URL(`../config/${name}`, import.meta.url));
 
 /** The whole team (manager and specialists) over one database, behind a channel-independent handler. */
-export function createCoach(opts: { config: CoreConfig; userId: number; logger: Logger }): { handler: MessageHandler; close(): void } {
-  const { config, userId, logger } = opts;
+export function createCoach(opts: {
+  config: CoreConfig;
+  userId: number;
+  logger: Logger;
+  /** Profile form page for Telegram; the terminal chat has none. */
+  formUrl: string | null;
+}): { handler: MessageHandler; close(): void } {
+  const { config, userId, logger, formUrl } = opts;
   const knowledge = loadManagerKnowledge(knowledgeDir);
   const dietitianKnowledge = loadDietitianKnowledge(knowledgeDir);
   const criteria = loadCriteria(configFile("criteria.json"));
@@ -87,6 +93,6 @@ export function createCoach(opts: { config: CoreConfig; userId: number; logger: 
     historyMaxMessages: config.historyMaxMessages,
     timezone: config.timezone,
   });
-  const handler = createCoachHandler({ agent, settings: new SettingsRepo(db, userId), logger });
+  const handler = createCoachHandler({ agent, settings: new SettingsRepo(db, userId), profiles, formUrl, logger });
   return { handler, close: () => db.close() };
 }

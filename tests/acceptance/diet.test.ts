@@ -64,7 +64,7 @@ describe("diet flow through Telegram", () => {
     });
     const telegram = createFakeTelegram();
     const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger, botConfig: telegram.botConfig });
-    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), logger }));
+    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), profiles: deps.profiles, formUrl: null, logger }));
 
     await channel.bot.handleUpdate(messageUpdate({ text: "Hazme la dieta" }));
     // Routing: the dietitian received the manager's request, not the conversation.
@@ -121,7 +121,7 @@ describe("diet flow through Telegram", () => {
     });
     const telegram = createFakeTelegram();
     const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: deps.logger, botConfig: telegram.botConfig });
-    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), logger: deps.logger }));
+    channel.install(createCoachHandler({ agent, settings: new SettingsRepo(db, USER_ID), profiles: deps.profiles, formUrl: null, logger: deps.logger }));
 
     await channel.bot.handleUpdate(messageUpdate({ text: "Hazme la dieta" }));
     expect(JSON.stringify(managerModel.doGenerateCalls[0]?.prompt)).toContain("Entrevista pendiente: falta objetivo SMART confirmado");

@@ -24,4 +24,8 @@ export class SettingsRepo {
       )
       .run(this.userId, key, value);
   }
+
+  delete(key: string): void {
+    this.db.prepare("DELETE FROM settings WHERE user_id = ? AND key = ?").run(this.userId, key);
+  }
 }

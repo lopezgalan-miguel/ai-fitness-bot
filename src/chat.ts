@@ -29,7 +29,7 @@ mkdirSync(dirname(config.dbPath), { recursive: true });
 // Logs go to a file next to the database, so they do not get in the way of the conversation.
 const logFile = config.dbPath.replace(/\.sqlite$/, "") + ".log";
 const logger = createLogger(config.logLevel, (line) => appendFileSync(logFile, line));
-const coach = createCoach({ config, userId: CHAT_USER_ID, logger });
+const coach = createCoach({ config, userId: CHAT_USER_ID, logger, formUrl: null });
 process.stdout.write(`Base de datos: ${config.dbPath}. Registro: ${logFile}.\n`);
 
 const channel = new ConsoleChannel({
