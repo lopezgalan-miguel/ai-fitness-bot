@@ -11,7 +11,7 @@ import {
   type DietPlan,
   type Targets,
 } from "../../../domain/diet.ts";
-import { per100gSchema, type Food } from "../../../domain/foods.ts";
+import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
 import { calculateRequirements } from "../../../domain/nutrition.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
@@ -256,6 +256,15 @@ export function addFood(deps: DietitianToolDeps, input: unknown) {
   const parsed = addFoodSchema.safeParse(input);
   if (!parsed.success) return logged(deps, "add_food", { ok: false, error: `Alimento no válido. ${issuesOf(parsed.error)}` });
   try {
+    // A model estimate fills a gap; it never replaces values the author or the user gave.
+    const key = foodKey(parsed.data.name);
+    const existing = deps.foods.findOwn(parsed.data.name).find((food) => foodKey(food.name) === key);
+    if (parsed.data.origin === "estimated" && existing !== undefined && existing.origin !== "estimated") {
+      return logged(deps, "add_food", {
+        ok: false,
+        error: `Ya existe «${existing.name}» con valores del autor o del usuario (${existing.ref}); usa esos.`,
+      });
+    }
     const food = deps.foods.saveOwn(parsed.data, deps.now());
     return logged(deps, "add_food", { ok: true as const, food }, { origin: parsed.data.origin });
   } catch (error) {

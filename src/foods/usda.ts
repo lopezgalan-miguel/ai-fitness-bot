@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Per100g } from "../domain/foods.ts";
+import { per100gSchema, type Per100g } from "../domain/foods.ts";
 import { getJson, type Fetch } from "./http.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
 
@@ -39,7 +39,8 @@ function per100g(nutrients: z.infer<typeof nutrientSchema>[]): Per100g | null {
   };
   const kcal = valueOf(ENERGY);
   if (kcal === undefined) return null;
-  return { kcal, proteinG: valueOf([PROTEIN]) ?? 0, carbsG: valueOf([CARBS]) ?? 0, fatG: valueOf([FAT]) ?? 0 };
+  const values = per100gSchema.safeParse({ kcal, proteinG: valueOf([PROTEIN]) ?? 0, carbsG: valueOf([CARBS]) ?? 0, fatG: valueOf([FAT]) ?? 0 });
+  return values.success ? values.data : null;
 }
 
 /** Generic foods (Foundation and SR Legacy), values per 100 g. Public domain (CC0). */

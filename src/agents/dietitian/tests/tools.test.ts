@@ -91,6 +91,14 @@ describe("plan tools", () => {
     });
   });
 
+  it("after a revision is activated, the shopping list uses the active plan, not the discarded draft", async () => {
+    const { deps } = dietFixture();
+    await savePlan(deps, { plan: weekOf(1000), reason: "v1" });
+    const v2 = await savePlan(deps, { plan: { ...weekOf(1000), notes: "revisada" }, reason: "v2" });
+    deps.plans.activate(v2.ok ? v2.planId : -1);
+    expect(await buildShoppingListTool(deps, {})).toMatchObject({ ok: true, planId: 2 });
+  });
+
   it("reads the active plan and the pending draft", async () => {
     const { deps } = dietFixture();
     expect(getActivePlan(deps)).toEqual({ ok: true, active: null, draft: null });
@@ -110,5 +118,12 @@ describe("plan tools", () => {
     const added = addFood(deps, { name: "Bizcocho casero", per100g: { kcal: 380, proteinG: 6, carbsG: 50, fatG: 17 }, origin: "user" });
     expect(added).toMatchObject({ ok: true, food: { name: "Bizcocho casero", origin: "user" } });
     expect(addFood(deps, { name: "x", per100g: { kcal: 5000, proteinG: 0, carbsG: 0, fatG: 0 }, origin: "user" })).toMatchObject({ ok: false });
+  });
+
+  it("never lets a model estimate replace a food the author or the user gave", () => {
+    const { deps } = dietFixture();
+    const estimate = { name: "mezcla de prueba", per100g: { kcal: 999 / 2, proteinG: 1, carbsG: 1, fatG: 1 }, origin: "estimated" };
+    expect(addFood(deps, estimate)).toMatchObject({ ok: false, error: expect.stringMatching(/ya existe/i) });
+    expect(deps.foods.findOwn("Mezcla de prueba")[0]).toMatchObject({ origin: "seed", per100g: { kcal: 216.2 } });
   });
 });

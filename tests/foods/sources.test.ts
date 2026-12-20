@@ -112,4 +112,19 @@ describe("Open Food Facts client", () => {
     expect(await off.product("111")).toEqual({ ok: true, food: null });
     expect(await off.product("222")).toEqual({ ok: true, food: null });
   });
+
+  it("treats impossible values (kJ stored as kcal, typos) as no data", async () => {
+    const off = createOffClient({
+      userAgent: "T/1",
+      fetch: fakeFetch([
+        { match: /product\/333/, body: { status: 1, product: { product_name: "x", nutriments: { "energy-kcal_100g": 2250, proteins_100g: 6, carbohydrates_100g: 57, fat_100g: 31 } } } },
+      ]).fetch,
+    });
+    expect(await off.product("333")).toEqual({ ok: true, food: null });
+    const usda = createUsdaClient({
+      apiKey: "k",
+      fetch: fakeFetch([{ match: /./, body: { foods: [{ fdcId: 5, description: "Bad", foodNutrients: [{ nutrientNumber: "208", value: 1500 }] }] } }]).fetch,
+    });
+    expect(await usda.search("bad")).toEqual({ ok: true, foods: [] });
+  });
 });

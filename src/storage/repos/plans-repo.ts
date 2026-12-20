@@ -61,12 +61,19 @@ export class PlansRepo {
     return row === undefined ? null : toPlan(row);
   }
 
-  /** The newest draft of a type, if it is newer than the active plan. */
+  /** The newest pending draft of a type. Activating a plan retires the others, so it is newer than the active one. */
   getLatestDraft(type: PlanType): StoredPlan | null {
     const row = this.db
       .prepare("SELECT * FROM plans WHERE user_id = ? AND type = ? AND status = 'draft' ORDER BY version DESC LIMIT 1")
       .get(this.userId, type);
     return row === undefined ? null : toPlan(row);
+  }
+
+  /** Archives one draft: one nobody has seen. */
+  archiveDraft(id: number): void {
+    this.db
+      .prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND id = ? AND status = 'draft'")
+      .run(this.userId, id);
   }
 
   /** Archives the drafts created since `since`: used when the turn that made them failed. */
@@ -76,15 +83,15 @@ export class PlansRepo {
       .run(this.userId, since.toISOString());
   }
 
-  /** Activates a draft and archives the previous active plan of its type, atomically. */
+  /** Activates a draft and archives the previous active plan and every other draft of its type, atomically. */
   activate(id: number, now: Date = new Date()): void {
     const plan = this.get(id);
     if (plan === null) throw new Error(`Plan ${id} not found`);
     this.db.exec("BEGIN");
     try {
       this.db
-        .prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND type = ? AND status = 'active'")
-        .run(this.userId, plan.type);
+        .prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND type = ? AND status IN ('active', 'draft') AND id <> ?")
+        .run(this.userId, plan.type, id);
       this.db
         .prepare("UPDATE plans SET status = 'active', activated_at = ? WHERE user_id = ? AND id = ?")
         .run(now.toISOString(), this.userId, id);

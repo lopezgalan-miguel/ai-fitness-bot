@@ -40,6 +40,21 @@ describe("dietitian agent", () => {
     });
   });
 
+  it("archives the draft it saved when it fails before answering: nobody has seen it", async () => {
+    const { deps } = dietFixture();
+    const model = scriptedModel([toolCallResult("save_plan", { plan: weekOf(1000), reason: "x" })]);
+    const original = model.doGenerate;
+    let calls = 0;
+    model.doGenerate = async (options) => {
+      calls += 1;
+      if (calls === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("dieta")).rejects.toThrow();
+    expect(deps.plans.get(1)?.status).toBe("archived");
+    expect(deps.plans.getLatestDraft("diet")).toBeNull();
+  });
+
   it("loads its knowledge from knowledge/ and its own prompt.md", () => {
     const dir = new URL("../../../../knowledge", import.meta.url).pathname;
     const loaded = loadDietitianKnowledge(dir);

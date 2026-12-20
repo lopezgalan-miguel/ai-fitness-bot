@@ -7,9 +7,13 @@ import { SlidingWindowLimiter } from "./rate-limit.ts";
 const PRICES_URL = "https://prices.openfoodfacts.org/api/v1/prices";
 const CACHE_DAYS = 30;
 
-/** Another price source can be added without touching the dietitian. */
+/**
+ * Another price source can be added without touching the dietitian.
+ * `null` means the source has no price for the food (remembered); "unavailable" means it could
+ * not answer now — network, server or local rate limit — and is not remembered.
+ */
 export interface PriceSource {
-  pricePerKg(food: Food): Promise<{ pricePerKg: number; samples: number } | null>;
+  pricePerKg(food: Food): Promise<{ pricePerKg: number; samples: number } | null | "unavailable">;
 }
 
 const itemSchema = z.looseObject({
@@ -42,14 +46,15 @@ export function createOpenPricesSource(opts: { userAgent: string; fetch?: Fetch;
   return {
     async pricePerKg(food) {
       const key = priceKey(food);
-      if (key === null || !limiter.tryTake()) return null;
+      if (key === null) return null;
+      if (!limiter.tryTake()) return "unavailable";
       const params = new URLSearchParams({ currency: "EUR", size: "20", order_by: "-date" });
       if (food.openPricesCategory !== null) params.set("category_tag", food.openPricesCategory);
       else params.set("product_code", food.barcode as string);
       const response = await getJson(fetch, `${PRICES_URL}?${params}`, "Open Prices", { "User-Agent": opts.userAgent });
-      if (!response.ok) return null;
+      if (!response.ok) return "unavailable";
       const page = pageSchema.safeParse(response.body);
-      if (!page.success) return null;
+      if (!page.success) return "unavailable";
       const perKg = page.data.items.flatMap((raw) => {
         const item = itemSchema.safeParse(raw);
         if (!item.success || item.data.currency !== "EUR" || item.data.price <= 0) return [];
@@ -81,6 +86,8 @@ export function createPriceResolver(deps: { prices: PricesRepo; source: PriceSou
       if (cached !== undefined) return cached.pricePerKg === null ? null : { pricePerKg: cached.pricePerKg, from: "cache" };
       if (deps.source === null) return null;
       const quote = await deps.source.pricePerKg(food);
+      // A failure or a local rate-limit refusal is not "no price": only a real answer is remembered.
+      if (quote === "unavailable") return null;
       deps.prices.save(key, quote?.pricePerKg ?? null, quote?.samples ?? 0, now());
       return quote === null ? null : { pricePerKg: quote.pricePerKg, from: "open-prices" };
     },

@@ -69,7 +69,14 @@ export function createDietitian(deps: DietitianDeps) {
         timezone: deps.timezone,
       });
       const agent = new ToolLoopAgent({ model: deps.model, instructions, tools, stopWhen: isStepCount(deps.maxSteps) });
-      const result = await agent.generate({ prompt: request });
+      let result;
+      try {
+        result = await agent.generate({ prompt: request });
+      } catch (error) {
+        // The draft saved before the failure never reached the user: it must not wait for a "sí".
+        if (draftPlanId !== null) deps.plans.archiveDraft(draftPlanId);
+        throw error;
+      }
       deps.logger.info("specialist_completed", {
         agent: "dietitian",
         steps: result.steps.length,

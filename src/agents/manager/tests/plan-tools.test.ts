@@ -82,6 +82,14 @@ describe("activate_plan", () => {
     expect(activatePlan({ ...deps, turnStartedAt: turn2 }, { planId: 999 })).toMatchObject({ ok: false });
   });
 
+  it("cannot bring back a draft that was superseded by the plan the user activated", () => {
+    const v1 = deps.plans.saveDraft("diet", {}, "x", turn1);
+    const v2 = deps.plans.saveDraft("diet", {}, "y", turn1);
+    expect(activatePlan({ ...deps, turnStartedAt: turn2 }, { planId: v2.id })).toMatchObject({ ok: true });
+    expect(activatePlan({ ...deps, turnStartedAt: new Date("2026-01-15T11:00:00Z") }, { planId: v1.id })).toMatchObject({ ok: false });
+    expect(deps.plans.getActive("diet")?.id).toBe(v2.id);
+  });
+
   it("logs every call", () => {
     activatePlan({ ...deps, turnStartedAt: turn2 }, { planId: 999 });
     expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ msg: "tool_called", tool: "activate_plan", ok: false }));

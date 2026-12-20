@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Per100g } from "../domain/foods.ts";
+import { per100gSchema, type Per100g } from "../domain/foods.ts";
 import { getJson, type Fetch } from "./http.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
 
@@ -48,12 +48,15 @@ export function createOffClient(opts: {
       const n = product.nutriments;
       const kcal = num(n["energy-kcal_100g"]);
       if (!Number.isFinite(kcal)) return { ok: true, food: null };
-      const per100g = {
+      // Community data: kJ typed as kcal and typos happen; impossible values count as no data.
+      const values = per100gSchema.safeParse({
         kcal,
         proteinG: num(n.proteins_100g) || 0,
         carbsG: num(n.carbohydrates_100g) || 0,
         fatG: num(n.fat_100g) || 0,
-      };
+      });
+      if (!values.success) return { ok: true, food: null };
+      const per100g = values.data;
       const quantity = num(product.product_quantity);
       const unit = product.product_quantity_unit?.toLowerCase();
       const quantityG = Number.isFinite(quantity) ? (unit === "kg" ? quantity * 1000 : unit === "g" || unit === undefined ? quantity : null) : null;

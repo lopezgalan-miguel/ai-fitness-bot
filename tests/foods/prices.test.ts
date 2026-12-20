@@ -4,6 +4,7 @@ import { createOpenPricesSource, createPriceResolver } from "../../src/foods/pri
 import { openDatabase } from "../../src/storage/db.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { fakeFetch } from "../helpers/fake-fetch.ts";
+import { SlidingWindowLimiter } from "../../src/foods/rate-limit.ts";
 
 const base: Food = {
   ref: "own:1",
@@ -76,6 +77,29 @@ describe("price resolver", () => {
     expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "open-prices" });
     expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "cache" });
     expect(calls).toHaveLength(1);
+  });
+
+  it("does not remember a failure or a rate-limit refusal as 'no price'; it does remember a real empty answer", async () => {
+    const repo = new PricesRepo(openDatabase(":memory:"), 111111111);
+    let net = fakeFetch([{ match: /prices/, status: 503, body: {} }]);
+    let source = createOpenPricesSource({ userAgent: "T/1", fetch: (...a) => net.fetch(...a) });
+    const resolver = createPriceResolver({ prices: repo, source });
+    expect(await resolver.priceOf(base)).toBeNull();
+    net = fakeFetch([{ match: /prices/, body: categoryPrices }]);
+    expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "open-prices" });
+
+    const limitedRepo = new PricesRepo(openDatabase(":memory:"), 111111111);
+    const limited = createPriceResolver({
+      prices: limitedRepo,
+      source: createOpenPricesSource({ userAgent: "T/1", fetch: fakeFetch([{ match: /prices/, body: categoryPrices }]).fetch, limiter: new SlidingWindowLimiter(0, 60_000) }),
+    });
+    expect(await limited.priceOf(base)).toBeNull();
+    expect(limitedRepo.get("category:en:bananas", 30)).toBeUndefined();
+
+    const emptyRepo = new PricesRepo(openDatabase(":memory:"), 111111111);
+    source = createOpenPricesSource({ userAgent: "T/1", fetch: fakeFetch([{ match: /prices/, body: { items: [] } }]).fetch });
+    await createPriceResolver({ prices: emptyRepo, source }).priceOf(base);
+    expect(emptyRepo.get("category:en:bananas", 30)).toEqual({ pricePerKg: null, samples: 0 });
   });
 
   it("answers null without a source", async () => {

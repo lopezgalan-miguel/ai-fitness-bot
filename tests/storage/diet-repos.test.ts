@@ -61,6 +61,22 @@ describe("PlansRepo", () => {
     expect(repo.getActive("training")).toBeNull();
   });
 
+  it("activating a plan retires every other draft of its type, so none can come back", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const v1 = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));
+    const v2 = repo.saveDraft("diet", content, "y", new Date("2026-01-01T10:01:00Z"));
+    repo.activate(v2.id);
+    expect(repo.get(v1.id)?.status).toBe("archived");
+    expect(repo.getLatestDraft("diet")).toBeNull();
+  });
+
+  it("archives one draft by id", () => {
+    const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
+    const v1 = repo.saveDraft("diet", content, "x");
+    repo.archiveDraft(v1.id);
+    expect(repo.get(v1.id)?.status).toBe("archived");
+  });
+
   it("archives the drafts made since a moment, for a turn that failed", () => {
     const repo = new PlansRepo(openDatabase(":memory:"), USER_ID);
     const before = repo.saveDraft("diet", content, "x", new Date("2026-01-01T10:00:00Z"));
