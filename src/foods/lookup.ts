@@ -1,0 +1,69 @@
+import type { Food, FoodRef } from "../domain/foods.ts";
+import type { Logger } from "../logger.ts";
+import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
+import type { OffClient } from "./off.ts";
+import type { UsdaClient } from "./usda.ts";
+
+export type LookupQuery = {
+  /** Name in Spanish, as the user says it: matched against the author's own foods. */
+  name: string;
+  /** English search for USDA, raw or cooked stated (the model translates). */
+  englishQuery?: string;
+  /** Barcode of a packaged product, for Open Food Facts. */
+  barcode?: string;
+};
+
+export type LookupResult =
+  | { ok: true; from: "own" | "cache" | "usda" | "off"; candidates: Food[] }
+  | { ok: true; candidates: []; note: string }
+  | { ok: false; error: string };
+
+const NOT_FOUND =
+  "No encontrado en los alimentos propios ni en las fuentes externas. Pide el dato al usuario y guárdalo con " +
+  "add_food (origin user) o, solo como último recurso, guarda una estimación con add_food (origin estimated).";
+
+/**
+ * Nutrition values come from data, never from the model, in this order: the author's own foods,
+ * earlier lookups, then the external API for the kind of food. A repeated food never hits the API again.
+ */
+export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; off: OffClient | null; logger: Logger }) {
+  const { foods, usda, off, logger } = deps;
+  const resolve = (refs: FoodRef[]) => refs.map((ref) => foods.getByRef(ref)).filter((f): f is Food => f !== null);
+
+  return {
+    async lookup(query: LookupQuery): Promise<LookupResult> {
+      const own = foods.findOwn(query.name);
+      if (own.length > 0) return { ok: true, from: "own", candidates: own };
+
+      if (query.barcode !== undefined) {
+        const cached = foods.getByRef(`off:${query.barcode}`);
+        if (cached !== null) return { ok: true, from: "cache", candidates: [cached] };
+        if (off !== null) {
+          const result = await off.product(query.barcode);
+          if (!result.ok) return result;
+          if (result.food !== null) {
+            foods.saveOff(result.food);
+            logger.info("food_fetched", { source: "off" });
+            return { ok: true, from: "off", candidates: resolve([`off:${result.food.barcode}`]) };
+          }
+        }
+      }
+
+      const search = query.englishQuery ?? query.name;
+      const cachedRefs = foods.getCachedSearch("usda", search);
+      if (cachedRefs !== null && cachedRefs.length > 0) return { ok: true, from: "cache", candidates: resolve(cachedRefs) };
+      if (cachedRefs === null && usda !== null) {
+        const result = await usda.search(search);
+        if (!result.ok) return result;
+        foods.saveUsda(result.foods);
+        const refs = result.foods.map((food) => `usda:${food.fdcId}` as const);
+        foods.saveSearch("usda", search, refs);
+        logger.info("food_fetched", { source: "usda", results: refs.length });
+        if (refs.length > 0) return { ok: true, from: "usda", candidates: resolve(refs) };
+      }
+      return { ok: true, candidates: [], note: NOT_FOUND };
+    },
+  };
+}
+
+export type FoodLookup = ReturnType<typeof createLookup>;
