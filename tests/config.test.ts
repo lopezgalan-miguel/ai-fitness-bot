@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "../src/config.ts";
+import { ConfigError, loadChatConfig, loadConfig } from "../src/config.ts";
 
 const validEnv = {
   TELEGRAM_BOT_TOKEN: "test-token",
@@ -193,5 +193,24 @@ describe("loadConfig", () => {
         40,
       ]);
     });
+  });
+});
+
+describe("loadChatConfig (terminal chat for development)", () => {
+  it("needs no Telegram variables and uses its own database by default", () => {
+    const config = loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "test-key" });
+    expect(config.dbPath).toBe("data/chat.sqlite");
+    expect(config.models.manager).toBe("anthropic:claude-sonnet-5-5");
+    expect(config).not.toHaveProperty("telegramBotToken");
+  });
+
+  it("still requires the language model and its key", () => {
+    expect(() => loadChatConfig({})).toThrow(ConfigError);
+    expect(() => loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5" })).toThrow(/ANTHROPIC_API_KEY/);
+  });
+
+  it("lets CHAT_DB_PATH choose the database", () => {
+    const config = loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k", CHAT_DB_PATH: "/tmp/x.sqlite" });
+    expect(config.dbPath).toBe("/tmp/x.sqlite");
   });
 });

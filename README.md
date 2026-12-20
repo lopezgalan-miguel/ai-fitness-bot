@@ -100,7 +100,10 @@ npm run hooks:install   # activa el escáner de secretos antes de cada commit
 npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos (modelo simulado)
 npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
+npm run chat            # habla con el equipo desde la terminal, sin Telegram
 ```
+
+`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
 El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) sobre los cambios preparados: usa el binario si está instalado (`brew install gitleaks`) y, si no, su imagen de Docker. La integración continua repite el escaneo sobre todo el historial, además de los tipos, los tests y la imagen de Docker.
 

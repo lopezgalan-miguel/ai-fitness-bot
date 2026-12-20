@@ -10,6 +10,8 @@
     "src"
   ],
   "exclude": [
-    "src/**/tests/**"
+    "src/**/tests/**",
+    "src/chat.ts",
+    "src/channels/console.ts"
   ]
 }

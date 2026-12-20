@@ -6,9 +6,8 @@ import { PROVIDER_KEY_ENV, providerOf } from "./agents/shared/model.ts";
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
-export type Config = {
-  telegramBotToken: string;
-  telegramAllowedUserId: number;
+/** Everything but the channel: what the terminal chat also needs. */
+export type CoreConfig = {
   logLevel: LogLevel;
   timezone: string;
   heartbeatPath: string;
@@ -24,6 +23,8 @@ export type Config = {
   /** Optional: without it, Open Food Facts and Open Prices are skipped. */
   offUserAgent: string | null;
 };
+
+export type Config = CoreConfig & { telegramBotToken: string; telegramAllowedUserId: number };
 
 /** An empty variable in `.env` (`LOG_LEVEL=`) counts as unset. */
 const emptyAsUnset = (value: unknown): unknown => (value === "" ? undefined : value);
@@ -41,13 +42,16 @@ const positiveInt = (min: number, fallback: number) =>
 
 const modelId = z.string().refine((id) => providerOf(id) !== null);
 
-const envSchema = z.object({
+const telegramSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().trim().min(1),
   TELEGRAM_ALLOWED_USER_ID: z
     .string()
     .regex(/^[1-9]\d*$/)
     .transform(Number)
     .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)),
+});
+
+const coreSchema = z.object({
   LOG_LEVEL: z.preprocess(emptyAsUnset, z.enum(LOG_LEVELS).default("info")),
   TZ: z.preprocess(emptyAsUnset, z.string().refine(isValidTimezone).default("Europe/Madrid")),
   HEARTBEAT_PATH: z.preprocess(
@@ -93,13 +97,16 @@ export class ConfigError extends Error {
   }
 }
 
-export function loadConfig(env: Record<string, string | undefined>): Config {
-  const result = envSchema.safeParse(env);
+function parse<T extends z.ZodType>(schema: T, env: Record<string, string | undefined>): z.output<T> {
+  const result = schema.safeParse(env);
   if (!result.success) {
     const variables = [...new Set(result.error.issues.map((issue) => String(issue.path[0])))];
     throw new ConfigError(variables);
   }
-  const parsed = result.data;
+  return result.data;
+}
+
+function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<typeof coreSchema>, dbPath: string): CoreConfig {
   const models = {
     manager: parsed.LLM_MODEL_MANAGER ?? parsed.LLM_MODEL,
     dietitian: parsed.LLM_MODEL_DIETITIAN ?? parsed.LLM_MODEL,
@@ -109,17 +116,30 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models)]);
   if (missingKeys.length > 0) throw new ConfigError(missingKeys);
   return {
-    telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
-    telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
     logLevel: parsed.LOG_LEVEL,
     timezone: parsed.TZ,
     heartbeatPath: parsed.HEARTBEAT_PATH,
     models,
-    dbPath: parsed.DB_PATH,
+    dbPath,
     maxSteps: parsed.MAX_STEPS,
     specialistMaxSteps: parsed.SPECIALIST_MAX_STEPS,
     historyMaxMessages: parsed.HISTORY_MAX_MESSAGES,
     usdaApiKey: parsed.USDA_API_KEY ?? null,
     offUserAgent: parsed.OFF_USER_AGENT ?? null,
   };
+}
+
+export function loadConfig(env: Record<string, string | undefined>): Config {
+  const parsed = parse(coreSchema.extend(telegramSchema.shape), env);
+  return {
+    telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
+    telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
+    ...toCoreConfig(env, parsed, parsed.DB_PATH),
+  };
+}
+
+/** Terminal chat for development: no Telegram, and its own database unless CHAT_DB_PATH says otherwise. */
+export function loadChatConfig(env: Record<string, string | undefined>): CoreConfig {
+  const parsed = parse(coreSchema.extend({ CHAT_DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/chat.sqlite")) }), env);
+  return toCoreConfig(env, parsed, parsed.CHAT_DB_PATH);
 }
