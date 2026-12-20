@@ -122,6 +122,8 @@ const activitySchema = z
     type: z.string().trim().min(1).max(60),
     durationMin: z.number().int().min(5).max(300),
     intensity: z.enum(INTENSITIES),
+    /** Movement patterns it involves (boxing: striking, impact, wrist_load), checked against the injuries. */
+    patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).optional(),
   })
   .strict();
 
@@ -142,10 +144,22 @@ export const routinePlanSchema = z
     days: z.array(routineDaySchema).min(1).max(7),
     /** The progression criterion, in words. */
     progression: z.string().trim().min(1).max(500),
+    /**
+     * Sessions a week of a routine in rotation: required when any day has no weekday, so the weekly
+     * volume can be counted. Ignored when every day has its weekday (each day counts once).
+     */
+    sessionsPerWeek: z.number().int().min(1).max(14).optional(),
     notes: z.string().trim().max(500).optional(),
   })
   .strict()
-  .superRefine(({ days }, ctx) => {
+  .superRefine(({ days, sessionsPerWeek }, ctx) => {
+    if (sessionsPerWeek === undefined && days.some((day) => day.weekday === undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sessionsPerWeek"],
+        message: "Con días sin día de la semana (rotación), indica cuántas sesiones por semana (sessionsPerWeek, de 1 a 14)",
+      });
+    }
     const weekdays = new Set<string>();
     const names = new Set<string>();
     for (const [i, day] of days.entries()) {
@@ -163,9 +177,21 @@ export type RoutineDay = RoutinePlan["days"][number];
 
 export type MuscleGroupSets = Partial<Record<MuscleGroup, number>>;
 
-/** Weekly sets by main muscle group, and the names that are not in the catalog (each once). */
+/**
+ * How many times each day of the routine comes in a week: once if every day has its weekday; in
+ * rotation, the sessions per week shared among the days.
+ */
+export function weeklyFactor(plan: RoutinePlan): number {
+  if (plan.days.every((day) => day.weekday !== undefined) || plan.sessionsPerWeek === undefined) return 1;
+  return plan.sessionsPerWeek / plan.days.length;
+}
+
+/**
+ * Weekly sets by main muscle group, and the names that are not in the catalog (each once). In
+ * rotation, each day's sets are scaled by sessions per week over the days of the routine, to 0.1.
+ */
 export function weeklySets(plan: RoutinePlan, catalog: (name: string) => Exercise | null): { sets: MuscleGroupSets; unknown: string[] } {
-  const sets: MuscleGroupSets = {};
+  const raw: MuscleGroupSets = {};
   const unknown: string[] = [];
   for (const day of plan.days) {
     for (const entry of day.exercises) {
@@ -174,8 +200,14 @@ export function weeklySets(plan: RoutinePlan, catalog: (name: string) => Exercis
         if (!unknown.some((n) => exerciseKey(n) === exerciseKey(entry.exercise))) unknown.push(entry.exercise);
         continue;
       }
-      sets[exercise.muscleGroup] = (sets[exercise.muscleGroup] ?? 0) + entry.sets;
+      raw[exercise.muscleGroup] = (raw[exercise.muscleGroup] ?? 0) + entry.sets;
     }
+  }
+  const factor = weeklyFactor(plan);
+  const sets: MuscleGroupSets = {};
+  for (const group of MUSCLE_GROUPS) {
+    const value = raw[group];
+    if (value !== undefined) sets[group] = Number((Math.round(value * factor * 10) / 10).toFixed(1));
   }
   return { sets, unknown };
 }
@@ -218,9 +250,29 @@ export function exerciseConflicts(exercise: Exercise, injuries: InjuryRestrictio
   return conflicts;
 }
 
+/** The injuries an activity clashes with, by its movement patterns (an activity has no muscle groups). */
+export function activityConflicts(
+  activity: { type: string; patterns?: readonly MovementPattern[] | undefined },
+  injuries: InjuryRestrictions[],
+): ExerciseConflict[] {
+  const patterns = activity.patterns ?? [];
+  const conflicts: ExerciseConflict[] = [];
+  for (const injury of injuries) {
+    const reasons = patterns
+      .filter((p) => injury.restrictions.avoidPatterns.includes(p))
+      .map((p) => `implica ${MOVEMENT_PATTERN_LABELS[p]}`);
+    if (reasons.length > 0) conflicts.push({ injuryId: injury.id, zone: injury.zone, reasons });
+  }
+  return conflicts;
+}
+
+/** A clash of the routine: `exercise` is the exercise name or, for a day's activity, its type. */
 export type RoutineConflict = { day: string; exercise: string } & ExerciseConflict;
 
-/** Every exercise of the routine that clashes with an injury. Exercises not in the catalog are skipped. */
+/**
+ * Every exercise of the routine that clashes with an injury, and every day's activity that does by
+ * its patterns. Exercises not in the catalog are skipped.
+ */
 export function routineConflicts(
   plan: RoutinePlan,
   catalog: (name: string) => Exercise | null,
@@ -235,8 +287,41 @@ export function routineConflicts(
         conflicts.push({ day: day.name, exercise: entry.exercise, ...conflict });
       }
     }
+    if (day.activity !== undefined) {
+      for (const conflict of activityConflicts(day.activity, injuries)) {
+        conflicts.push({ day: day.name, exercise: day.activity.type, ...conflict });
+      }
+    }
   }
   return conflicts;
+}
+
+/** The catalog key of an exercise name: its canonical name if the catalog has it, else the name itself. */
+const canonicalKey = (name: string, catalog: (name: string) => Exercise | null) => exerciseKey(catalog(name)?.name ?? name);
+
+/**
+ * The routine day a strength session belongs to: the one with most exercises in common with it, by
+ * catalog key (aliases count as the same exercise), with at least one. A tie gives none.
+ */
+export function inferWorkoutDay(plan: RoutinePlan, exercises: string[], catalog: (name: string) => Exercise | null): string | null {
+  const logged = new Set(exercises.map((name) => canonicalKey(name, catalog)));
+  let best: { name: string; common: number } | null = null;
+  let tied = false;
+  for (const day of plan.days) {
+    const common = new Set(day.exercises.map((e) => canonicalKey(e.exercise, catalog)).filter((key) => logged.has(key))).size;
+    if (common === 0) continue;
+    if (best === null || common > best.common) {
+      best = { name: day.name, common };
+      tied = false;
+    } else if (common === best.common) tied = true;
+  }
+  return best === null || tied ? null : best.name;
+}
+
+/** The routine day an activity belongs to: the only one whose activity has the same type (no accents, no case). */
+export function inferActivityDay(plan: RoutinePlan, type: string): string | null {
+  const matches = plan.days.filter((day) => day.activity !== undefined && exerciseKey(day.activity.type) === exerciseKey(type));
+  return matches.length === 1 ? (matches[0] as RoutineDay).name : null;
 }
 
 /** One logged set. A null load is bodyweight. */

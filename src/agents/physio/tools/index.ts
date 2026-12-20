@@ -142,16 +142,15 @@ export function updateInjury(deps: PhysioToolDeps, input: unknown, onChanged?: (
     return logged(deps, "update_injury", { ok: false, error: futureDate("resolvedOn", resolvedOn, local) });
   }
   try {
-    if (deps.injuries.get(injuryId) === null) {
+    // The change and the resolution go together, in one transaction.
+    const injury = deps.injuries.updateAndResolve(injuryId, patch, resolving ? (resolvedOn ?? local) : null, deps.now());
+    if (injury === null) {
       return logged(deps, "update_injury", {
         ok: false,
         error: `No existe la lesión ${injuryId}. Consulta las registradas con list_injuries.`,
       });
     }
-    if (Object.keys(patch).length > 0) deps.injuries.update(injuryId, patch, deps.now());
-    if (resolving) deps.injuries.resolve(injuryId, resolvedOn ?? local, deps.now());
     onChanged?.(injuryId);
-    const injury = deps.injuries.get(injuryId) as Injury;
     const conflicts = activeRoutineConflicts(deps, injury);
     return logged(deps, "update_injury", {
       ok: true as const,

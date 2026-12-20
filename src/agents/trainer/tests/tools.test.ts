@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import {
   addExercise,
   findExercise,
@@ -185,6 +186,42 @@ describe("log_workout", () => {
     expect(deps.workouts.lastSession()).toMatchObject({ routineDay: "Torso" });
   });
 
+  it("without a routine day, infers it from the active routine: the day with most exercises in common, none on a tie", () => {
+    const { deps } = trainerFixture();
+    logWorkout(deps, { entries: [{ exercise: "Sentadilla", reps: 5, loadKg: 90 }] });
+    expect(deps.workouts.lastSession()?.routineDay).toBeNull();
+    activeRoutine(deps);
+    const result = logWorkout(deps, {
+      entries: [
+        { exercise: "Sentadilla", sets: 3, reps: 5, loadKg: 90 },
+        { exercise: "Dominadas", sets: 3, reps: 8 },
+      ],
+    });
+    expect(result).toMatchObject({ ok: true, routineDay: "Pierna y torso" });
+    expect(deps.workouts.lastSession()?.routineDay).toBe("Pierna y torso");
+    logWorkout(deps, { entries: [{ exercise: "Press banca", reps: 8, loadKg: 80 }] });
+    expect(deps.workouts.lastSession()?.routineDay).toBe("Torso");
+    // Dominadas is on both days: a tie, so no day.
+    expect(logWorkout(deps, { entries: [{ exercise: "dominada", reps: 8 }] })).toMatchObject({ ok: true, routineDay: null });
+  });
+
+  it("marks the answer as injury related only when a warning comes back", () => {
+    const { deps } = trainerFixture();
+    const onInjuryRelated = vi.fn();
+    logWorkout(deps, { entries: [{ exercise: "Press banca", reps: 8, loadKg: 80 }] }, { onInjuryRelated });
+    expect(onInjuryRelated).not.toHaveBeenCalled();
+    deps.injuries.record(shoulder, deps.now());
+    logWorkout(deps, { entries: [{ exercise: "Press banca", reps: 8, loadKg: 80 }] }, { onInjuryRelated });
+    expect(onInjuryRelated).toHaveBeenCalledOnce();
+  });
+
+  it("without the author's training criteria it logs and compares, but gives no suggestion", () => {
+    const { deps } = trainerFixture();
+    const { training: _training, ...withoutTraining } = TEST_CRITERIA;
+    const result = logWorkout({ ...deps, criteria: withoutTraining }, { entries: [{ exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 }] });
+    expect(result).toMatchObject({ ok: true, exercises: [{ comparison: { trend: "first" }, repRange: null, suggestion: null }] });
+  });
+
   it("logs every call", () => {
     const { deps, lines } = trainerFixture();
     logWorkout(deps, { entries: [{ exercise: "Press banca", reps: 8, loadKg: 80 }] });
@@ -201,10 +238,36 @@ describe("log_activity", () => {
       ok: true,
       activityId: 1,
       date: "2026-01-15",
+      routineDay: null,
+      warnings: [],
     });
     expect(deps.workouts.activities({ fromDate: "2026-01-01" })).toEqual([
-      { id: 1, date: "2026-01-15", type: "Judo", durationMin: 90, intensity: "high", notes: "Randori" },
+      { id: 1, date: "2026-01-15", type: "Judo", durationMin: 90, intensity: "high", notes: "Randori", routineDay: null },
     ]);
+  });
+
+  it("keeps the routine day as named in the routine, or infers it from the activity type", () => {
+    const { deps } = trainerFixture();
+    activeRoutine(deps);
+    expect(logActivity(deps, { type: "JUDO", durationMin: 90, intensity: "high" })).toMatchObject({ ok: true, routineDay: "Artes marciales" });
+    expect(logActivity(deps, { type: "Randori", durationMin: 60, intensity: "high", routineDay: "artes marciales" })).toMatchObject({
+      routineDay: "Artes marciales",
+    });
+    expect(logActivity(deps, { type: "Carrera", durationMin: 30, intensity: "low" })).toMatchObject({ ok: true, routineDay: null });
+    expect(deps.workouts.lastRoutineDay()).toBe("Artes marciales");
+  });
+
+  it("warns when its patterns clash with an active injury, and marks the answer as injury related", () => {
+    const { deps } = trainerFixture();
+    deps.injuries.record(
+      { zone: "Muñeca derecha", description: "Duele al apoyar", diagnosed: false, restrictions: { avoidPatterns: ["striking"], avoidMuscleGroups: [] } },
+      deps.now(),
+    );
+    const onInjuryRelated = vi.fn();
+    const result = logActivity(deps, { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["striking", "impact"] }, { onInjuryRelated });
+    expect(result).toMatchObject({ ok: true, warnings: [expect.stringMatching(/Boxeo.*Muñeca derecha.*golpeo/)] });
+    expect(onInjuryRelated).toHaveBeenCalledOnce();
+    expect(logActivity(deps, { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["puñetazo"] })).toMatchObject({ ok: false });
   });
 
   it("uses the local date and rejects a future one or a bad intensity", () => {
@@ -234,6 +297,42 @@ describe("history and progress", () => {
     });
     expect(getWorkoutHistory(deps, {})).toMatchObject({ ok: true, fromDate: "2026-01-01", sessions: [{}, {}] });
     expect(getWorkoutHistory(deps, { days: 400 })).toMatchObject({ ok: false });
+  });
+
+  it("adds the totals by code: sets and volume per session, sets by muscle group and counts for the period", () => {
+    const { deps } = trainerFixture();
+    logWorkout(deps, {
+      date: "2026-01-12",
+      entries: [
+        { exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 },
+        { exercise: "Dominadas", sets: 3, reps: 8 },
+      ],
+    });
+    logWorkout(deps, {
+      date: "2026-01-14",
+      entries: [
+        { exercise: "Sentadilla", sets: 2, reps: 5, loadKg: 90 },
+        { exercise: "press inclinado", sets: 3, reps: 10, loadKg: 22.5 },
+      ],
+    });
+    logActivity(deps, { date: "2026-01-13", type: "Judo", durationMin: 90, intensity: "high" });
+    // 4 × 8 × 80 = 2560 (dominadas, bodyweight, add 0); 2 × 5 × 90 = 900 and 3 × 10 × 22.5 = 675: 1575.
+    expect(getWorkoutHistory(deps, { days: 7 })).toMatchObject({
+      ok: true,
+      sessions: [
+        { date: "2026-01-12", totalSets: 7, volumeKg: 2560 },
+        { date: "2026-01-14", totalSets: 5, volumeKg: 1575 },
+      ],
+      totals: {
+        sessions: 2,
+        activities: 1,
+        setsByMuscleGroup: [
+          { group: "pecho", sets: 7 },
+          { group: "espalda", sets: 3 },
+          { group: "cuádriceps", sets: 2 },
+        ],
+      },
+    });
   });
 
   it("returns the progress of an exercise by session, newest first, with top set and volume from code", () => {
@@ -379,6 +478,54 @@ describe("save_plan (routine)", () => {
   it("is not generic once the interview is complete, whatever the flag says", () => {
     const { deps } = trainerFixture();
     expect(saveRoutine({ ...deps, generic: true }, { plan: routine(), reason: "x" })).toMatchObject({ ok: true, generic: false });
+  });
+
+  it("explains that the author's training criteria are missing when criteria.json has no training section", () => {
+    const { deps } = trainerFixture();
+    const { training: _training, ...withoutTraining } = TEST_CRITERIA;
+    expect(saveRoutine({ ...deps, criteria: withoutTraining }, { plan: routine(), reason: "x" })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/Faltan los criterios de entrenamiento del autor/),
+    });
+    expect(deps.plans.getLatestDraft("training")).toBeNull();
+  });
+
+  it("counts a routine in rotation by its sessions per week: A/B four times a week doubles each day", () => {
+    const { deps } = trainerFixture();
+    const ab = (sessionsPerWeek?: number) => ({
+      days: [
+        { name: "Día A", exercises: [{ exercise: "Press banca", sets: 6, repMin: 6, repMax: 8 }, { exercise: "press inclinado", sets: 6, repMin: 8, repMax: 12 }] },
+        { name: "Día B", exercises: [{ exercise: "Sentadilla", sets: 6, repMin: 5, repMax: 8 }] },
+      ],
+      progression: "Doble progresión.",
+      ...(sessionsPerWeek === undefined ? {} : { sessionsPerWeek }),
+    });
+    expect(saveRoutine(deps, { plan: ab(), reason: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/sessionsPerWeek/) });
+    // 12 sets of chest a day, each day twice a week: 24, above the maximum of 20.
+    expect(saveRoutine(deps, { plan: ab(4), reason: "x" })).toMatchObject({ ok: false, tooHigh: [{ group: "pecho", sets: 24 }] });
+    expect(saveRoutine(deps, { plan: ab(2), reason: "x" })).toMatchObject({
+      ok: true,
+      weeklySets: [
+        { group: "pecho", sets: 12 },
+        { group: "cuádriceps", sets: 6 },
+      ],
+    });
+  });
+
+  it("rejects a routine whose activity clashes with an active injury by its patterns, and marks it as injury related", () => {
+    const { deps } = trainerFixture();
+    deps.injuries.record(
+      { zone: "Muñeca derecha", description: "Duele al apoyar", diagnosed: false, restrictions: { avoidPatterns: ["striking"], avoidMuscleGroups: [] } },
+      deps.now(),
+    );
+    const plan = routine();
+    plan.days[2] = { name: "Boxeo", weekday: "sat", exercises: [], activity: { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["striking", "impact", "wrist_load"] } };
+    const onInjuryRelated = vi.fn();
+    expect(saveRoutine(deps, { plan, reason: "x" }, { onInjuryRelated })).toMatchObject({
+      ok: false,
+      conflicts: [{ day: "Boxeo", exercise: "Boxeo", zone: "Muñeca derecha", reasons: ["implica golpeo"] }],
+    });
+    expect(onInjuryRelated).toHaveBeenCalledOnce();
   });
 
   it("explains that the author's criteria are missing, and rejects a malformed routine", () => {

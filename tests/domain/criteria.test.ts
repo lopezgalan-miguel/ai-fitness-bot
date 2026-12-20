@@ -39,16 +39,16 @@ describe("loadCriteria", () => {
     expect(loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, nutrition })))).toMatchObject({ ok: false, reason: "invalid" });
   });
 
-  it("rejects criteria written before the trainer arrived, without training values, and names them", () => {
+  it("loads criteria written before the trainer arrived, without training values: nutrition keeps working", () => {
     const { training: _training, ...old } = TEST_CRITERIA;
     const result = loadCriteria(file(JSON.stringify(old)));
-    expect(result).toMatchObject({ ok: false, reason: "invalid" });
-    expect(result.ok ? "" : result.detail).toContain("training");
+    expect(result).toMatchObject({ ok: true, criteria: { nutrition: TEST_CRITERIA.nutrition } });
+    expect(result.ok ? result.criteria.training : "x").toBeUndefined();
   });
 
   it("rejects training values out of their limits", () => {
     const withTraining = (training: unknown) => loadCriteria(file(JSON.stringify({ ...TEST_CRITERIA, training })));
-    const { weeklySetsPerMuscleGroup, progression } = TEST_CRITERIA.training;
+    const { weeklySetsPerMuscleGroup, progression } = TEST_CRITERIA.training!;
     expect(withTraining({ weeklySetsPerMuscleGroup: { min: 6, default: 12, max: 80 }, progression })).toMatchObject({ ok: false });
     expect(withTraining({ weeklySetsPerMuscleGroup, progression: { ...progression, lowerBodyIncrementKg: 0 } })).toMatchObject({ ok: false });
     const inverted = loadCriteria(

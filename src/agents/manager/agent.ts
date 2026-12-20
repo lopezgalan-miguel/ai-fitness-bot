@@ -20,6 +20,7 @@ import { describeRestrictions } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
+import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
@@ -174,6 +175,8 @@ export type AgentDeps = {
   plans: PlansRepo;
   injuries: InjuriesRepo;
   exercises: ExercisesRepo;
+  /** To discard what a failed turn logged. */
+  workouts: WorkoutsRepo;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -198,7 +201,7 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, criteria, knowledge, logger } = deps;
   const { dietitian, trainer, physio } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
@@ -266,10 +269,12 @@ export function createAgent(deps: AgentDeps): Agent {
       try {
         result = await agent.generate({ messages: buildMessages(history, text) });
       } catch (error) {
-        // The turn is not stored, so the user never saw what it proposed. Injuries recorded in it stay:
-        // their restrictions protect from the start, and they are confirmed in a later turn.
+        // The turn is not stored, so the user never saw what it proposed. Its workouts and activities
+        // go too: the user will tell them again and they would be logged twice. Injuries recorded in
+        // it stay: their restrictions protect from the start, and they are confirmed in a later turn.
         goals.withdrawProposalsSince(turnStartedAt);
         plans.discardDraftsSince(turnStartedAt);
+        workouts.discardSince(turnStartedAt);
         throw error;
       }
 
@@ -297,19 +302,28 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // The final step can be empty after a tool call even though an earlier step wrote the answer.
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
+      const toolResults = result.steps.flatMap((step) => step.toolResults);
+      const outputOf = (r: (typeof toolResults)[number]) => r.output as { ok?: boolean; reply?: unknown; injuryRelated?: unknown };
       // The label: the specialist who answered, if exactly one did; the manager otherwise.
-      const answered = new Set(
-        result.steps.flatMap((step) =>
-          step.toolResults
-            .filter((r) => r.toolName in SPECIALIST_TOOLS && (r.output as { ok?: boolean }).ok === true)
-            .map((r) => SPECIALIST_TOOLS[r.toolName] as Speaker),
-        ),
-      );
-      const final = reply ?? INCOMPLETE_TURN_REPLY;
+      const answers = toolResults
+        .filter((r) => r.toolName in SPECIALIST_TOOLS && outputOf(r).ok === true)
+        .map((r) => ({ speaker: SPECIALIST_TOOLS[r.toolName] as Speaker, reply: outputOf(r).reply }));
+      const answered = new Set(answers.map((a) => a.speaker));
+      const only = answered.size === 1 ? (answers[answers.length - 1] as (typeof answers)[number]) : null;
+      // Without text from the manager, the only specialist's answer is better than asking again.
+      const fallback = only !== null && typeof only.reply === "string" && only.reply.trim() !== "" ? only.reply.trim() : null;
+      const final = reply ?? fallback ?? INCOMPLETE_TURN_REPLY;
+      // Safety net of the health notice: any turn about an injury recommends seeing a professional. That
+      // is a call to the physio, whatever its result, a trainer's answer that touched an injury, or a
+      // routine that could not be activated because of one.
+      const aboutInjury =
+        result.steps.some((step) => step.toolCalls.some((call) => call.toolName === "ask_physio")) ||
+        toolResults.some(
+          (r) => (r.toolName === "ask_trainer" || r.toolName === "activate_plan") && outputOf(r).injuryRelated === true,
+        );
       return {
-        // Safety net: a turn where the physio answered always recommends seeing a professional.
-        text: answered.has("physio") ? withProfessionalAdvice(final) : final,
-        speaker: answered.size === 1 ? ([...answered][0] as Speaker) : "manager",
+        text: aboutInjury ? withProfessionalAdvice(final) : final,
+        speaker: only === null ? "manager" : only.speaker,
       };
     },
   };

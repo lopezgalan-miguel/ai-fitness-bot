@@ -24,4 +24,8 @@ describe("the manager's prompt", () => {
     for (const tool of ["ask_trainer", "ask_physio", "confirm_injury_restrictions", "activate_plan"]) expect(prompt).toContain(tool);
     expect(prompt).not.toMatch(/(entrenador|fisioterapeuta)[^.]*lleg/);
   });
+
+  it("asks to pass on the routine day of a workout when it is known", () => {
+    expect(prompt).toMatch(/día de la rutina/i);
+  });
 });

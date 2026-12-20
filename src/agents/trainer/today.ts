@@ -44,7 +44,7 @@ function nextByWeekday(days: RoutineDay[], today: Weekday): RoutineDay | null {
 
 /**
  * What /entreno answers, computed by code without the model: today's session of the active routine
- * (by local weekday, or next in rotation after the last session logged), a rest day, or no routine.
+ * (by local weekday, or next in rotation after the last day logged), a rest day, or no routine.
  * Plain text: no Markdown.
  */
 export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDeps): string {
@@ -52,7 +52,8 @@ export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDep
   if (active === null) return NO_ROUTINE_REPLY;
   const { plan } = active.content as StoredRoutinePlan;
   const today = weekdayOf(localIsoDate(now, timezone));
-  const lastDay = workouts.lastSession()?.routineDay ?? null;
+  // The rotation follows the newest log with a routine day, strength session or activity.
+  const lastDay = workouts.lastRoutineDay();
   const session = sessionForToday(plan, today, lastDay);
   if (session.day === null) {
     const next = nextByWeekday(plan.days, today);

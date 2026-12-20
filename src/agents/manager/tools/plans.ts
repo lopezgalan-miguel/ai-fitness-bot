@@ -56,7 +56,8 @@ const planView = (plan: StoredPlan) => ({ id: plan.id, type: plan.type, version:
 export function activatePlan(deps: PlanToolDeps, input: { planId?: unknown }): ToolResult<{ plan: ReturnType<typeof planView> }> {
   const reject = (reason: string, error: string) => {
     deps.logger.info("tool_called", { tool: "activate_plan", ok: false, reason });
-    return { ok: false as const, error };
+    // A refusal because of an injury: the manager's reply will recommend seeing a professional.
+    return { ok: false as const, error, ...(reason === "injuries" ? { injuryRelated: true } : {}) };
   };
   try {
     const plan = typeof input.planId === "number" ? deps.plans.get(input.planId) : null;

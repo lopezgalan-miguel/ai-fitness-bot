@@ -3,11 +3,14 @@ import { z } from "zod";
 import type { Criteria } from "../../../domain/criteria.ts";
 import { existingIsoDate, localIsoDate } from "../../../domain/dates.ts";
 import {
+  activityConflicts,
   checkVolume,
   compareWithPrevious,
   exerciseConflicts,
   exerciseKey,
   exerciseSchema,
+  inferActivityDay,
+  inferWorkoutDay,
   INTENSITIES,
   INTENSITY_LABELS,
   isLowerBody,
@@ -23,8 +26,10 @@ import {
   weeklySets,
   type Comparison,
   type Exercise,
+  type ExerciseConflict,
   type GroupSets,
   type InjuryRestrictions,
+  type MuscleGroup,
   type MuscleGroupSets,
   type RoutineConflict,
   type RoutinePlan,
@@ -74,6 +79,20 @@ export type StoredRoutinePlan = {
 
 const MISSING_CRITERIA =
   "Faltan los criterios del autor (config/criteria.json): no puedo validar el volumen de la rutina. Díselo al manager.";
+
+const MISSING_TRAINING_CRITERIA =
+  "Faltan los criterios de entrenamiento del autor (sección training de config/criteria.json): no puedo validar el " +
+  "volumen de la rutina. Díselo al manager.";
+
+/** The author's training criteria, or null while criteria.json is missing or has no training section. */
+type TrainingCriteria = NonNullable<Criteria["training"]>;
+const trainingCriteria = (deps: TrainerToolDeps): TrainingCriteria | null => deps.criteria?.training ?? null;
+
+/**
+ * What the tools report to the agent, from code: the routine draft saved, and that the answer touched
+ * an injury (a warning or a rejection because of one), so the reply carries the health notice.
+ */
+export type TrainerToolHooks = { onDraftSaved?: (planId: number) => void; onInjuryRelated?: () => void };
 
 function logged<R extends { ok: boolean }>(deps: TrainerToolDeps, name: string, result: R, extra: object = {}): R {
   deps.logger.info("tool_called", { tool: name, ok: result.ok, ...extra });
@@ -191,7 +210,7 @@ const logWorkoutSchema = z
 type RepRange = { min: number; max: number; from: "routine" | "default" };
 
 /** The rep range of the exercise in the active routine (the first time it appears), or the author's default. */
-function repRangeFor(deps: TrainerToolDeps, exercise: StoredExercise, criteria: Criteria): RepRange {
+function repRangeFor(deps: TrainerToolDeps, exercise: StoredExercise, criteria: TrainingCriteria): RepRange {
   const active = deps.plans.getActive("training");
   if (active !== null) {
     const { plan } = active.content as StoredRoutinePlan;
@@ -199,17 +218,28 @@ function repRangeFor(deps: TrainerToolDeps, exercise: StoredExercise, criteria: 
       if (deps.exercises.byKey(entry.exercise)?.id === exercise.id) return { min: entry.repMin, max: entry.repMax, from: "routine" };
     }
   }
-  const { min, max } = criteria.training.progression.defaultRepRange;
+  const { min, max } = criteria.progression.defaultRepRange;
   return { min, max, from: "default" };
 }
 
-/** The routine day with that name in the active routine, so the rotation of /entreno recognizes it. */
-function routineDayName(deps: TrainerToolDeps, name: string | undefined): string | null {
-  if (name === undefined) return null;
+const activeRoutinePlan = (deps: TrainerToolDeps): RoutinePlan | null => {
   const active = deps.plans.getActive("training");
-  const day = active === null ? undefined : (active.content as StoredRoutinePlan).plan.days.find((d) => exerciseKey(d.name) === exerciseKey(name));
+  return active === null ? null : (active.content as StoredRoutinePlan).plan;
+};
+
+/**
+ * The routine day of a log, so the rotation of /entreno recognizes it: the one given, as named in the
+ * active routine; without one, the day `infer` deduces from the active routine (or none).
+ */
+function routineDayName(deps: TrainerToolDeps, name: string | undefined, infer: (plan: RoutinePlan) => string | null): string | null {
+  const plan = activeRoutinePlan(deps);
+  if (name === undefined) return plan === null ? null : infer(plan);
+  const day = plan?.days.find((d) => exerciseKey(d.name) === exerciseKey(name));
   return day?.name ?? name;
 }
+
+const injuryWarning = (name: string, conflict: ExerciseConflict) =>
+  `${name} choca con la lesión activa de ${conflict.zone} (id ${conflict.injuryId}): ${conflict.reasons.join("; ")}.`;
 
 export type LoggedExercise = {
   exercise: string;
@@ -225,7 +255,7 @@ export type LoggedExercise = {
  * exercise not in the catalog saves nothing and returns candidates. Then, by code, the comparison
  * with the previous session of each exercise and the double-progression suggestion.
  */
-export function logWorkout(deps: TrainerToolDeps, input: unknown) {
+export function logWorkout(deps: TrainerToolDeps, input: unknown, hooks: TrainerToolHooks = {}) {
   const parsed = logWorkoutSchema.safeParse(input);
   if (!parsed.success) return logged(deps, "log_workout", { ok: false, error: `Registro no válido. ${issuesOf(parsed.error)}` });
   try {
@@ -248,10 +278,14 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown) {
     const sets: SetInput[] = [...byExercise.values()].flatMap(({ exercise, sets: entries }) =>
       entries.map((set, i) => ({ exerciseId: exercise.id, setNumber: i + 1, reps: set.reps, loadKg: set.loadKg, rir: set.rir ?? null })),
     );
+    const catalog = catalogOf(deps);
+    const routineDay = routineDayName(deps, parsed.data.routineDay, (plan) =>
+      inferWorkoutDay(plan, [...byExercise.values()].map(({ exercise }) => exercise.name), catalog),
+    );
     const sessionId = deps.workouts.logSession(
       {
         date: date.date,
-        routineDay: routineDayName(deps, parsed.data.routineDay),
+        routineDay,
         notes: parsed.data.notes ?? null,
         perceivedEffort: parsed.data.perceivedEffort ?? null,
         sets,
@@ -259,24 +293,21 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown) {
       deps.now(),
     );
     const injuries = activeInjuries(deps);
+    const criteria = trainingCriteria(deps);
     const warnings: string[] = [];
     const exercises: LoggedExercise[] = [...byExercise.values()].map(({ exercise, sets: current }) => {
       const previous = deps.workouts.previousSetsFor(exercise.id, sessionId);
-      const repRange = deps.criteria === null ? null : repRangeFor(deps, exercise, deps.criteria);
+      const repRange = criteria === null ? null : repRangeFor(deps, exercise, criteria);
       const suggestion =
-        deps.criteria === null || repRange === null
+        criteria === null || repRange === null
           ? null
           : suggestNext({
               sets: current,
               repRange,
               lowerBody: isLowerBody(exercise.muscleGroup),
-              increments: deps.criteria.training.progression,
+              increments: criteria.progression,
             });
-      for (const conflict of exerciseConflicts(exercise, injuries)) {
-        warnings.push(
-          `${exercise.name} choca con la lesión activa de ${conflict.zone} (id ${conflict.injuryId}): ${conflict.reasons.join("; ")}.`,
-        );
-      }
+      for (const conflict of exerciseConflicts(exercise, injuries)) warnings.push(injuryWarning(exercise.name, conflict));
       return {
         exercise: exercise.name,
         sets: current.length,
@@ -286,7 +317,8 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown) {
         suggestion,
       };
     });
-    return logged(deps, "log_workout", { ok: true as const, sessionId, date: date.date, exercises, warnings });
+    if (warnings.length > 0) hooks.onInjuryRelated?.();
+    return logged(deps, "log_workout", { ok: true as const, sessionId, date: date.date, routineDay, exercises, warnings });
   } catch (error) {
     return failed(deps, "log_workout", error, "No se pudo guardar el entreno.");
   }
@@ -298,22 +330,31 @@ const logActivitySchema = z
     type: z.string().trim().min(1).max(60),
     durationMin: z.number().int().min(1).max(600),
     intensity: z.enum(INTENSITIES),
+    routineDay: z.string().trim().min(1).max(60).optional(),
+    patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).optional(),
     notes: z.string().trim().max(500).optional(),
   })
   .strict();
 
-/** Saves a session that is not sets and reps: martial arts, cardio, a match… */
-export function logActivity(deps: TrainerToolDeps, input: unknown) {
+/**
+ * Saves a session that is not sets and reps: martial arts, cardio, a match… Never rejected for an
+ * injury (it is done): its patterns that clash with an active injury come back as warnings.
+ */
+export function logActivity(deps: TrainerToolDeps, input: unknown, hooks: TrainerToolHooks = {}) {
   const parsed = logActivitySchema.safeParse(input);
   if (!parsed.success) return logged(deps, "log_activity", { ok: false, error: `Actividad no válida. ${issuesOf(parsed.error)}` });
   try {
     const date = logDate(deps, parsed.data.date);
     if (!date.ok) return logged(deps, "log_activity", date, { reason: "future_date" });
+    const { type, durationMin, intensity, patterns } = parsed.data;
+    const routineDay = routineDayName(deps, parsed.data.routineDay, (plan) => inferActivityDay(plan, type));
     const activityId = deps.workouts.logActivity(
-      { date: date.date, type: parsed.data.type, durationMin: parsed.data.durationMin, intensity: parsed.data.intensity, notes: parsed.data.notes ?? null },
+      { date: date.date, type, durationMin, intensity, routineDay, notes: parsed.data.notes ?? null },
       deps.now(),
     );
-    return logged(deps, "log_activity", { ok: true as const, activityId, date: date.date });
+    const warnings = activityConflicts({ type, patterns }, activeInjuries(deps)).map((conflict) => injuryWarning(type, conflict));
+    if (warnings.length > 0) hooks.onInjuryRelated?.();
+    return logged(deps, "log_activity", { ok: true as const, activityId, date: date.date, routineDay, warnings });
   } catch (error) {
     return failed(deps, "log_activity", error, "No se pudo guardar la actividad.");
   }
@@ -324,11 +365,24 @@ export function getWorkoutHistory(deps: TrainerToolDeps, input: unknown) {
   if (!parsed.success) return logged(deps, "get_workout_history", { ok: false, error: issuesOf(parsed.error) });
   try {
     const fromDate = daysBefore(today(deps), parsed.data.days);
+    const sessions = deps.workouts.sessions({ fromDate });
+    const activities = deps.workouts.activities({ fromDate });
+    // Totals by code, so the model never counts: sets by main muscle group of the period.
+    const byGroup: MuscleGroupSets = {};
+    for (const set of sessions.flatMap((session) => session.sets)) {
+      const group: MuscleGroup | undefined = deps.exercises.byKey(set.exercise)?.muscleGroup;
+      if (group !== undefined) byGroup[group] = (byGroup[group] ?? 0) + 1;
+    }
     return logged(deps, "get_workout_history", {
       ok: true as const,
       fromDate,
-      sessions: deps.workouts.sessions({ fromDate }),
-      activities: deps.workouts.activities({ fromDate }).map((a) => ({ ...a, intensityLabel: INTENSITY_LABELS[a.intensity] })),
+      sessions: sessions.map((session) => ({ ...session, totalSets: session.sets.length, volumeKg: volumeLoadKg(session.sets) })),
+      activities: activities.map((a) => ({ ...a, intensityLabel: INTENSITY_LABELS[a.intensity] })),
+      totals: {
+        sessions: sessions.length,
+        activities: activities.length,
+        setsByMuscleGroup: MUSCLE_GROUPS.filter((g) => (byGroup[g] ?? 0) > 0).map((group) => groupView({ group, sets: byGroup[group] ?? 0 })),
+      },
     });
   } catch (error) {
     return failed(deps, "get_workout_history", error, "No se pudo leer el historial.");
@@ -396,11 +450,7 @@ export type SaveRoutineResult =
  * confirmation) and weekly sets by main muscle group (above the maximum is rejected; trained groups
  * below the minimum are accepted with a note).
  */
-export function saveRoutine(
-  deps: TrainerToolDeps,
-  input: { plan: unknown; reason: unknown },
-  onDraftSaved?: (planId: number) => void,
-): SaveRoutineResult {
+export function saveRoutine(deps: TrainerToolDeps, input: { plan: unknown; reason: unknown }, hooks: TrainerToolHooks = {}): SaveRoutineResult {
   const log = (result: SaveRoutineResult, reason?: string) => {
     deps.logger.info("tool_called", { tool: "save_plan", ok: result.ok, ...(reason ? { reason } : {}) });
     return result;
@@ -428,6 +478,8 @@ export function saveRoutine(
       );
     }
     if (deps.criteria === null) return log({ ok: false, error: MISSING_CRITERIA }, "criteria");
+    const criteria = trainingCriteria(deps);
+    if (criteria === null) return log({ ok: false, error: MISSING_TRAINING_CRITERIA }, "training_criteria");
     const plan = parsed.data;
     const catalog = catalogOf(deps);
     const counted = weeklySets(plan, catalog);
@@ -445,18 +497,19 @@ export function saveRoutine(
     }
     const conflicts = routineConflicts(plan, catalog, activeInjuries(deps));
     if (conflicts.length > 0) {
+      hooks.onInjuryRelated?.();
       return log(
         {
           ok: false,
           error:
             "La rutina incumple las restricciones de lesiones activas (se aplican aunque el usuario aún no las haya " +
-            "confirmado). Cambia esos ejercicios por otros que no las incumplan y vuelve a guardar.",
+            "confirmado). Cambia esos ejercicios, o esa actividad, por otros que no las incumplan y vuelve a guardar.",
           conflicts,
         },
         "injuries",
       );
     }
-    const range = deps.criteria.training.weeklySetsPerMuscleGroup;
+    const range = criteria.weeklySetsPerMuscleGroup;
     const volume = checkVolume(counted.sets, range);
     if (volume.tooHigh.length > 0) {
       return log(
@@ -481,7 +534,7 @@ export function saveRoutine(
       lowVolume: volume.low,
     };
     const { id, version } = deps.plans.saveDraft("training", content, reason, deps.now());
-    onDraftSaved?.(id);
+    hooks.onDraftSaved?.(id);
     return log({
       ok: true,
       planId: id,
@@ -499,12 +552,16 @@ export function saveRoutine(
 const listed = <T extends string>(values: readonly T[], labels: Record<T, string>) =>
   values.map((value) => `${value} (${labels[value]})`).join(", ");
 
-/** The trainer's tools. `onDraftSaved` lets the agent report the draft it created, from code. */
-export function createTrainerTools(deps: TrainerToolDeps, onDraftSaved: (planId: number) => void) {
+/** The trainer's tools. The hooks let the agent report, from code, the draft it created and whether it touched an injury. */
+export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHooks) {
   const muscleGroup = z.enum(MUSCLE_GROUPS);
   const pattern = z.enum(MOVEMENT_PATTERNS);
   const intensity = z.enum(INTENSITIES).describe(`Intensidad: ${listed(INTENSITIES, INTENSITY_LABELS)}`);
   const date = z.string().optional().describe("Fecha AAAA-MM-DD; sin ella, hoy. Nunca una fecha futura");
+  const patterns = z
+    .array(pattern)
+    .optional()
+    .describe(`Patrones de movimiento que implica, para respetar las lesiones: ${listed(MOVEMENT_PATTERNS, MOVEMENT_PATTERN_LABELS)}`);
   return {
     find_exercise: tool({
       description:
@@ -537,7 +594,10 @@ export function createTrainerTools(deps: TrainerToolDeps, onDraftSaved: (planId:
         "carga y repeticiones sugeridas para la siguiente, y avisos si alguno choca con una lesión activa.",
       inputSchema: z.object({
         date,
-        routineDay: z.string().optional().describe("Día de la rutina al que corresponde, si lo dice"),
+        routineDay: z
+          .string()
+          .optional()
+          .describe("Día de la rutina al que corresponde, con su nombre en la rutina, siempre que se sepa; sin él, lo deduce el código"),
         notes: z.string().optional(),
         perceivedEffort: z.number().optional().describe("Esfuerzo percibido de la sesión, de 1 a 10"),
         entries: z.array(
@@ -550,21 +610,30 @@ export function createTrainerTools(deps: TrainerToolDeps, onDraftSaved: (planId:
           }),
         ),
       }),
-      execute: async (input) => logWorkout(deps, input),
+      execute: async (input) => logWorkout(deps, input, hooks),
     }),
     log_activity: tool({
-      description: "Guarda una sesión que no es de series y repeticiones: artes marciales, cardio, un partido…",
+      description:
+        "Guarda una sesión que no es de series y repeticiones: artes marciales, cardio, un partido… Devuelve avisos si " +
+        "sus patrones de movimiento chocan con una lesión activa.",
       inputSchema: z.object({
         date,
         type: z.string().describe("Qué hizo, p. ej. «Judo» o «Carrera»"),
         durationMin: z.number().describe("Duración en minutos"),
         intensity,
+        routineDay: z
+          .string()
+          .optional()
+          .describe("Día de la rutina al que corresponde, con su nombre en la rutina, siempre que se sepa; sin él, lo deduce el código"),
+        patterns,
         notes: z.string().optional(),
       }),
-      execute: async (input) => logActivity(deps, input),
+      execute: async (input) => logActivity(deps, input, hooks),
     }),
     get_workout_history: tool({
-      description: "Sesiones de fuerza (con sus series) y actividades de los últimos días.",
+      description:
+        "Sesiones de fuerza (con sus series) y actividades de los últimos días, con los totales calculados por código: " +
+        "series y volumen en kg de cada sesión, y series por grupo muscular y número de sesiones y de actividades del periodo.",
       inputSchema: z.object({ days: z.number().optional().describe("Días hacia atrás, de 1 a 90; 14 por defecto") }),
       execute: async (input) => getWorkoutHistory(deps, input),
     }),
@@ -602,15 +671,19 @@ export function createTrainerTools(deps: TrainerToolDeps, onDraftSaved: (planId:
                   }),
                 )
                 .optional(),
-              activity: z.object({ type: z.string(), durationMin: z.number(), intensity }).optional(),
+              activity: z.object({ type: z.string(), durationMin: z.number(), intensity, patterns }).optional(),
             }),
           ),
           progression: z.string().describe("Criterio de progresión, en palabras"),
+          sessionsPerWeek: z
+            .number()
+            .optional()
+            .describe("Sesiones por semana, de 1 a 14; obligatorio si algún día no tiene día de la semana (rotación)"),
           notes: z.string().optional(),
         }),
         reason: z.string().describe("Motivo de la rutina o del cambio, en una frase"),
       }),
-      execute: async (input) => saveRoutine(deps, input, onDraftSaved),
+      execute: async (input) => saveRoutine(deps, input, hooks),
     }),
   };
 }

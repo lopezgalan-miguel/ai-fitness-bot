@@ -10,7 +10,8 @@ export function idleTrainingTeam(db: DatabaseSync, userId: number) {
   return {
     injuries: new InjuriesRepo(db, userId),
     exercises: new ExercisesRepo(db, userId),
-    trainer: { ask: async () => ({ reply: "", draftPlanId: null }) },
+    workouts: new WorkoutsRepo(db, userId),
+    trainer: { ask: async () => ({ reply: "", draftPlanId: null, injuryRelated: false }) },
     physio: { ask: async () => ({ reply: "", injuryIds: [] }) },
   };
 }

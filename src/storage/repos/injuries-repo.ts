@@ -101,6 +101,24 @@ export class InjuriesRepo {
     return this.get(id);
   }
 
+  /**
+   * Applies the patch and, with `resolvedOn`, marks the injury as resolved, all in one transaction:
+   * either both happen or neither does. Null if the injury does not exist.
+   */
+  updateAndResolve(id: number, patch: InjuryPatch, resolvedOn: string | null, now: Date = new Date()): Injury | null {
+    if (this.get(id) === null) return null;
+    this.db.exec("BEGIN");
+    try {
+      if (Object.keys(patch).length > 0) this.update(id, patch, now);
+      if (resolvedOn !== null) this.resolve(id, resolvedOn, now);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+    return this.get(id);
+  }
+
   /** Marks the injury as resolved on `date` (AAAA-MM-DD). */
   resolve(id: number, date: string, now: Date = new Date()): void {
     this.db

@@ -23,7 +23,7 @@ beforeEach(() => {
     trainer: {
       ask: async (request, options) => {
         requests.push({ request, options });
-        return { reply: "Rutina lista.", draftPlanId: 3 };
+        return { reply: "Rutina lista.", draftPlanId: 3, injuryRelated: false };
       },
     },
     physio: {
@@ -42,6 +42,7 @@ describe("ask_trainer", () => {
       ok: true,
       reply: "Rutina lista.",
       draftPlanId: 3,
+      injuryRelated: false,
     });
     await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Press banca 4x8 con 80" });
     expect(requests).toEqual([

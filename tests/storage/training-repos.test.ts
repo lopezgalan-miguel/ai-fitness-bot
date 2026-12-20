@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { exerciseSchema, type Exercise } from "../../src/domain/training.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
@@ -142,8 +142,66 @@ describe("WorkoutsRepo", () => {
     const id = repo.logActivity({ date: "2026-12-01", type: "Kickboxing", durationMin: 60, intensity: "high", notes: "Sparring" }, NOW);
     repo.logActivity({ date: "2026-11-10", type: "Carrera", durationMin: 30, intensity: "moderate" }, NOW);
     expect(repo.activities({ fromDate: "2026-11-20" })).toEqual([
-      { id, date: "2026-12-01", type: "Kickboxing", durationMin: 60, intensity: "high", notes: "Sparring" },
+      { id, date: "2026-12-01", type: "Kickboxing", durationMin: 60, intensity: "high", notes: "Sparring", routineDay: null },
     ]);
+  });
+
+  it("keeps the routine day of an activity", () => {
+    const { repo } = setup();
+    repo.logActivity({ date: "2026-12-01", type: "Judo", durationMin: 90, intensity: "high", routineDay: "Artes marciales" }, NOW);
+    expect(repo.activities({ fromDate: "2026-12-01" })[0]?.routineDay).toBe("Artes marciales");
+  });
+
+  it("the last routine day is the newest by date, then by creation, among sessions and activities that have one", () => {
+    const { repo, benchId } = setup();
+    expect(repo.lastRoutineDay()).toBeNull();
+    repo.logSession({ date: "2026-12-01", routineDay: "Día A", sets: four(benchId, 8, 80) }, new Date("2026-12-01T18:00:00Z"));
+    expect(repo.lastRoutineDay()).toBe("Día A");
+    repo.logActivity({ date: "2026-12-02", type: "Judo", durationMin: 90, intensity: "high", routineDay: "Día B" }, new Date("2026-12-02T18:00:00Z"));
+    expect(repo.lastRoutineDay()).toBe("Día B");
+    // Logged later, but for an earlier date: the date decides.
+    repo.logSession({ date: "2026-11-30", routineDay: "Día C", sets: four(benchId, 8, 80) }, new Date("2026-12-03T09:00:00Z"));
+    expect(repo.lastRoutineDay()).toBe("Día B");
+    // Same date: the one logged later.
+    repo.logSession({ date: "2026-12-02", routineDay: "Día A", sets: four(benchId, 8, 80) }, new Date("2026-12-03T10:00:00Z"));
+    expect(repo.lastRoutineDay()).toBe("Día A");
+    // Without a routine day, a log does not move the rotation.
+    repo.logActivity({ date: "2026-12-04", type: "Carrera", durationMin: 30, intensity: "low" }, new Date("2026-12-04T10:00:00Z"));
+    repo.logSession({ date: "2026-12-04", sets: four(benchId, 8, 80) }, new Date("2026-12-04T11:00:00Z"));
+    expect(repo.lastRoutineDay()).toBe("Día A");
+  });
+
+  it("discards the sessions, with their sets, and the activities logged from a moment on, only for this user", () => {
+    const { db, repo, benchId } = setup();
+    const before = new Date("2026-12-01T10:00:00Z");
+    const turn = new Date("2026-12-01T12:00:00Z");
+    const kept = repo.logSession({ date: "2026-12-01", sets: four(benchId, 8, 80) }, before);
+    repo.logActivity({ date: "2026-12-01", type: "Judo", durationMin: 90, intensity: "high" }, before);
+    repo.logSession({ date: "2026-12-01", routineDay: "Torso", sets: four(benchId, 8, 82.5) }, turn);
+    repo.logActivity({ date: "2026-12-01", type: "Boxeo", durationMin: 60, intensity: "high" }, new Date("2026-12-01T12:01:00Z"));
+    const other = new WorkoutsRepo(db, OTHER);
+    other.logActivity({ date: "2026-12-01", type: "Carrera", durationMin: 30, intensity: "low" }, turn);
+
+    repo.discardSince(turn);
+    expect(repo.sessions({ fromDate: "2000-01-01" }).map((s) => s.id)).toEqual([kept]);
+    expect(repo.activities({ fromDate: "2000-01-01" }).map((a) => a.type)).toEqual(["Judo"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM workout_sets").get()?.n).toBe(4);
+    expect(other.activities({ fromDate: "2000-01-01" })).toHaveLength(1);
+  });
+
+  it("never reads another user's sets through a session of this user", () => {
+    const { db, repo, benchId } = setup();
+    const session = repo.logSession({ date: "2026-12-01", sets: four(benchId, 8, 80) }, NOW);
+    const later = repo.logSession({ date: "2026-12-02", sets: four(benchId, 8, 80) }, NOW);
+    const pullUpOnly = repo.logSession({ date: "2026-11-28", sets: [] }, NOW);
+    // A set of another user pointing at this user's session (corrupt data): it must not count.
+    db.prepare("INSERT INTO workout_sets (user_id, session_id, exercise_id, set_number, reps, load_kg) VALUES (?, ?, ?, 1, 5, 50)").run(
+      OTHER,
+      pullUpOnly,
+      benchId,
+    );
+    expect(repo.previousSetsFor(benchId, session)).toBeNull();
+    expect(repo.exerciseProgress(benchId, 5).map((p) => p.sessionId)).toEqual([later, session]);
   });
 
   it("keeps users apart", () => {
@@ -212,6 +270,25 @@ describe("InjuriesRepo", () => {
     expect(repo.get(kneeId)).toMatchObject({ status: "resolved", resolvedOn: "2026-12-10" });
     expect(repo.listActive().map((i) => i.id)).toEqual([wristId]);
     expect(repo.list().map((i) => i.id)).toEqual([kneeId, wristId]);
+  });
+
+  it("changes and resolves an injury in one transaction: all or nothing", () => {
+    const repo = new InjuriesRepo(openDatabase(":memory:"), USER_ID);
+    const id = repo.record(knee, NOW);
+    const later = new Date("2026-12-10T10:00:00Z");
+    expect(repo.updateAndResolve(id, { description: "Ya no molesta" }, "2026-12-10", later)).toMatchObject({
+      description: "Ya no molesta",
+      status: "resolved",
+      resolvedOn: "2026-12-10",
+    });
+
+    const other = repo.record(knee, NOW);
+    vi.spyOn(repo, "resolve").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    expect(() => repo.updateAndResolve(other, { description: "Cambiada" }, "2026-12-10", later)).toThrow("disk full");
+    expect(repo.get(other)).toMatchObject({ description: "Molestia al bajar escaleras", status: "active" });
+    expect(repo.updateAndResolve(999, { description: "x" }, null, later)).toBeNull();
   });
 
   it("keeps users apart", () => {

@@ -7,7 +7,7 @@ import { resolveModel } from "./agents/shared/model.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import { createCoachHandler } from "./coach.ts";
 import type { CoreConfig } from "./config.ts";
-import { loadCriteria } from "./domain/criteria.ts";
+import { loadCriteria, type Criteria, type CriteriaLoad } from "./domain/criteria.ts";
 import { loadFoodsSeed } from "./domain/foods.ts";
 import { loadExercisesSeed } from "./domain/training.ts";
 import { createLookup } from "./foods/lookup.ts";
@@ -32,6 +32,23 @@ import { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
 const knowledgeDir = fileURLToPath(new URL("../knowledge", import.meta.url));
 const configFile = (name: string) => fileURLToPath(new URL(`../config/${name}`, import.meta.url));
 
+/**
+ * The author's criteria to use, or null, with a warning in the log when they are missing or invalid,
+ * or when they lack the training section (an older criteria.json: nutrition works, routines wait).
+ */
+export function reportCriteria(load: CriteriaLoad, logger: Logger): Criteria | null {
+  if (!load.ok) {
+    logger.warn("criteria_unavailable", { reason: load.reason, detail: load.detail });
+    return null;
+  }
+  if (load.criteria.training === undefined) {
+    logger.warn("criteria_training_missing", {
+      detail: "config/criteria.json no tiene la sección training: el entrenador no guardará rutinas ni sugerirá cargas",
+    });
+  }
+  return load.criteria;
+}
+
 /** The whole team (manager and specialists) over one database, behind a channel-independent handler. */
 export function createCoach(opts: {
   config: CoreConfig;
@@ -45,10 +62,7 @@ export function createCoach(opts: {
   const dietitianKnowledge = loadDietitianKnowledge(knowledgeDir);
   const trainerKnowledge = loadTrainerKnowledge(knowledgeDir);
   const physioKnowledge = loadPhysioKnowledge(knowledgeDir);
-  const criteria = loadCriteria(configFile("criteria.json"));
-  if (!criteria.ok) {
-    logger.warn("criteria_unavailable", { reason: criteria.reason, detail: criteria.detail });
-  }
+  const criteria = reportCriteria(loadCriteria(configFile("criteria.json")), logger);
   const db = openDatabase(config.dbPath);
   const profiles = new ProfileRepo(db, userId);
   const goalPhases = new GoalPhasesRepo(db, userId);
@@ -91,7 +105,7 @@ export function createCoach(opts: {
     plans,
     lookup: createLookup({ foods, usda, off, logger }),
     prices: createPriceResolver({ prices: new PricesRepo(db, userId), source: priceSource }),
-    criteria: criteria.ok ? criteria.criteria : null,
+    criteria,
     logger,
     timezone: config.timezone,
     now: () => new Date(),
@@ -108,7 +122,7 @@ export function createCoach(opts: {
     exercises,
     workouts,
     injuries,
-    criteria: criteria.ok ? criteria.criteria : null,
+    criteria,
     logger,
     timezone: config.timezone,
     now: () => new Date(),
@@ -137,10 +151,11 @@ export function createCoach(opts: {
     plans,
     injuries,
     exercises,
+    workouts,
     dietitian,
     trainer,
     physio,
-    criteria: criteria.ok ? criteria.criteria : null,
+    criteria,
     knowledge,
     logger,
     maxSteps: config.maxSteps,

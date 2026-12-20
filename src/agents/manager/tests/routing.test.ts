@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createAgent, type AgentDeps } from "../agent.ts";
+import { createAgent, INCOMPLETE_TURN_REPLY, type AgentDeps } from "../agent.ts";
 import { PROFESSIONAL_ADVICE } from "../../physio/agent.ts";
 import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
@@ -10,6 +10,7 @@ import { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import { WorkoutsRepo } from "../../../storage/repos/workouts-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
@@ -49,6 +50,7 @@ beforeEach(() => {
   const injuries = new InjuriesRepo(db, USER_ID);
   const plans = new PlansRepo(db, USER_ID);
   const exercises = new ExercisesRepo(db, USER_ID);
+  const workouts = new WorkoutsRepo(db, USER_ID);
   exercises.upsertSeed([
     { name: "Press militar", aliases: [], muscleGroup: "shoulders", secondaryGroups: ["triceps"], patterns: ["overhead", "axial_load"] },
     { name: "Sentadilla", aliases: [], muscleGroup: "quads", secondaryGroups: ["glutes"], patterns: ["squat", "axial_load"] },
@@ -61,6 +63,7 @@ beforeEach(() => {
     plans,
     injuries,
     exercises,
+    workouts,
     dietitian: {
       ask: async () => {
         calls.push("dietitian");
@@ -72,9 +75,17 @@ beforeEach(() => {
         calls.push(`trainer:${request}:${options.generic === true}`);
         if (request.startsWith("Rutina")) {
           const { id } = plans.saveDraft("training", ROUTINE, "Primera rutina", clock);
-          return { reply: "Borrador de rutina: torso el lunes y pierna el jueves.", draftPlanId: id };
+          return { reply: "Borrador de rutina: torso el lunes y pierna el jueves.", draftPlanId: id, injuryRelated: false };
         }
-        return { reply: "Press banca: 4 series de 8 con 80 kg, igual que la última vez. Próxima: 80 kg a 9.", draftPlanId: null };
+        if (request.startsWith("Press militar")) {
+          return { reply: "Registrado; el press militar choca con la lesión del hombro.", draftPlanId: null, injuryRelated: true };
+        }
+        workouts.logActivity({ date: "2026-01-15", type: "Boxeo", durationMin: 60, intensity: "high" }, clock);
+        return {
+          reply: "Press banca: 4 series de 8 con 80 kg, igual que la última vez. Próxima: 80 kg a 9.",
+          draftPlanId: null,
+          injuryRelated: false,
+        };
       },
     },
     physio: {
@@ -143,14 +154,58 @@ describe("routing to the trainer and the physio", () => {
     expect(reply.text).toContain(PROFESSIONAL_ADVICE);
   });
 
-  it("answers as the manager when the physio failed, without the advice of a physio that never answered", async () => {
+  it("answers as the manager when the physio failed, and still recommends a professional: the turn was about an injury", async () => {
     const model = scriptedModel([toolCallResult("ask_physio", { request: "Hombro" }), textResult("Ahora no puede responder.")]);
     const reply = await createAgent({
       ...base,
       model,
       physio: { ask: async () => Promise.reject(new Error("x")) },
     }).runTurn("Me duele el hombro");
-    expect(reply).toEqual({ text: "Ahora no puede responder.", speaker: "manager" });
+    expect(reply).toEqual({ text: `Ahora no puede responder.\n\n${PROFESSIONAL_ADVICE}`, speaker: "manager" });
+  });
+
+  it("adds the advice when the trainer's answer touched an injury, and not otherwise", async () => {
+    const warned = scriptedModel([toolCallResult("ask_trainer", { request: "Press militar 3x8 con 40" }), textResult("Apuntado, pero ojo con el hombro.")]);
+    const reply = await createAgent({ ...base, model: warned }).runTurn("Press militar 3x8 con 40");
+    expect(reply).toEqual({ text: `Apuntado, pero ojo con el hombro.\n\n${PROFESSIONAL_ADVICE}`, speaker: "trainer" });
+
+    const plain = scriptedModel([toolCallResult("ask_trainer", { request: "Registra: press banca 4x8 con 80" }), textResult("Apuntado.")]);
+    expect((await createAgent({ ...base, model: plain }).runTurn("Press banca 4x8 con 80")).text).toBe("Apuntado.");
+  });
+
+  it("without text from the manager, returns the reply of the only specialist that answered, with its label", async () => {
+    const model = scriptedModel([toolCallResult("ask_trainer", { request: "Registra: press banca 4x8 con 80" }), textResult("")]);
+    expect(await createAgent({ ...base, model }).runTurn("Press banca 4x8 con 80")).toEqual({
+      text: "Press banca: 4 series de 8 con 80 kg, igual que la última vez. Próxima: 80 kg a 9.",
+      speaker: "trainer",
+    });
+
+    const physio = scriptedModel([toolCallResult("ask_physio", { request: "Hombro" }), textResult("")]);
+    expect(await createAgent({ ...base, model: physio }).runTurn("Me duele el hombro")).toEqual({
+      text: `He registrado la molestia del hombro; propongo evitar los brazos por encima de la cabeza.\n\n${PROFESSIONAL_ADVICE}`,
+      speaker: "physio",
+    });
+
+    const both = scriptedModel([
+      toolCallResult("ask_trainer", { request: "Registra: press banca 4x8 con 80" }),
+      toolCallResult("ask_dietitian", { request: "Dieta" }),
+      textResult(""),
+    ]);
+    expect(await createAgent({ ...base, model: both }).runTurn("Press banca y dieta")).toEqual({ text: INCOMPLETE_TURN_REPLY, speaker: "manager" });
+  });
+
+  it("discards the workouts and activities logged in a turn that fails: the user will tell them again", async () => {
+    base.workouts.logActivity({ date: "2026-01-14", type: "Judo", durationMin: 90, intensity: "high" }, new Date("2026-01-14T18:00:00Z"));
+    const model = scriptedModel([toolCallResult("ask_trainer", { request: "Registra: press banca 4x8 con 80" })]);
+    const original = model.doGenerate;
+    let n = 0;
+    model.doGenerate = async (options) => {
+      n += 1;
+      if (n === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createAgent({ ...base, model }).runTurn("Press banca 4x8 con 80 y una hora de boxeo")).rejects.toThrow();
+    expect(base.workouts.activities({ fromDate: "2000-01-01" }).map((a) => a.type)).toEqual(["Judo"]);
   });
 
   it("only confirms injury restrictions in a later turn, after the user saw them", async () => {
@@ -218,8 +273,10 @@ describe("routing to the trainer and the physio", () => {
 
     clock = new Date("2026-01-15T12:05:00Z");
     const confirm = scriptedModel([toolCallResult("activate_plan", { planId: 1 }), textResult("No puedo activarla.")]);
-    await createAgent({ ...base, model: confirm }).runTurn("Sí, actívala");
+    const reply = await createAgent({ ...base, model: confirm }).runTurn("Sí, actívala");
     expect(base.plans.getActive("training")).toBeNull();
     expect(JSON.stringify(confirm.doGenerateCalls[1]?.prompt)).toContain("choca con la lesión de Hombro derecho");
+    // The refusal is about an injury: the reply recommends a professional.
+    expect(reply.text).toBe(`No puedo activarla.\n\n${PROFESSIONAL_ADVICE}`);
   });
 });

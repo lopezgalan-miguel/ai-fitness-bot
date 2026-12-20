@@ -76,8 +76,11 @@ export type TrainerDeps = TrainerToolDeps & {
   maxSteps: number;
 };
 
-/** What the manager gets back: the trainer's answer and, from code, the routine draft it saved. */
-export type TrainerAnswer = { reply: string; draftPlanId: number | null };
+/**
+ * What the manager gets back: the trainer's answer and, from code, the routine draft it saved and
+ * whether the answer touched an injury (a warning or a rejection because of one).
+ */
+export type TrainerAnswer = { reply: string; draftPlanId: number | null; injuryRelated: boolean };
 
 /**
  * The trainer is a tool of the manager: it gets one request, reads what it needs with its tools
@@ -86,10 +89,20 @@ export type TrainerAnswer = { reply: string; draftPlanId: number | null };
 export function createTrainer(deps: TrainerDeps) {
   return {
     async ask(request: string, options: { generic?: boolean } = {}): Promise<TrainerAnswer> {
+      const startedAt = deps.now();
       let draftPlanId: number | null = null;
-      const tools = createTrainerTools({ ...deps, generic: options.generic === true }, (id) => {
-        draftPlanId = id;
-      });
+      let injuryRelated = false;
+      const tools = createTrainerTools(
+        { ...deps, generic: options.generic === true },
+        {
+          onDraftSaved: (id) => {
+            draftPlanId = id;
+          },
+          onInjuryRelated: () => {
+            injuryRelated = true;
+          },
+        },
+      );
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
         sections: [
@@ -99,7 +112,7 @@ export function createTrainer(deps: TrainerDeps) {
           routineSection(deps.plans),
           injuriesSection(deps.injuries.listActive()),
         ],
-        now: deps.now(),
+        now: startedAt,
         timezone: deps.timezone,
       });
       const agent = new ToolLoopAgent({
@@ -112,8 +125,10 @@ export function createTrainer(deps: TrainerDeps) {
       try {
         result = await agent.generate({ prompt: request });
       } catch (error) {
-        // The draft saved before the failure never reached the user: it must not wait for a "sí".
+        // The draft saved before the failure never reached the user: it must not wait for a "sí". The
+        // workouts logged in this call go too: the manager will ask again and they would be duplicated.
         if (draftPlanId !== null) deps.plans.archiveDraft(draftPlanId);
+        deps.workouts.discardSince(startedAt);
         throw error;
       }
       deps.logger.info("specialist_completed", {
@@ -127,7 +142,11 @@ export function createTrainer(deps: TrainerDeps) {
         stoppedBy: result.stoppedBy,
       });
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((text) => text !== "");
-      return { reply: reply ?? "El entrenador no ha llegado a una respuesta; prueba a concretar la petición.", draftPlanId };
+      return {
+        reply: reply ?? "El entrenador no ha llegado a una respuesta; prueba a concretar la petición.",
+        draftPlanId,
+        injuryRelated,
+      };
     },
   };
 }

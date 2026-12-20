@@ -69,7 +69,7 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
 - Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. `/entreno` ni siquiera llama al modelo: el código muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador, y la guarda en el historial para que el manager la vea. Con el perfil incompleto, el formulario sigue teniendo prioridad.
 - Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos. Si en un turno responde con éxito exactamente un especialista, la respuesta lleva su etiqueta; si no responde ninguno o responden varios, la del manager.
-- Red de seguridad del aviso sanitario: si el fisioterapeuta ha respondido en el turno y la respuesta no menciona a un profesional, el código añade la recomendación de acudir a uno. Lo mismo en la respuesta del fisioterapeuta al manager.
+- Red de seguridad del aviso sanitario: si la respuesta de un turno sobre una lesión no menciona a un profesional, el código añade la recomendación de acudir a uno. Un turno es sobre una lesión si se ha llamado al fisioterapeuta (con cualquier resultado), si el entrenador ha tocado una lesión (un aviso al registrar un entreno o una actividad, o una rutina rechazada por chocar con una lesión), o si `activate_plan` ha rechazado una rutina por una lesión. Lo mismo en la respuesta del fisioterapeuta al manager.
 
 ## Objetivos SMART
 
@@ -184,7 +184,7 @@ El equipo de agentes añade estos datos:
 - `profile` añade el presupuesto semanal de comida.
 - `goal_phases` guarda el objetivo final y sus fases, con la fase activa.
 - `foods_own` añade un precio por kilo opcional y el grupo de intercambio de cada alimento.
-- `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración e intensidad.
+- `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración, intensidad y día de la rutina al que corresponden.
 - El catálogo inicial de ejercicios vive en `config/exercises.seed.json`, fuera de git, con plantilla `config/exercises.seed.example.json` en el repositorio; lo escribe Miguel. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade por chat.
 - `documents` guarda los PDF generados: tipo, versión del plan y fecha.
 
@@ -202,10 +202,10 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `ask_dietitian`, `ask_trainer`, `ask_physio` | El manager delega una petición en un especialista y recibe su respuesta | Según el especialista |
 | `confirm_injury_restrictions` | Confirma las restricciones de una lesión que el usuario vio en un mensaje anterior | Sí, con confirmación |
 | `find_exercise`, `add_exercise` | Busca un ejercicio en el catálogo por nombre o alias, y añade uno nuevo | Sí |
-| `log_workout` | Guarda una sesión con sus series, la compara con la anterior de cada ejercicio y sugiere la carga de la siguiente | Sí |
-| `log_activity` | Guarda una sesión de otra modalidad: tipo, duración e intensidad | Sí |
+| `log_workout` | Guarda una sesión con sus series y el día de la rutina, la compara con la anterior de cada ejercicio, sugiere la carga de la siguiente y avisa si un ejercicio choca con una lesión activa | Sí |
+| `log_activity` | Guarda una sesión de otra modalidad: tipo, duración, intensidad, día de la rutina y patrones de movimiento; avisa si choca con una lesión activa | Sí |
 | `record_injury`, `update_injury`, `list_injuries` | Registra una lesión con sus restricciones, la cambia o la da por resuelta, y las lista | Sí |
-| `get_workout_history`, `get_exercise_progress` | Consulta sesiones y la evolución de un ejercicio | No |
+| `get_workout_history`, `get_exercise_progress` | Consulta sesiones, con totales calculados por código (series y volumen de cada sesión; series por grupo muscular y número de sesiones y de actividades del periodo), y la evolución de un ejercicio | No |
 | `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza | No |
 | `log_meal`, `get_meals` | Guarda una comida y consulta comidas con totales por día o rango | Sí |
 | `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
@@ -220,7 +220,8 @@ Reglas comunes:
 - Cada dieta guarda los valores con que se hizo y su motivo. Al empezar cada turno, el código retira la dieta activa y los borradores con algún valor fuera de los rangos vigentes, o sin valores que comprobar, y el manager avisa al usuario en ese mensaje.
 - `save_plan` recalcula los totales del plan y lo rechaza si se desvía del objetivo más que la tolerancia; devuelve la desviación para que el modelo corrija.
 - `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje. Una rutina se vuelve a comprobar contra las lesiones activas al activarla: si choca con una registrada después del borrador, se rechaza con el detalle.
-- Si un turno falla, sus borradores de dieta o de rutina se descartan, porque el usuario no los ha visto; las lesiones registradas en él se conservan: proteger va primero.
+- Si un turno falla, sus borradores de dieta o de rutina se descartan, porque el usuario no los ha visto, y también los entrenos y las actividades registrados en él, porque el usuario los volverá a contar y quedarían duplicados; lo mismo si falla una llamada al entrenador. Las lesiones registradas en él se conservan: proteger va primero.
+- Si el manager no llega a escribir una respuesta pero en el turno respondió un solo especialista, el usuario recibe la respuesta de ese especialista con su etiqueta.
 - Las herramientas devuelven los errores como datos (`{ ok: false, error }`), no como excepciones, para que el modelo pueda reaccionar.
 - Toda entrada se valida con Zod y cada llamada queda registrada con su resultado.
 
@@ -337,27 +338,27 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 1. El manager delega en el entrenador con `ask_trainer`.
 2. Con la fase activa, la experiencia, los días y el equipamiento, el entrenador propone la distribución semanal: sesiones de fuerza y de otras modalidades, ejercicios, series, rango de repeticiones y criterio de progresión.
-3. `save_plan` valida el esquema, la entrevista, que todos los ejercicios estén en el catálogo, las restricciones de las lesiones activas y el volumen semanal por grupo muscular frente a `training.weeklySetsPerMuscleGroup` de `criteria.json`.
-4. Volumen: solo cuenta el grupo principal de cada ejercicio (una serie es una serie de ese grupo). Por encima del máximo se rechaza; por debajo del mínimo se acepta con una nota de volumen bajo; un grupo sin series no se comprueba, porque la fase puede no trabajarlo.
-5. Un día de la rutina puede llevar día de la semana; si ningún día lo lleva, los días rotan en orden. `/entreno` usa esa regla para mostrar la sesión de hoy: el día de la semana local o el siguiente a la última sesión registrada.
+3. `save_plan` valida el esquema, la entrevista, que estén los criterios de entrenamiento del autor (la sección `training` de `criteria.json`), que todos los ejercicios estén en el catálogo, las restricciones de las lesiones activas y el volumen semanal por grupo muscular frente a `training.weeklySetsPerMuscleGroup`. Las restricciones se comprueban en los ejercicios, por sus patrones y grupos, y en la actividad de cada día, por los patrones de movimiento con que el entrenador la etiqueta (boxeo o saco: golpeo, impacto y carga sobre la muñeca).
+4. Volumen: solo cuenta el grupo principal de cada ejercicio (una serie es una serie de ese grupo). Si todos los días llevan día de la semana, cada día cuenta una vez; si alguno no lo lleva, la rutina indica cuántas sesiones hace por semana (`sessionsPerWeek`, de 1 a 14) y las series de cada día se multiplican por sesiones por semana entre días de la rutina, redondeadas a 0,1: en una rutina A/B de cuatro sesiones, cada día cuenta dos veces. Los días disponibles del perfil no cuentan: son disponibilidad, no sesiones. Por encima del máximo se rechaza; por debajo del mínimo se acepta con una nota de volumen bajo; un grupo sin series no se comprueba, porque la fase puede no trabajarlo.
+5. Un día de la rutina puede llevar día de la semana; si ningún día lo lleva, los días rotan en orden. `/entreno` usa esa regla para mostrar la sesión de hoy: el día de la semana local o el siguiente al último día de la rutina registrado, el más reciente por fecha y luego por orden de registro entre las sesiones y las actividades que lo tienen.
 6. Confirmación del usuario, `activate_plan` y envío del PDF de la rutina.
 
 ### Lesiones
 
 1. El usuario cuenta una lesión ya diagnosticada o una molestia sin diagnosticar; el manager delega en el fisioterapeuta con `ask_physio`.
-2. El fisioterapeuta recomienda siempre acudir a un profesional sanitario, con más insistencia si no hay diagnóstico o hay señales de alarma. Esa regla vive en su prompt fijo, no se añade en cada mensaje.
+2. El fisioterapeuta recomienda siempre acudir a un profesional sanitario, con más insistencia si no hay diagnóstico o hay señales de alarma. Esa regla vive en su prompt fijo. Como red de seguridad, el código añade el aviso solo si falta en una respuesta sobre una lesión: la del fisioterapeuta al manager, y la respuesta final de un turno en que se llamó al fisioterapeuta (con cualquier resultado), en que el entrenador tocó una lesión (un aviso al registrar un entreno o una actividad, o una rutina rechazada por una lesión) o en que `activate_plan` rechazó una rutina por una lesión.
 3. Nunca diagnostica: registra con `record_injury` lo que cuenta el usuario y propone restricciones según los criterios de Miguel. Las restricciones son datos de listas cerradas (patrones de movimiento como la carga axial o el golpeo, y grupos musculares), para que el código pueda rechazar los ejercicios que las incumplen; los matices van en texto libre.
 4. Las restricciones se aplican desde que se registran. El manager se las presenta al usuario y, solo si las confirma en su mensaje siguiente, las fija con `confirm_injury_restrictions`. Si cambian, vuelven a quedar pendientes.
-5. El entrenador ve las lesiones activas y sus restricciones; si hay una rutina activa que choca con ellas, el manager lo ve en su contexto y ofrece adaptarla. Registrar un entreno con un ejercicio restringido no se rechaza: devuelve un aviso.
+5. El entrenador ve las lesiones activas y sus restricciones; si hay una rutina activa que choca con ellas, el manager lo ve en su contexto y ofrece adaptarla. Registrar un entreno con un ejercicio restringido, o una actividad con un patrón restringido, no se rechaza: devuelve un aviso.
 6. Cuando el usuario dice que está recuperado, `update_injury` la marca como resuelta.
 
 ### Registro de entreno
 
 1. El usuario escribe en texto libre, por ejemplo «press banca 4x8 con 80».
 2. El manager se lo pasa al entrenador, que normaliza el ejercicio contra el catálogo y pregunta solo si hay ambigüedad; si es un ejercicio nuevo y está claro, lo añade al catálogo.
-3. `log_workout` guarda la sesión y las series, en la fecha local de Europe/Madrid. Artes marciales, cardio y otras modalidades van con `log_activity`.
+3. `log_workout` guarda la sesión y las series, en la fecha local de Europe/Madrid. Artes marciales, cardio y otras modalidades van con `log_activity`. Cada registro guarda el día de la rutina al que corresponde, que el manager y el entrenador pasan siempre que lo saben; si no llega y hay una rutina activa, lo deduce el código: para un entreno, el día con más ejercicios en común (por el catálogo, al menos uno; si empatan, ninguno); para una actividad, el día cuya actividad es del mismo tipo.
 4. La respuesta compara con la última sesión del mismo ejercicio (serie más pesada y volumen) y da la carga sugerida para la siguiente, ambas calculadas por código.
-5. Progresión doble: si todas las series a la carga de trabajo llegan al tope del rango de repeticiones, la carga sube `training.progression.upperBodyIncrementKg` o `lowerBodyIncrementKg` (tren inferior: glúteos, cuádriceps, isquiotibiales y gemelos) y se vuelve al mínimo del rango; si no, misma carga y una repetición más. El rango es el de la rutina activa para ese ejercicio o, si no está en ella, `training.progression.defaultRepRange`. Sin carga, solo cuentan las repeticiones.
+5. Progresión doble: si todas las series a la carga de trabajo llegan al tope del rango de repeticiones, la carga sube `training.progression.upperBodyIncrementKg` o `lowerBodyIncrementKg` (tren inferior: glúteos, cuádriceps, isquiotibiales y gemelos) y se vuelve al mínimo del rango; si no, misma carga y una repetición más. El rango es el de la rutina activa para ese ejercicio o, si no está en ella, `training.progression.defaultRepRange`. Sin carga, solo cuentan las repeticiones. Sin la sección `training` de `criteria.json`, el entreno se registra y se compara, pero sin carga sugerida.
 
 ### Comida por foto
 
@@ -399,7 +400,7 @@ El comportamiento del agente se define en archivos de texto que Miguel edita sin
 | `config/criteria.json` | Coeficientes numéricos que usa `src/domain/`, también los de entrenamiento: series semanales por grupo muscular e incrementos y rango de repeticiones de la progresión (sección `training`) | Miguel |
 | `config/exercises.seed.json` | Catálogo inicial de ejercicios: nombre, alias, grupos y patrones de movimiento | Miguel |
 
-Claude Code entrega plantillas `.example` de los archivos de criterios, de `criteria.json` y de las listas iniciales de alimentos y de ejercicios, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema.
+Claude Code entrega plantillas `.example` de los archivos de criterios, de `criteria.json` y de las listas iniciales de alimentos y de ejercicios, con los apartados y los valores vacíos. Miguel las copia a sus nombres reales, que quedan fuera de git, y las rellena. El agente no arranca hasta que `criteria.json` valida contra su esquema. La sección `training` es opcional, para que un `criteria.json` anterior al entrenador siga valiendo para la nutrición: sin ella, el log lo avisa al arrancar (`criteria_training_missing`), el entrenador no guarda rutinas y no sugiere cargas, y `activate_plan` sigue comprobando las lesiones de una rutina.
 
 Contexto de cada turno, en este orden:
 

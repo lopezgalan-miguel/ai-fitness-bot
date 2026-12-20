@@ -15,7 +15,7 @@ describe("trainer agent", () => {
     ]);
     const trainer = createTrainer({ ...deps, model, knowledge, maxSteps: 10 });
     const answer = await trainer.ask("Prepara la rutina de la fase activa");
-    expect(answer).toEqual({ reply: "Borrador de rutina listo: tres días.", draftPlanId: 1 });
+    expect(answer).toEqual({ reply: "Borrador de rutina listo: tres días.", draftPlanId: 1, injuryRelated: false });
     expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain("Prepara la rutina de la fase activa");
     expect(deps.plans.get(1)).toMatchObject({ type: "training", status: "draft" });
   });
@@ -27,7 +27,7 @@ describe("trainer agent", () => {
       textResult("Registrado: press banca, 4 series de 8 con 80 kg."),
     ]);
     const answer = await createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("press banca 4x8 con 80");
-    expect(answer).toEqual({ reply: "Registrado: press banca, 4 series de 8 con 80 kg.", draftPlanId: null });
+    expect(answer).toEqual({ reply: "Registrado: press banca, 4 series de 8 con 80 kg.", draftPlanId: null, injuryRelated: false });
     expect(deps.workouts.sessions({ fromDate: "2026-01-01" })[0]?.sets).toHaveLength(4);
     const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "specialist_completed");
     expect(entry).toMatchObject({ agent: "trainer", tools: ["log_workout"] });
@@ -122,11 +122,53 @@ describe("trainer agent", () => {
     expect(deps.plans.getLatestDraft("training")).toBeNull();
   });
 
+  it("discards the workouts and activities it logged in a call that fails: they would be logged again", async () => {
+    const { deps } = trainerFixture();
+    // Logged in an earlier call: it stays.
+    deps.workouts.logActivity({ date: "2026-01-14", type: "Judo", durationMin: 90, intensity: "high" }, new Date("2026-01-14T18:00:00Z"));
+    const model = scriptedModel([
+      toolCallResult("log_workout", { entries: [{ exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 }] }),
+      toolCallResult("log_activity", { type: "Boxeo", durationMin: 60, intensity: "high" }),
+    ]);
+    const original = model.doGenerate;
+    let calls = 0;
+    model.doGenerate = async (options) => {
+      calls += 1;
+      if (calls === 3) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("press banca 4x8 con 80 y una hora de boxeo")).rejects.toThrow();
+    expect(deps.workouts.sessions({ fromDate: "2000-01-01" })).toEqual([]);
+    expect(deps.workouts.activities({ fromDate: "2000-01-01" }).map((a) => a.type)).toEqual(["Judo"]);
+  });
+
+  it("says, from code, when its answer touched an injury: a warning on a logged exercise", async () => {
+    const { deps } = trainerFixture();
+    deps.injuries.record(
+      { zone: "Hombro derecho", description: "Molestia al empujar", diagnosed: false, restrictions: { avoidPatterns: ["horizontal_push"], avoidMuscleGroups: [] } },
+      new Date("2026-01-10T10:00:00Z"),
+    );
+    const model = scriptedModel([
+      toolCallResult("log_workout", { entries: [{ exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 }] }),
+      textResult("Registrado, aunque choca con tu hombro."),
+    ]);
+    const answer = await createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("press banca 4x8 con 80");
+    expect(answer).toMatchObject({ injuryRelated: true });
+  });
+
   it("loads its knowledge from knowledge/ and its own prompt.md", () => {
     const dir = new URL("../../../../knowledge", import.meta.url).pathname;
     const loaded = loadTrainerKnowledge(dir);
     expect(loaded.role).toMatch(/entrenador/i);
     expect(loaded.prompt).toMatch(/log_workout/);
     expect(loaded.prompt).toMatch(/save_plan/);
+  });
+
+  it("asks for the routine day, the patterns of an activity and the sessions per week of a rotation", () => {
+    const { prompt } = loadTrainerKnowledge(new URL("../../../../knowledge", import.meta.url).pathname);
+    expect(prompt).toMatch(/routineDay/);
+    expect(prompt).toMatch(/sessionsPerWeek/);
+    expect(prompt).toMatch(/striking/);
+    expect(prompt).toMatch(/get_workout_history/);
   });
 });

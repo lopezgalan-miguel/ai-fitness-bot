@@ -28,8 +28,23 @@ export type LoggedSession = {
   sets: LoggedSet[];
 };
 
-export type ActivityInput = { date: string; type: string; durationMin: number; intensity: Intensity; notes?: string | null };
-export type LoggedActivity = { id: number; date: string; type: string; durationMin: number; intensity: Intensity; notes: string | null };
+export type ActivityInput = {
+  date: string;
+  type: string;
+  durationMin: number;
+  intensity: Intensity;
+  routineDay?: string | null;
+  notes?: string | null;
+};
+export type LoggedActivity = {
+  id: number;
+  date: string;
+  type: string;
+  durationMin: number;
+  intensity: Intensity;
+  notes: string | null;
+  routineDay: string | null;
+};
 
 const toSetEntry = (row: Row): SetEntry => ({ reps: Number(row.reps), loadKg: nullableNumber(row.load_kg), rir: nullableNumber(row.rir) });
 
@@ -83,7 +98,7 @@ export class WorkoutsRepo {
       .prepare(
         `SELECT s.id, s.date FROM workout_sessions s
          WHERE s.user_id = ? AND (s.date < ? OR (s.date = ? AND s.id < ?))
-           AND EXISTS (SELECT 1 FROM workout_sets w WHERE w.session_id = s.id AND w.exercise_id = ?)
+           AND EXISTS (SELECT 1 FROM workout_sets w WHERE w.user_id = s.user_id AND w.session_id = s.id AND w.exercise_id = ?)
          ORDER BY ${NEWEST_FIRST} LIMIT 1`,
       )
       .get(this.userId, String(current.date), String(current.date), beforeSessionId, exerciseId);
@@ -97,6 +112,45 @@ export class WorkoutsRepo {
       .prepare(`SELECT s.id, s.date, s.routine_day FROM workout_sessions s WHERE s.user_id = ? ORDER BY ${NEWEST_FIRST} LIMIT 1`)
       .get(this.userId);
     return row === undefined ? null : { id: Number(row.id), date: String(row.date), routineDay: nullableText(row.routine_day) };
+  }
+
+  /**
+   * The routine day of the newest log that has one, strength session or activity: by date, then by
+   * when it was logged. It drives the rotation of /entreno.
+   */
+  lastRoutineDay(): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT routine_day, date, created_at FROM workout_sessions WHERE user_id = ? AND routine_day IS NOT NULL
+         UNION ALL
+         SELECT routine_day, date, created_at FROM activity_sessions WHERE user_id = ? AND routine_day IS NOT NULL
+         ORDER BY date DESC, created_at DESC LIMIT 1`,
+      )
+      .get(this.userId, this.userId);
+    return row === undefined ? null : String(row.routine_day);
+  }
+
+  /**
+   * Deletes the sessions (with their sets) and the activities logged from `since` on (included): those
+   * of a turn that failed, which the user never saw confirmed.
+   */
+  discardSince(since: Date): void {
+    const at = since.toISOString();
+    this.db.exec("BEGIN");
+    try {
+      this.db
+        .prepare(
+          `DELETE FROM workout_sets WHERE user_id = ?
+             AND session_id IN (SELECT id FROM workout_sessions WHERE user_id = ? AND created_at >= ?)`,
+        )
+        .run(this.userId, this.userId, at);
+      this.db.prepare("DELETE FROM workout_sessions WHERE user_id = ? AND created_at >= ?").run(this.userId, at);
+      this.db.prepare("DELETE FROM activity_sessions WHERE user_id = ? AND created_at >= ?").run(this.userId, at);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   /** Sessions from a date on (included), oldest first, with their sets and exercise names. */
@@ -129,7 +183,8 @@ export class WorkoutsRepo {
     const rows = this.db
       .prepare(
         `SELECT s.id, s.date FROM workout_sessions s
-         WHERE s.user_id = ? AND EXISTS (SELECT 1 FROM workout_sets w WHERE w.session_id = s.id AND w.exercise_id = ?)
+         WHERE s.user_id = ?
+           AND EXISTS (SELECT 1 FROM workout_sets w WHERE w.user_id = s.user_id AND w.session_id = s.id AND w.exercise_id = ?)
          ORDER BY ${NEWEST_FIRST} LIMIT ?`,
       )
       .all(this.userId, exerciseId, limit);
@@ -139,10 +194,19 @@ export class WorkoutsRepo {
   logActivity(activity: ActivityInput, now: Date = new Date()): number {
     const result = this.db
       .prepare(
-        `INSERT INTO activity_sessions (user_id, date, type, duration_min, intensity, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO activity_sessions (user_id, date, type, duration_min, intensity, routine_day, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(this.userId, activity.date, activity.type, activity.durationMin, activity.intensity, activity.notes ?? null, now.toISOString());
+      .run(
+        this.userId,
+        activity.date,
+        activity.type,
+        activity.durationMin,
+        activity.intensity,
+        activity.routineDay ?? null,
+        activity.notes ?? null,
+        now.toISOString(),
+      );
     return Number(result.lastInsertRowid);
   }
 
@@ -158,6 +222,7 @@ export class WorkoutsRepo {
         durationMin: Number(row.duration_min),
         intensity: String(row.intensity) as Intensity,
         notes: nullableText(row.notes),
+        routineDay: nullableText(row.routine_day),
       }));
   }
 

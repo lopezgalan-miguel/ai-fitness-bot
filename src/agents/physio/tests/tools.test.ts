@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { listInjuries, recordInjury, updateInjury } from "../tools/index.ts";
 import { physioFixture } from "./fixtures.ts";
 
@@ -134,6 +134,16 @@ describe("update_injury", () => {
       ok: true,
       injury: { status: "resolved", resolvedOn: "2026-01-10" },
     });
+  });
+
+  it("changes and resolves in one transaction: if resolving fails, the change is not kept either", () => {
+    const { deps } = physioFixture();
+    recordInjury(deps, knee);
+    vi.spyOn(deps.injuries, "resolve").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    expect(updateInjury(deps, { injuryId: 1, description: "Ya no molesta", resolved: true })).toMatchObject({ ok: false });
+    expect(deps.injuries.get(1)).toMatchObject({ description: "Molestia al bajar escaleras", status: "active" });
   });
 
   it("a resolved injury no longer clashes with the routine", () => {

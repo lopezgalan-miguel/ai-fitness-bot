@@ -8,6 +8,8 @@ import {
   exerciseConflicts,
   exerciseKey,
   exerciseSchema,
+  inferActivityDay,
+  inferWorkoutDay,
   INTENSITIES,
   INTENSITY_LABELS,
   isLowerBody,
@@ -17,6 +19,7 @@ import {
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
   routineConflicts,
+  activityConflicts,
   routinePlanSchema,
   sessionForToday,
   suggestNext,
@@ -42,8 +45,8 @@ const catalog = (name: string) => CATALOG.find((ex) => [ex.name, ...ex.aliases].
 
 const entry = (exercise: string, sets: number, repMin = 8, repMax = 12) => ({ exercise, sets, repMin, repMax });
 
-function plan(days: unknown[]): RoutinePlan {
-  return routinePlanSchema.parse({ days, progression: "Doble progresión" });
+function plan(days: unknown[], sessionsPerWeek?: number): RoutinePlan {
+  return routinePlanSchema.parse({ days, progression: "Doble progresión", ...(sessionsPerWeek === undefined ? {} : { sessionsPerWeek }) });
 }
 
 describe("labels", () => {
@@ -89,6 +92,29 @@ describe("routinePlanSchema", () => {
     expect(parsed.days[1]?.exercises).toEqual([]);
   });
 
+  it("accepts the patterns of an activity, from the closed list", () => {
+    const parsed = plan([{ name: "Boxeo", weekday: "mon", activity: { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["striking", "impact"] } }]);
+    expect(parsed.days[0]?.activity?.patterns).toEqual(["striking", "impact"]);
+    const unknown = { name: "Boxeo", weekday: "mon", activity: { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["punching"] } };
+    expect(routinePlanSchema.safeParse({ progression: "x", days: [unknown] }).success).toBe(false);
+  });
+
+  it("requires the sessions per week when any day has no weekday, and not when every day has one", () => {
+    const rotationDays = [
+      { name: "A", exercises: [entry("Press banca", 3)] },
+      { name: "B", weekday: "thu", exercises: [entry("Sentadilla", 3)] },
+    ];
+    const missing = routinePlanSchema.safeParse({ progression: "x", days: rotationDays });
+    expect(missing.success).toBe(false);
+    expect(missing.error?.issues[0]?.path).toEqual(["sessionsPerWeek"]);
+    expect(routinePlanSchema.safeParse({ progression: "x", days: rotationDays, sessionsPerWeek: 4 }).success).toBe(true);
+    for (const bad of [0, 15, 2.5]) {
+      expect(routinePlanSchema.safeParse({ progression: "x", days: rotationDays, sessionsPerWeek: bad }).success).toBe(false);
+    }
+    const byWeekday = [{ name: "A", weekday: "mon", exercises: [entry("Press banca", 3)] }];
+    expect(routinePlanSchema.safeParse({ progression: "x", days: byWeekday }).success).toBe(true);
+  });
+
   it("rejects a day with neither exercises nor activity", () => {
     expect(routinePlanSchema.safeParse({ days: [{ name: "Vacío" }], progression: "x" }).success).toBe(false);
   });
@@ -105,26 +131,53 @@ describe("routinePlanSchema", () => {
       { name: "Pierna", exercises: [entry("Sentadilla", 3)] },
       { name: "pierna", exercises: [entry("Sentadilla", 3)] },
     ];
-    expect(routinePlanSchema.safeParse({ ...base, days: sameName }).success).toBe(false);
+    expect(routinePlanSchema.safeParse({ ...base, sessionsPerWeek: 2, days: sameName }).success).toBe(false);
   });
 
   it("rejects more than seven days, no days and unknown fields", () => {
     const day = (i: number) => ({ name: `D${i}`, exercises: [entry("Press banca", 3)] });
     expect(routinePlanSchema.safeParse({ progression: "x", days: [] }).success).toBe(false);
-    expect(routinePlanSchema.safeParse({ progression: "x", days: [1, 2, 3, 4, 5, 6, 7, 8].map(day) }).success).toBe(false);
-    expect(routinePlanSchema.safeParse({ progression: "x", days: [day(1)], extra: true }).success).toBe(false);
+    expect(routinePlanSchema.safeParse({ progression: "x", sessionsPerWeek: 3, days: [1, 2, 3, 4, 5, 6, 7, 8].map(day) }).success).toBe(false);
+    expect(routinePlanSchema.safeParse({ progression: "x", sessionsPerWeek: 3, days: [day(1)], extra: true }).success).toBe(false);
   });
 });
 
 describe("weeklySets and checkVolume", () => {
   const routine = plan([
-    { name: "A", exercises: [entry("Press banca", 4), entry("Sentadilla", 3), entry("Curl araña", 3)] },
-    { name: "B", exercises: [entry("press de banca", 4), entry("Remo con barra", 3)] },
-    { name: "C", activity: { type: "Judo", durationMin: 90, intensity: "moderate" } },
+    { name: "A", weekday: "mon", exercises: [entry("Press banca", 4), entry("Sentadilla", 3), entry("Curl araña", 3)] },
+    { name: "B", weekday: "wed", exercises: [entry("press de banca", 4), entry("Remo con barra", 3)] },
+    { name: "C", weekday: "fri", activity: { type: "Judo", durationMin: 90, intensity: "moderate" } },
   ]);
 
   it("counts only the main group of each exercise and lists the unknown ones", () => {
     expect(weeklySets(routine, catalog)).toEqual({ sets: { chest: 8, quads: 3, back: 3 }, unknown: ["Curl araña"] });
+  });
+
+  it("in rotation, scales each day's sets by sessions per week over the days of the routine", () => {
+    const ab = (sessionsPerWeek: number) =>
+      plan(
+        [
+          { name: "A", exercises: [entry("Press banca", 6), entry("press de banca", 6)] },
+          { name: "B", exercises: [entry("Sentadilla", 6), entry("Sentadilla", 6)] },
+        ],
+        sessionsPerWeek,
+      );
+    // A/B four times a week: each day comes twice, so its 12 sets count 24.
+    expect(weeklySets(ab(4), catalog).sets).toEqual({ chest: 24, quads: 24 });
+    expect(checkVolume(weeklySets(ab(4), catalog).sets, { min: 6, default: 12, max: 20 }).tooHigh).toEqual([
+      { group: "chest", sets: 24 },
+      { group: "quads", sets: 24 },
+    ]);
+    // Three days in rotation, twice a week: 12 × 2/3 = 8; 4 × 2/3 = 2.666… → 2.7.
+    const abc = plan(
+      [
+        { name: "A", exercises: [entry("Press banca", 6), entry("Press banca", 6)] },
+        { name: "B", exercises: [entry("Sentadilla", 4)] },
+        { name: "C", activity: { type: "Judo", durationMin: 60, intensity: "high" } },
+      ],
+      2,
+    );
+    expect(weeklySets(abc, catalog).sets).toEqual({ chest: 8, quads: 2.7 });
   });
 
   it("rejects groups above the maximum and notes those below the minimum, but not those not trained", () => {
@@ -158,15 +211,63 @@ describe("conflicts with injuries", () => {
   });
 
   it("finds every exercise of a routine that clashes, by day, and skips the unknown ones", () => {
-    const routine = plan([
-      { name: "Torso", exercises: [entry("Press banca", 4), entry("Remo con barra", 3), entry("Desconocido", 3)] },
-      { name: "Pierna", exercises: [entry("Sentadilla", 4)] },
-    ]);
+    const routine = plan(
+      [
+        { name: "Torso", exercises: [entry("Press banca", 4), entry("Remo con barra", 3), entry("Desconocido", 3)] },
+        { name: "Pierna", exercises: [entry("Sentadilla", 4)] },
+      ],
+      2,
+    );
     expect(routineConflicts(routine, catalog, [back])).toEqual([
       { day: "Torso", exercise: "Remo con barra", injuryId: 9, zone: "Zona lumbar", reasons: ["implica bisagra de cadera"] },
       { day: "Pierna", exercise: "Sentadilla", injuryId: 9, zone: "Zona lumbar", reasons: ["implica carga axial sobre la columna"] },
     ]);
     expect(routineConflicts(routine, catalog, [])).toEqual([]);
+  });
+
+  it("also checks the activity of each day by its patterns", () => {
+    const wrist = { id: 4, zone: "Muñeca derecha", restrictions: { avoidPatterns: ["striking" as const, "wrist_load" as const], avoidMuscleGroups: [] } };
+    const routine = plan([
+      { name: "Torso", weekday: "mon", exercises: [entry("Press banca", 4)] },
+      { name: "Boxeo", weekday: "wed", activity: { type: "Boxeo", durationMin: 60, intensity: "high", patterns: ["striking", "impact", "wrist_load"] } },
+      { name: "Carrera", weekday: "fri", activity: { type: "Carrera", durationMin: 30, intensity: "moderate" } },
+    ]);
+    expect(routineConflicts(routine, catalog, [wrist])).toEqual([
+      { day: "Boxeo", exercise: "Boxeo", injuryId: 4, zone: "Muñeca derecha", reasons: ["implica golpeo", "implica carga sobre la muñeca en extensión"] },
+    ]);
+    expect(activityConflicts({ type: "Boxeo", patterns: ["striking"] }, [wrist])).toEqual([
+      { injuryId: 4, zone: "Muñeca derecha", reasons: ["implica golpeo"] },
+    ]);
+    expect(activityConflicts({ type: "Carrera" }, [wrist])).toEqual([]);
+  });
+});
+
+describe("inferring the routine day of a log", () => {
+  const routine = plan(
+    [
+      { name: "Torso", exercises: [entry("Press banca", 4), entry("Remo con barra", 3)] },
+      { name: "Pierna", exercises: [entry("Sentadilla", 4), entry("press de banca", 2)] },
+      { name: "Artes marciales", activity: { type: "Judo", durationMin: 90, intensity: "high" } },
+      { name: "Boxeo", activity: { type: "Boxeo", durationMin: 60, intensity: "high" } },
+    ],
+    4,
+  );
+
+  it("a workout belongs to the day with most exercises in common, by catalog key", () => {
+    expect(inferWorkoutDay(routine, ["Press banca", "Remo con barra"], catalog)).toBe("Torso");
+    // An alias in the routine («press de banca») is the same exercise as the one logged.
+    expect(inferWorkoutDay(routine, ["bench press", "Sentadilla"], catalog)).toBe("Pierna");
+    // A tie: no day.
+    expect(inferWorkoutDay(routine, ["Press banca"], catalog)).toBeNull();
+    expect(inferWorkoutDay(routine, ["Sentadilla"], catalog)).toBe("Pierna");
+    expect(inferWorkoutDay(routine, ["Curl araña"], catalog)).toBeNull();
+    expect(inferWorkoutDay(routine, [], catalog)).toBeNull();
+  });
+
+  it("an activity belongs to the day whose activity has the same type, ignoring accents and case", () => {
+    expect(inferActivityDay(routine, "JUDO")).toBe("Artes marciales");
+    expect(inferActivityDay(routine, "boxeo")).toBe("Boxeo");
+    expect(inferActivityDay(routine, "Natación")).toBeNull();
   });
 });
 
@@ -257,11 +358,14 @@ describe("sessionForToday", () => {
     { name: "Torso", weekday: "mon", exercises: [entry("Press banca", 4)] },
     { name: "Pierna", weekday: "thu", exercises: [entry("Sentadilla", 4)] },
   ]);
-  const rotation = plan([
-    { name: "A", exercises: [entry("Press banca", 4)] },
-    { name: "B", exercises: [entry("Sentadilla", 4)] },
-    { name: "C", activity: { type: "Boxeo", durationMin: 60, intensity: "high" } },
-  ]);
+  const rotation = plan(
+    [
+      { name: "A", exercises: [entry("Press banca", 4)] },
+      { name: "B", exercises: [entry("Sentadilla", 4)] },
+      { name: "C", activity: { type: "Boxeo", durationMin: 60, intensity: "high" } },
+    ],
+    3,
+  );
 
   it("picks the day of the week when the routine has them, or rest", () => {
     expect(sessionForToday(byWeekday, "thu", "Torso")).toMatchObject({ day: { name: "Pierna" }, why: "weekday" });

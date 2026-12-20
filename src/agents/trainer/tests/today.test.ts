@@ -37,8 +37,10 @@ const rotation: RoutinePlan = {
   days: [
     { name: "Día A", exercises: [{ exercise: "Press banca", sets: 3, repMin: 8, repMax: 12 }] },
     { name: "Día B", exercises: [{ exercise: "Sentadilla", sets: 3, repMin: 8, repMax: 12 }] },
+    { name: "Día C", exercises: [], activity: { type: "Judo", durationMin: 60, intensity: "high" } },
   ],
   progression: "Doble progresión.",
+  sessionsPerWeek: 3,
 };
 
 const deps = (now: Date) => ({ plans, workouts, timezone: "Europe/Madrid", now });
@@ -87,6 +89,16 @@ describe("todayWorkout", () => {
     const text = todayWorkout(deps(THURSDAY));
     expect(text).toContain("Hoy toca Día B");
     expect(text).toContain("- Sentadilla: 3 × 8–12 repeticiones");
+  });
+
+  it("counts the activities in the rotation, and a log without a routine day does not move it", () => {
+    activate(rotation);
+    workouts.logSession({ date: "2026-01-12", routineDay: "Día B", sets: [] }, new Date("2026-01-12T18:00:00Z"));
+    workouts.logActivity({ date: "2026-01-13", type: "Judo", durationMin: 60, intensity: "high", routineDay: "Día C" }, new Date("2026-01-13T18:00:00Z"));
+    workouts.logSession({ date: "2026-01-14", sets: [] }, new Date("2026-01-14T18:00:00Z"));
+    workouts.logActivity({ date: "2026-01-14", type: "Carrera", durationMin: 30, intensity: "low" }, new Date("2026-01-14T19:00:00Z"));
+    // After Día C comes Día A again.
+    expect(todayWorkout(deps(THURSDAY))).toContain("Hoy toca Día A, el siguiente día de tu rutina:");
   });
 
   it("says there is no active routine and suggests asking for one", () => {

@@ -59,22 +59,28 @@ export const criteriaSchema = z.object({
     /** How far a plan day may stray from each macronutrient target, in %. */
     macroTolerancePct: pct(100),
   }),
-  training: z.object({
-    /** Weekly sets per muscle group, counting only each exercise's main group. Above max a routine is rejected. */
-    weeklySetsPerMuscleGroup: range(60),
-    /** Double progression: the load goes up once every set reaches the top of the rep range. */
-    progression: z.object({
-      /** Load added to an upper body exercise, in kg. */
-      upperBodyIncrementKg: z.number().positive().max(20),
-      /** Load added to a lower body exercise (glutes, quads, hamstrings, calves), in kg. */
-      lowerBodyIncrementKg: z.number().positive().max(40),
-      /** Rep range for an exercise that is not in the active routine. */
-      defaultRepRange: z
-        .object({ min: reps, max: reps })
-        .strict()
-        .refine((r) => r.min <= r.max, "El mínimo de repeticiones no puede superar el máximo"),
-    }),
-  }),
+  /**
+   * Optional: a criteria.json written before the trainer arrived still loads, so nutrition keeps
+   * working (and out-of-range diets keep being retired). Without it the trainer saves no routine.
+   */
+  training: z
+    .object({
+      /** Weekly sets per muscle group, counting only each exercise's main group. Above max a routine is rejected. */
+      weeklySetsPerMuscleGroup: range(60),
+      /** Double progression: the load goes up once every set reaches the top of the rep range. */
+      progression: z.object({
+        /** Load added to an upper body exercise, in kg. */
+        upperBodyIncrementKg: z.number().positive().max(20),
+        /** Load added to a lower body exercise (glutes, quads, hamstrings, calves), in kg. */
+        lowerBodyIncrementKg: z.number().positive().max(40),
+        /** Rep range for an exercise that is not in the active routine. */
+        defaultRepRange: z
+          .object({ min: reps, max: reps })
+          .strict()
+          .refine((r) => r.min <= r.max, "El mínimo de repeticiones no puede superar el máximo"),
+      }),
+    })
+    .optional(),
 });
 
 export type Criteria = z.infer<typeof criteriaSchema>;
