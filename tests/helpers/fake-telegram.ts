@@ -6,7 +6,8 @@ export const ALLOWED_USER_ID = 111111111;
 export const STRANGER_USER_ID = 222222222;
 export const TEST_TOKEN = "test-token";
 
-export type ApiCall = { method: string; payload: Record<string, unknown> };
+/** `raw`: the multipart body of an upload (sendDocument), to check the file that went out. */
+export type ApiCall = { method: string; payload: Record<string, unknown>; raw?: Uint8Array };
 
 type FakeResponse = { ok: true; result: unknown } | { ok: false; error_code: number; description: string };
 
@@ -21,9 +22,12 @@ export function createFakeTelegram(
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = url.split("/").pop() ?? "";
-    // Uploads (sendDocument) go as multipart: only the method is recorded for them.
+    // Uploads (sendDocument) go as multipart: the method and the raw body are recorded for them.
     const body = typeof init?.body === "string" ? init.body : "{}";
-    const call = { method, payload: JSON.parse(body) as Record<string, unknown> };
+    const call: ApiCall = { method, payload: JSON.parse(body) as Record<string, unknown> };
+    if (init?.body != null && typeof init.body !== "string") {
+      call.raw = new Uint8Array(await new Response(init.body as ConstructorParameters<typeof Response>[0]).arrayBuffer());
+    }
     calls.push(call);
     return new Response(JSON.stringify(await respond(call)), {
       headers: { "content-type": "application/json" },

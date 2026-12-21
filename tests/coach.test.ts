@@ -13,6 +13,12 @@ import { MessageRepo } from "../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
 import type { RoutinePlan } from "../src/domain/training.ts";
+import type { PdfService } from "../src/pdf/service.ts";
+import { DocumentsRepo } from "../src/storage/repos/documents-repo.ts";
+import { FoodsRepo } from "../src/storage/repos/foods-repo.ts";
+import { pdfService } from "./helpers/team.ts";
+import { compact, pdfText } from "./helpers/pdf-text.ts";
+import { dietStoredPlan, FOODS_SEED, routineStoredPlan } from "./pdf/fixtures.ts";
 
 /** Fictitious user id for the tests. */
 const USER_ID = 111111111;
@@ -25,7 +31,9 @@ const msg = (text: string): IncomingMessage => ({
 });
 
 let settings: SettingsRepo;
-let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; timezone: string; now: () => Date };
+let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date };
+let documents: DocumentsRepo;
+let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
 const FORM_URL = "https://example.org/perfil.html";
 
@@ -53,7 +61,8 @@ const M = "🧭 Manager\n";
 const noticeAlreadyShown = () => settings.set("disclaimer_shown", "2026-01-01T00:00:00.000Z");
 
 beforeEach(() => {
-  const db = openDatabase(":memory:");
+  db = openDatabase(":memory:");
+  documents = new DocumentsRepo(db, USER_ID);
   settings = new SettingsRepo(db, USER_ID);
   profiles = new ProfileRepo(db, USER_ID);
   profiles.save(complete);
@@ -63,6 +72,7 @@ beforeEach(() => {
     messages: new MessageRepo(db, USER_ID),
     plans: new PlansRepo(db, USER_ID),
     workouts: new WorkoutsRepo(db, USER_ID),
+    pdfs: pdfService(db, USER_ID, { now: () => new Date("2026-01-15T12:00:00Z") }),
     timezone: "Europe/Madrid",
     now: () => new Date("2026-01-15T12:00:00Z"),
   };
@@ -174,7 +184,7 @@ describe("profile form", () => {
     profiles.save({ heightCm: 170 });
     const reply = await handlerWith()(msg(FILE_BUTTON));
     expect(turns).toEqual([]);
-    expect(reply).toMatchObject({ document: { name: "perfil.txt", content: renderProfileTemplate({ heightCm: 170 }) } });
+    expect(reply).toMatchObject({ documents: [{ name: "perfil.txt", content: renderProfileTemplate({ heightCm: 170 }) }] });
   });
 
   it("saves the form, lets the manager take one turn and removes the buttons once the profile is complete", async () => {
@@ -213,7 +223,7 @@ describe("profile form", () => {
   it("sends the .txt when the form button arrives as text, from a client without Mini Apps", async () => {
     const reply = await handlerWith()(msg(FORM_BUTTON));
     expect(turns).toEqual([]);
-    expect(reply).toMatchObject({ document: { name: "perfil.txt" } });
+    expect(reply).toMatchObject({ documents: [{ name: "perfil.txt" }] });
   });
 
   it("does not overwrite what the user left untouched in the .txt sent back", async () => {
@@ -325,5 +335,125 @@ describe("/entreno", () => {
     profiles.save({});
     const reply = await handler()(msg("/entreno"));
     expect(reply).toMatchObject({ text: expect.stringContaining(FORM_BUTTON), keyboard: expect.anything() });
+  });
+});
+
+describe("PDF of an activated plan", () => {
+  /** Saves and activates a fictitious plan, as activate_plan does, and returns its id. */
+  const activate = (stored: ReturnType<typeof dietStoredPlan>) => {
+    const { id } = training.plans.saveDraft(stored.type, stored.content, stored.reason);
+    training.plans.activate(id);
+    return id;
+  };
+  const activatingAgent = (ids: () => number[]): Agent => ({
+    runTurn: async () => ({ text: "Dieta activada.", speaker: "manager", activatedPlanIds: ids() }),
+  });
+
+  beforeEach(() => {
+    noticeAlreadyShown();
+    new FoodsRepo(db, USER_ID).upsertSeed(FOODS_SEED);
+  });
+
+  it("ends the turn that activated a plan by sending its PDF with the reply, and records it", async () => {
+    const id = activate(dietStoredPlan());
+    const handler = createCoachHandler({ ...training, agent: activatingAgent(() => [id]), settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const reply = await handler(msg("Sí, actívala"));
+    expect(reply).toEqual({ text: `${M}Dieta activada.`, documents: [{ name: "dieta-v1.pdf", content: expect.any(Uint8Array) }] });
+    const pdf = (reply as { documents: { content: Uint8Array }[] }).documents[0]!.content;
+    expect(compact(pdfText(pdf))).toContain(compact("Pechuga de pollo"));
+    expect(documents.list()).toEqual([expect.objectContaining({ type: "diet", planId: id, planVersion: 1, trigger: "activation" })]);
+  });
+
+  it("sends nothing more when the turn activated nothing", async () => {
+    const handler = createCoachHandler({ ...training, agent: echoAgent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    expect(await handler(msg("hola"))).toEqual({ text: `${M}respuesta a hola` });
+    expect(documents.list()).toEqual([]);
+  });
+
+  it("if the PDF fails, the plan stays active, the user gets the reply and is told to use /pdf later, and it is logged", async () => {
+    const id = activate(dietStoredPlan());
+    const failing: PdfService = { ...training.pdfs, forPlan: async () => Promise.reject(new Error("render roto")) };
+    const handler = createCoachHandler({ ...training, pdfs: failing, agent: activatingAgent(() => [id]), settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const reply = await handler(msg("Sí, actívala"));
+    expect(reply).toEqual({ text: expect.stringMatching(/^🧭 Manager\nDieta activada\.\n\nNo he podido preparar el PDF.*\/pdf/s) });
+    expect(training.plans.getActive("diet")?.id).toBe(id);
+    expect(lines.map((l) => JSON.parse(l))).toContainEqual(expect.objectContaining({ msg: "pdf_failed", trigger: "activation", detail: "render roto" }));
+  });
+});
+
+describe("/pdf", () => {
+  const turns: string[] = [];
+  const spyAgent: Agent = { runTurn: async (text) => (turns.push(text), { text: "respuesta", speaker: "manager" }) };
+  const handler = (extra: Partial<Parameters<typeof createCoachHandler>[0]> = {}) =>
+    createCoachHandler({ ...training, agent: spyAgent, settings, profiles, formUrl: FORM_URL, logger: logger(), ...extra });
+  const activate = (stored: ReturnType<typeof dietStoredPlan>) => {
+    const { id } = training.plans.saveDraft(stored.type, stored.content, stored.reason);
+    training.plans.activate(id);
+    return id;
+  };
+
+  beforeEach(() => {
+    turns.length = 0;
+    noticeAlreadyShown();
+    new FoodsRepo(db, USER_ID).upsertSeed(FOODS_SEED);
+  });
+
+  it("without active plans says so, by code and without the model", async () => {
+    const reply = await handler()(msg("/pdf"));
+    expect(reply).toEqual({ text: expect.stringMatching(/^🧭 Manager\nTodavía no tienes una dieta ni una rutina activas/) });
+    expect(turns).toEqual([]);
+    expect(documents.list()).toEqual([]);
+  });
+
+  it("sends the PDFs of the active diet and the active routine, without the model, and records them", async () => {
+    activate(dietStoredPlan());
+    activate(routineStoredPlan());
+    const reply = await handler()(msg("/pdf@MiBot"));
+    expect(turns).toEqual([]);
+    expect(reply).toEqual({
+      text: `${M}Aquí tienes los PDF de tu dieta (versión 1) y de tu rutina (versión 1).`,
+      documents: [
+        { name: "dieta-v1.pdf", content: expect.any(Uint8Array) },
+        { name: "rutina-v1.pdf", content: expect.any(Uint8Array) },
+      ],
+    });
+    expect(documents.list().map((d) => [d.type, d.trigger])).toEqual([
+      ["training", "command"],
+      ["diet", "command"],
+    ]);
+    // In the history, so the manager knows what the user was sent.
+    expect(training.messages.unsummarized().map((m) => m.message)).toEqual([
+      { role: "user", content: "/pdf" },
+      { role: "assistant", content: "Aquí tienes los PDF de tu dieta (versión 1) y de tu rutina (versión 1)." },
+    ]);
+  });
+
+  it("sends only the plan that exists", async () => {
+    activate(routineStoredPlan());
+    expect(await handler()(msg("/pdf"))).toEqual({
+      text: `${M}Aquí tienes el PDF de tu rutina (versión 1).`,
+      documents: [{ name: "rutina-v1.pdf", content: expect.any(Uint8Array) }],
+    });
+  });
+
+  it("sends the PDFs it could prepare and says which one failed", async () => {
+    activate(dietStoredPlan());
+    const routineId = activate(routineStoredPlan());
+    const pdfs: PdfService = {
+      ...training.pdfs,
+      forPlan: async (id, trigger) => (id === routineId ? Promise.reject(new Error("x")) : training.pdfs.forPlan(id, trigger)),
+    };
+    const reply = await handler({ pdfs })(msg("/pdf"));
+    expect(reply).toEqual({
+      text: `${M}Aquí tienes el PDF de tu dieta (versión 1).\n\nNo he podido preparar el PDF de tu rutina; inténtalo de nuevo en un rato.`,
+      documents: [{ name: "dieta-v1.pdf", content: expect.any(Uint8Array) }],
+    });
+  });
+
+  it("leaves other commands to the manager and keeps the profile form first", async () => {
+    await handler()(msg("/pdfs"));
+    expect(turns).toEqual(["/pdfs"]);
+    profiles.save({});
+    expect(await handler()(msg("/pdf"))).toMatchObject({ text: expect.stringContaining(FORM_BUTTON) });
   });
 });

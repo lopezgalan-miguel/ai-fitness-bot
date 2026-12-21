@@ -1,7 +1,7 @@
 import type { Agent } from "./agents/manager/agent.ts";
 import { userFacingError } from "./agents/shared/errors.ts";
 import { formatReply } from "./agents/shared/speakers.ts";
-import type { IncomingMessage, MessageHandler, OutgoingMessage } from "./channels/channel.ts";
+import type { IncomingMessage, MessageHandler, OutgoingDocument, OutgoingMessage } from "./channels/channel.ts";
 import {
   isProfileTemplate,
   parseProfileFormData,
@@ -18,6 +18,9 @@ import type { MessageRepo } from "./storage/repos/message-repo.ts";
 import type { PlansRepo } from "./storage/repos/plans-repo.ts";
 import type { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
 import { todayWorkout } from "./agents/trainer/today.ts";
+import type { PdfService } from "./pdf/service.ts";
+import type { DocumentTrigger } from "./storage/repos/documents-repo.ts";
+import type { PlanType, StoredPlan } from "./storage/repos/plans-repo.ts";
 
 /** Short version of the README notice, shown with the first message on an installation. */
 export const START_DISCLAIMER =
@@ -40,6 +43,14 @@ const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
 const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
 const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
+const PDF_COMMAND = /^\/pdf(@\w+)?(\s|$)/;
+
+/** After the reply of a turn that activated a plan whose PDF could not be prepared. */
+export const PDF_FAILED_NOTE =
+  "No he podido preparar el PDF del plan, pero el plan sí está activo. Pídemelo más tarde con /pdf.";
+export const NO_ACTIVE_PLANS_REPLY =
+  "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
+const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
 
 export type CoachDeps = {
   agent: Agent;
@@ -51,6 +62,8 @@ export type CoachDeps = {
   messages: MessageRepo;
   plans: PlansRepo;
   workouts: WorkoutsRepo;
+  /** The PDF of a plan, by code: sent when a turn activates a plan and with /pdf. */
+  pdfs: PdfService;
   timezone: string;
   now?: () => Date;
   logger: Logger;
@@ -79,10 +92,31 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     return { keyboard: "remove" };
   };
 
+  /** The PDFs of some plans, and the plans whose PDF failed: logged, never fatal to the reply. */
+  async function plansPdfs<P extends { id: number }>(plans: P[], trigger: DocumentTrigger) {
+    const documents: OutgoingDocument[] = [];
+    const failed: P[] = [];
+    for (const plan of plans) {
+      try {
+        const file = await deps.pdfs.forPlan(plan.id, trigger);
+        documents.push({ name: file.name, content: file.content });
+      } catch (error) {
+        logger.error("pdf_failed", {
+          trigger,
+          planId: plan.id,
+          error: error instanceof Error ? error.name : typeof error,
+          detail: error instanceof Error ? error.message : undefined,
+        });
+        failed.push(plan);
+      }
+    }
+    return { documents, failed };
+  }
+
   async function managerTurn(text: string, prefix: string, force = false, onError?: string): Promise<OutgoingMessage> {
+    let reply: Awaited<ReturnType<Agent["runTurn"]>>;
     try {
-      const reply = await agent.runTurn(text);
-      return { text: prefix + formatReply(reply.speaker, reply.text), ...keyboardAfterTurn(force) };
+      reply = await agent.runTurn(text);
     } catch (error) {
       logger.error("turn_failed", {
         error: error instanceof Error ? error.name : typeof error,
@@ -91,6 +125,46 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (onError !== undefined) return { text: prefix + onError, ...keyboardAfterTurn(force) };
       return { text: prefix + userFacingError(error) };
     }
+    // A plan activated in the turn: its PDF goes with the reply. If it fails, the plan stays active.
+    const { documents, failed } = await plansPdfs((reply.activatedPlanIds ?? []).map((id) => ({ id })), "activation");
+    const note = failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`;
+    return {
+      text: prefix + formatReply(reply.speaker, reply.text) + note,
+      ...(documents.length === 0 ? {} : { documents }),
+      ...keyboardAfterTurn(force),
+    };
+  }
+
+  /** /pdf without the model: the PDFs of the active diet and routine, stored in the history for the manager. */
+  async function activePdfs(prefix: string): Promise<OutgoingMessage> {
+    let active: StoredPlan[];
+    try {
+      active = deps.pdfs.activePlans();
+    } catch (error) {
+      logger.error("pdf_command_failed", { error: error instanceof Error ? error.name : typeof error });
+      return { text: prefix + userFacingError(error) };
+    }
+    const { documents, failed } = await plansPdfs(active, "command");
+    const named = (plans: StoredPlan[]) => plans.map((p) => `${PLAN_NAME[p.type]} (versión ${p.version})`);
+    const sent = named(active.filter((p) => !failed.some((f) => f.id === p.id)));
+    const lines: string[] = [];
+    if (active.length === 0) lines.push(NO_ACTIVE_PLANS_REPLY);
+    if (sent.length === 1) lines.push(`Aquí tienes el PDF de ${sent[0]}.`);
+    if (sent.length > 1) lines.push(`Aquí tienes los PDF de ${sent.slice(0, -1).join(", de ")} y de ${sent.at(-1)}.`);
+    for (const plan of failed) {
+      lines.push(`No he podido preparar el PDF de ${PLAN_NAME[plan.type]}; inténtalo de nuevo en un rato.`);
+    }
+    const text = lines.join("\n\n");
+    deps.messages.append([
+      { role: "user", message: { role: "user", content: "/pdf" } },
+      { role: "assistant", message: { role: "assistant", content: text } },
+    ]);
+    logger.info("pdf_command", { sent: documents.length, failed: failed.length });
+    return {
+      text: prefix + formatReply("manager", text),
+      ...(documents.length === 0 ? {} : { documents }),
+      ...keyboardAfterTurn(false),
+    };
   }
 
   /** /entreno without the model: the session that comes today, with the trainer's label. */
@@ -150,7 +224,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
           text:
             "Te envío el formulario como archivo. Ábrelo, completa cada línea y envíamelo aquí adjunto. " +
             "Si no puedes editarlo, copia el texto, rellénalo y pégalo en un mensaje.",
-          document: { name: "perfil.txt", content: renderProfileTemplate(profiles.get()) },
+          documents: [{ name: "perfil.txt", content: renderProfileTemplate(profiles.get()) }],
         };
       }
 
@@ -171,6 +245,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
       }
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
+      if (PDF_COMMAND.test(text)) return activePdfs(prefix);
       return managerTurn(msg.text, prefix);
     });
 }

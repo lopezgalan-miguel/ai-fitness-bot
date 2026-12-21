@@ -11,8 +11,8 @@ export type CoreConfig = {
   logLevel: LogLevel;
   timezone: string;
   heartbeatPath: string;
-  /** `provider:model` per agent; each falls back to LLM_MODEL. */
-  models: { manager: string; dietitian: string; trainer: string; physio: string; vision: string };
+  /** `provider:model` per agent; each falls back to LLM_MODEL. The translator is meant for a small model. */
+  models: { manager: string; dietitian: string; trainer: string; physio: string; translator: string; vision: string };
   dbPath: string;
   maxSteps: number;
   /** Steps of a specialist per request: composing a weekly plan takes several tool calls. */
@@ -69,6 +69,7 @@ const coreSchema = z.object({
   LLM_MODEL_DIETITIAN: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_MODEL_TRAINER: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_MODEL_PHYSIO: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_MODEL_TRANSLATOR: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
   DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
   MAX_STEPS: positiveInt(1, 8),
@@ -119,6 +120,7 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
     dietitian: parsed.LLM_MODEL_DIETITIAN ?? parsed.LLM_MODEL,
     trainer: parsed.LLM_MODEL_TRAINER ?? parsed.LLM_MODEL,
     physio: parsed.LLM_MODEL_PHYSIO ?? parsed.LLM_MODEL,
+    translator: parsed.LLM_MODEL_TRANSLATOR ?? parsed.LLM_MODEL,
     vision: parsed.LLM_VISION_MODEL ?? parsed.LLM_MODEL,
   };
   const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models)]);

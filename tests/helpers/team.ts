@@ -1,4 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
+import { createPriceResolver } from "../../src/foods/prices.ts";
+import { createLogger } from "../../src/logger.ts";
+import { DEFAULT_PDF_THEME } from "../../src/pdf/config.ts";
+import { createPdfService, type PdfServiceDeps } from "../../src/pdf/service.ts";
+import { DocumentsRepo } from "../../src/storage/repos/documents-repo.ts";
+import { FoodsRepo } from "../../src/storage/repos/foods-repo.ts";
+import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
+import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
@@ -19,12 +27,30 @@ export function idleTrainingTeam(db: DatabaseSync, userId: number) {
   };
 }
 
-/** What the channel handler needs for /entreno, for tests that never use it. */
+/** The real PDF service over a test database, without external price sources and with neutral colors. */
+export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfServiceDeps> = {}) {
+  return createPdfService({
+    plans: new PlansRepo(db, userId),
+    foods: new FoodsRepo(db, userId),
+    prices: createPriceResolver({ prices: new PricesRepo(db, userId), source: null }),
+    profiles: new ProfileRepo(db, userId),
+    injuries: new InjuriesRepo(db, userId),
+    documents: new DocumentsRepo(db, userId),
+    criteria: null,
+    theme: DEFAULT_PDF_THEME,
+    timezone: "Europe/Madrid",
+    logger: createLogger("error", () => {}),
+    ...extra,
+  });
+}
+
+/** What the channel handler needs for /entreno and /pdf, for tests that never use them. */
 export function idleTrainingChannel(db: DatabaseSync, userId: number) {
   return {
     messages: new MessageRepo(db, userId),
     plans: new PlansRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),
+    pdfs: pdfService(db, userId),
     timezone: "Europe/Madrid",
   };
 }

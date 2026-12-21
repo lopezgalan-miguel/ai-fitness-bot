@@ -3,9 +3,7 @@ import { z } from "zod";
 import type { Criteria, Range } from "../../../domain/criteria.ts";
 import { localIsoDate } from "../../../domain/dates.ts";
 import {
-  buildShoppingList,
   dietPlanSchema,
-  estimateCost,
   evaluatePlan,
   findAlternatives,
   type DietPlan,
@@ -15,6 +13,7 @@ import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
 import { calculateRequirements, type NutritionChoice, type NutritionSettings } from "../../../domain/nutrition.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
+import { planFoods, planShopping, type PlanShopping } from "../../../foods/shopping.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
 import type { Logger } from "../../../logger.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
@@ -132,29 +131,12 @@ export function calculateRequirementsTool(deps: DietitianToolDeps, input: { sett
   }
 }
 
-function foodsOf(deps: DietitianToolDeps, plan: DietPlan): Map<string, Food> {
-  const foods = new Map<string, Food>();
-  for (const item of plan.days.flatMap((d) => d.meals.flatMap((m) => m.items))) {
-    const food = deps.foods.getByRef(item.food);
-    if (food !== null) foods.set(item.food, food);
-  }
-  return foods;
-}
-
-async function shoppingAndCost(deps: DietitianToolDeps, plan: DietPlan, foods: Map<string, Food>) {
-  const rawFoodOf = (name: string) => deps.foods.findOwn(name, 1)[0] ?? null;
-  const sections = buildShoppingList(plan, foods, rawFoodOf);
-  const prices = new Map<string, number | null>();
-  for (const item of sections.flatMap((s) => s.items)) {
-    const food = deps.foods.getByRef(item.ref);
-    prices.set(item.ref, food === null ? null : ((await deps.prices.priceOf(food))?.pricePerKg ?? null));
-  }
-  return { sections, cost: estimateCost(sections, prices) };
-}
+const foodsOf = (deps: DietitianToolDeps, plan: DietPlan) => planFoods(deps.foods, plan);
+const shoppingAndCost = (deps: DietitianToolDeps, plan: DietPlan, foods: Map<string, Food>) => planShopping(deps, plan, foods);
 
 export type SavePlanResult =
-  | { ok: true; planId: number; version: number; cost: ReturnType<typeof estimateCost>; budgetEur: number | null; generic: boolean }
-  | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; cost?: ReturnType<typeof estimateCost> };
+  | { ok: true; planId: number; version: number; cost: PlanShopping["cost"]; budgetEur: number | null; generic: boolean }
+  | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; cost?: PlanShopping["cost"] };
 
 /**
  * Checks a diet plan with code (schema, daily totals against the targets, weekly cost against the

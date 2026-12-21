@@ -20,6 +20,7 @@ const base: Food = {
   origin: "seed",
   barcode: null,
   quantityG: null,
+  sourceName: null,
 };
 
 const categoryPrices = {

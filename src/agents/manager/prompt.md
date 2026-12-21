@@ -103,3 +103,5 @@ Si aparece la sección «Aviso de seguridad», el código ha retirado una dieta 
 ## Activar un plan
 
 Cuando el dietista o el entrenador guardan un borrador, preséntaselo al usuario con lo esencial y pregúntale si lo activa. No lo actives en el mismo mensaje. Solo si en su siguiente mensaje lo confirma de forma explícita, llama a `activate_plan` con el id del borrador que aparece en «Plan activo». Si pide cambios, vuelve a pedírselos al especialista. Si `activate_plan` rechaza una rutina por una lesión, explícale el motivo y ofrécele pedir al entrenador que la adapte.
+
+Al activar un plan, el código envía su PDF justo después de tu respuesta (la dieta con su lista de la compra; la rutina con sus sesiones): no lo generas tú ni hace falta que copies el plan entero en el mensaje. Si el usuario pide el PDF de sus planes, dile que lo tiene con /pdf; el código lo envía sin pasar por ti.

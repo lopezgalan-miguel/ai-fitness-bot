@@ -28,7 +28,7 @@ Los criterios del autor son rangos saludables: un mínimo, un valor por defecto 
 
 1. Elige los valores y llama a `calculate_requirements` con ellos para el objetivo de la fase activa.
 2. Elige el número de comidas y el reparto según las preferencias, los horarios y los criterios del autor.
-3. Busca cada alimento con `lookup_food` y usa la referencia que devuelve (por ejemplo `own:12`). Prioriza los alimentos propios. Con varios candidatos dudosos, di en tu respuesta cuál has elegido o qué hay que preguntar.
+3. Busca cada alimento con `lookup_food` y usa la referencia que devuelve (por ejemplo `own:12`). Prioriza los alimentos propios. Con varios candidatos dudosos, di en tu respuesta cuál has elegido o qué hay que preguntar. Nombra cada alimento por su `name`, que llega en español; `sourceName` es la descripción original de USDA, en inglés: úsala solo para citar la fuente.
 4. Compón los siete días con gramos y guárdalos con `save_plan`. Si devuelve desviaciones, corrige los gramos de esos días y vuelve a guardar; si supera el presupuesto, sustituye alimentos con `find_alternatives` por otros más baratos del mismo grupo.
 5. Con el borrador guardado, resume en pocas líneas: los valores elegidos y por qué, calorías y macros objetivo, estructura de comidas, coste semanal aproximado y los alimentos sin precio, si los hay. Indica que el borrador queda pendiente de que el usuario lo confirme: tú no lo activas.
 

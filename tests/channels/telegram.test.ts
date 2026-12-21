@@ -300,8 +300,34 @@ describe("TelegramChannel: forms, files and keyboards", () => {
   });
 
   it("sends a document after the text", async () => {
-    const { channel, telegram } = setup(async () => ({ text: "Te lo mando.", document: { name: "perfil.txt", content: "FORMULARIO" } }));
+    const { channel, telegram } = setup(async () => ({ text: "Te lo mando.", documents: [{ name: "perfil.txt", content: "FORMULARIO" }] }));
     await channel.bot.handleUpdate(messageUpdate({ text: "No se abre el formulario" }));
     expect(telegram.calls.map((c) => c.method).filter((m) => m === "sendMessage" || m === "sendDocument")).toEqual(["sendMessage", "sendDocument"]);
+    const upload = Buffer.from(telegram.calls.find((c) => c.method === "sendDocument")!.raw!).toString("latin1");
+    expect(upload).toContain("filename=perfil.txt");
+    expect(upload).toContain("FORMULARIO");
+  });
+
+  it("sends binary documents, several in one reply and in order, as files with their names", async () => {
+    const pdf = (n: number) => new Uint8Array([...Buffer.from(`%PDF-1.3 fichero ${n} `, "latin1"), 0x00, 0xff, 0x80]);
+    const { channel, telegram } = setup(async () => ({
+      text: "Aquí tienes tus planes.",
+      documents: [
+        { name: "dieta-v3.pdf", content: pdf(1) },
+        { name: "rutina-v2.pdf", content: pdf(2) },
+      ],
+    }));
+    await channel.bot.handleUpdate(messageUpdate({ text: "/pdf" }));
+    const uploads = telegram.calls.filter((c) => c.method === "sendDocument");
+    expect(telegram.calls.map((c) => c.method).filter((m) => m === "sendMessage" || m === "sendDocument")).toEqual([
+      "sendMessage",
+      "sendDocument",
+      "sendDocument",
+    ]);
+    const bodies = uploads.map((c) => Buffer.from(c.raw!));
+    expect(bodies[0]!.toString("latin1")).toContain("filename=dieta-v3.pdf");
+    expect(bodies[1]!.toString("latin1")).toContain("filename=rutina-v2.pdf");
+    // The bytes go as they are, not re-encoded as text.
+    expect(bodies[0]!.includes(Buffer.from(pdf(1)))).toBe(true);
   });
 });
