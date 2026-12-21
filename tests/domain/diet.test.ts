@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildShoppingList,
+  dailyTotals,
   DAYS,
   dietPlanSchema,
   estimateCost,
@@ -56,6 +57,16 @@ describe("dietPlanSchema", () => {
     expect(dietPlanSchema.safeParse(plan).success).toBe(true);
     expect(dietPlanSchema.safeParse({ days: plan.days.slice(0, 6) }).success).toBe(false);
     expect(dietPlanSchema.safeParse({ days: [...plan.days.slice(0, 6), plan.days[0]] }).success).toBe(false);
+  });
+});
+
+describe("dailyTotals", () => {
+  it("adds up each day from the food data, rounded to 0.1, and names the unknown foods", () => {
+    const withUnknown: DietPlan = { days: plan.days.map((d, i) => (i === 0 ? { ...d, meals: [...d.meals, { name: "Cena", items: [{ food: "own:99", grams: 50 }] }] } : d)) };
+    const result = dailyTotals(withUnknown, foods);
+    expect(result.days).toHaveLength(7);
+    expect(result.days[0]).toEqual({ day: "mon", totals: { kcal: 1465, proteinG: 107, carbsG: 156, fatG: 42.8 } });
+    expect(result.unknownFoods).toEqual(["own:99"]);
   });
 });
 

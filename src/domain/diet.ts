@@ -50,13 +50,15 @@ export type DayEvaluation = {
   withinTolerance: boolean;
 };
 
-/** Daily totals of a plan from the food data, and how far each day strays from the targets. */
-export function evaluatePlan(
-  plan: DietPlan,
-  foods: Map<string, Food>,
-  targets: Targets,
-  tolerances: Tolerances,
-): { days: DayEvaluation[]; unknownFoods: string[]; withinTolerance: boolean } {
+const roundTotals = (t: Totals): Totals => ({
+  kcal: round1(t.kcal),
+  proteinG: round1(t.proteinG),
+  carbsG: round1(t.carbsG),
+  fatG: round1(t.fatG),
+});
+
+/** Exact (unrounded) sums of each day, and the foods the data does not know (each once). */
+function sumDays(plan: DietPlan, foods: Map<string, Food>): { days: { day: Day; sum: Totals }[]; unknownFoods: string[] } {
   const unknown = new Set<string>();
   const days = plan.days.map((day) => {
     const sum: Totals = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };
@@ -72,6 +74,26 @@ export function evaluatePlan(
       sum.carbsG += t.carbsG;
       sum.fatG += t.fatG;
     }
+    return { day: day.day, sum };
+  });
+  return { days, unknownFoods: [...unknown] };
+}
+
+/** Each day's totals of a plan from the food data, rounded to 0.1, and the foods it does not know (each once). */
+export function dailyTotals(plan: DietPlan, foods: Map<string, Food>): { days: { day: Day; totals: Totals }[]; unknownFoods: string[] } {
+  const { days, unknownFoods } = sumDays(plan, foods);
+  return { days: days.map(({ day, sum }) => ({ day, totals: roundTotals(sum) })), unknownFoods };
+}
+
+/** Daily totals of a plan from the food data, and how far each day strays from the targets. */
+export function evaluatePlan(
+  plan: DietPlan,
+  foods: Map<string, Food>,
+  targets: Targets,
+  tolerances: Tolerances,
+): { days: DayEvaluation[]; unknownFoods: string[]; withinTolerance: boolean } {
+  const { days: sums, unknownFoods } = sumDays(plan, foods);
+  const days = sums.map(({ day, sum }) => {
     const raw: Totals = {
       kcal: pct(sum.kcal, targets.targetKcal),
       proteinG: pct(sum.proteinG, targets.proteinG),
@@ -81,14 +103,8 @@ export function evaluatePlan(
     const withinTolerance =
       Math.abs(raw.kcal) <= tolerances.kcalTolerancePct &&
       MACROS.every((m) => Math.abs(raw[m]) <= tolerances.macroTolerancePct);
-    return {
-      day: day.day,
-      totals: { kcal: round1(sum.kcal), proteinG: round1(sum.proteinG), carbsG: round1(sum.carbsG), fatG: round1(sum.fatG) },
-      deviationPct: { kcal: round1(raw.kcal), proteinG: round1(raw.proteinG), carbsG: round1(raw.carbsG), fatG: round1(raw.fatG) },
-      withinTolerance,
-    };
+    return { day, totals: roundTotals(sum), deviationPct: roundTotals(raw), withinTolerance };
   });
-  const unknownFoods = [...unknown];
   return { days, unknownFoods, withinTolerance: unknownFoods.length === 0 && days.every((d) => d.withinTolerance) };
 }
 
