@@ -17,7 +17,7 @@ describe("openDatabase", () => {
     const db = openDatabase(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }]);
+    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }]);
   });
 
   it("upgrades a database that already applied the first training migration: activities gain their routine day", () => {
@@ -29,7 +29,7 @@ describe("openDatabase", () => {
     }
     const columns = () => db.prepare("PRAGMA table_info(activity_sessions)").all().map((c) => c.name);
     expect(columns()).not.toContain("routine_day");
-    expect(migrate(db)).toEqual([7]);
+    expect(migrate(db)).toEqual([7, 8]);
     expect(columns()).toContain("routine_day");
   });
 

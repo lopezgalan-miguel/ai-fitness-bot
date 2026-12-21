@@ -210,13 +210,16 @@ describe("runTurn", () => {
       toolCallResult("activate_plan", { planId: 1 }),
       textResult("¿La activo?"),
     ]);
-    await createAgent({ ...deps, model: first }).runTurn("hazme la dieta");
+    const proposed = await createAgent({ ...deps, model: first }).runTurn("hazme la dieta");
     expect(base.plans.getActive("diet")).toBeNull();
+    expect(proposed.activatedPlanIds).toBeUndefined();
 
     clock = new Date("2026-01-15T12:05:00Z");
     const second = scriptedModel([toolCallResult("activate_plan", { planId: 1 }), textResult("Activada.")]);
-    await createAgent({ ...deps, model: second }).runTurn("Sí, actívala");
+    const activated = await createAgent({ ...deps, model: second }).runTurn("Sí, actívala");
     expect(base.plans.getActive("diet")?.id).toBe(1);
+    // The turn reports, from code, the plans it activated: their PDF goes with the reply.
+    expect(activated).toEqual({ text: "Activada.", speaker: "manager", activatedPlanIds: [1] });
     expect(systemPromptOf(second, 0)).toMatch(/Borrador de dieta pendiente.*plan 1/);
   });
 

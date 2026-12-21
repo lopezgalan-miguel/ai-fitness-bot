@@ -13,11 +13,14 @@ export type IncomingMessage = {
 /** A button under the text field; with `webAppUrl` it opens a form inside the messaging app. */
 export type KeyboardButton = { text: string; webAppUrl?: string };
 
-/** A reply with more than text: buttons under the text field (or removing them) and a document. */
+/** A file sent with a reply: text (the profile form, .txt) or binary (a PDF). */
+export type OutgoingDocument = { name: string; content: string | Uint8Array };
+
+/** A reply with more than text: buttons under the text field (or removing them) and documents, sent after the text in order. */
 export type OutgoingMessage = {
   text: string;
   keyboard?: { buttons: KeyboardButton[] } | "remove";
-  document?: { name: string; content: string };
+  documents?: OutgoingDocument[];
 };
 
 /** Returns the reply, or `null` to send nothing. */

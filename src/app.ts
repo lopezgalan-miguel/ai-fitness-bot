@@ -15,6 +15,9 @@ import { createOffClient } from "./foods/off.ts";
 import { createOpenPricesSource, createPriceResolver } from "./foods/prices.ts";
 import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
+import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } from "./pdf/config.ts";
+import { createPdfService } from "./pdf/service.ts";
+import { DocumentsRepo } from "./storage/repos/documents-repo.ts";
 import { openDatabase } from "./storage/db.ts";
 import { ExercisesRepo } from "./storage/repos/exercises-repo.ts";
 import { FoodsRepo } from "./storage/repos/foods-repo.ts";
@@ -47,6 +50,19 @@ export function reportCriteria(load: CriteriaLoad, logger: Logger): Criteria | n
     });
   }
   return load.criteria;
+}
+
+/**
+ * The header and colors of the PDFs: config/pdf.json if it is valid, the neutral defaults without a
+ * brand otherwise. An invalid file does not stop the bot: the log says what is wrong.
+ */
+export function reportPdfConfig(load: PdfConfigLoad, logger: Logger): PdfTheme {
+  if (!load.ok) {
+    logger.warn("pdf_config_invalid", { detail: load.detail });
+    return DEFAULT_PDF_THEME;
+  }
+  logger.info("pdf_config", { source: load.source, brand: load.theme.brandName !== null, logo: load.theme.logoPath !== null });
+  return load.theme;
 }
 
 /** The whole team (manager and specialists) over one database, behind a channel-independent handler. */
@@ -93,6 +109,7 @@ export function createCoach(opts: {
   const off = config.offUserAgent === null ? null : createOffClient({ userAgent: config.offUserAgent });
   const priceSource = config.offUserAgent === null ? null : createOpenPricesSource({ userAgent: config.offUserAgent });
   logger.info("food_sources", { usda: usda !== null, openFoodFacts: off !== null, openPrices: priceSource !== null });
+  const prices = createPriceResolver({ prices: new PricesRepo(db, userId), source: priceSource });
 
   const dietitian = createDietitian({
     model: resolveModel(config.models.dietitian),
@@ -104,7 +121,7 @@ export function createCoach(opts: {
     foods,
     plans,
     lookup: createLookup({ foods, usda, off, logger }),
-    prices: createPriceResolver({ prices: new PricesRepo(db, userId), source: priceSource }),
+    prices,
     criteria,
     logger,
     timezone: config.timezone,
@@ -162,6 +179,19 @@ export function createCoach(opts: {
     historyMaxMessages: config.historyMaxMessages,
     timezone: config.timezone,
   });
+  // The PDFs of the plans, by code: on activation and with /pdf.
+  const pdfs = createPdfService({
+    plans,
+    foods,
+    prices,
+    profiles,
+    injuries,
+    documents: new DocumentsRepo(db, userId),
+    criteria,
+    theme: reportPdfConfig(loadPdfConfig(configFile("pdf.json")), logger),
+    timezone: config.timezone,
+    logger,
+  });
   const handler = createCoachHandler({
     agent,
     settings: new SettingsRepo(db, userId),
@@ -170,6 +200,7 @@ export function createCoach(opts: {
     messages,
     plans,
     workouts,
+    pdfs,
     timezone: config.timezone,
     logger,
   });

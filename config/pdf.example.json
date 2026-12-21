@@ -1,0 +1,9 @@
+{
+  "_instrucciones": "Plantilla opcional. Sin config/pdf.json, los PDF de la dieta y de la rutina llevan solo su título, en colores neutros. Para personalizar la cabecera, copia este archivo a config/pdf.json (fuera de git) y añade los campos que quieras; los que falten usan los valores por defecto.",
+  "_campos": {
+    "brandName": "Nombre que aparece en la cabecera, encima del título (opcional, hasta 60 caracteres).",
+    "subtitle": "Línea bajo el título (opcional, hasta 120 caracteres).",
+    "logoPath": "Logotipo PNG o JPEG, relativo a la carpeta config/ o absoluto (opcional). Con Docker, config/ se monta en /app/config.",
+    "colors": "Colores hexadecimales (#RRGGBB) que sustituyen a los neutros: primary (banda del título y encabezados de las tablas), primaryDark, onPrimary (texto sobre primary), text, muted, background, card, border, cautionBackground y cautionText (avisos de cuidado y de salud)."
+  }
+}
