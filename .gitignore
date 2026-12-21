@@ -31,3 +31,9 @@ logs/
 .DS_Store
 .vscode/
 .idea/
+
+# Cabecera real de los PDF y su logotipo (en el repo solo va config/pdf.example.json)
+config/pdf.json
+config/*.png
+config/*.jpg
+config/*.jpeg
