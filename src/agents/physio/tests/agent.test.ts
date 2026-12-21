@@ -54,9 +54,9 @@ describe("physio agent", () => {
 
   it("does not repeat the advice when the answer already recommends a professional, in any case", async () => {
     const { deps } = physioFixture();
-    const model = scriptedModel([textResult("Registrada. PROFESIONAL sanitario, cuanto antes.")]);
+    const model = scriptedModel([textResult("Registrada. Que lo valore un PROFESIONAL sanitario, cuanto antes.")]);
     const answer = await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).ask("Me duele la rodilla");
-    expect(answer.reply).toBe("Registrada. PROFESIONAL sanitario, cuanto antes.");
+    expect(answer.reply).toBe("Registrada. Que lo valore un PROFESIONAL sanitario, cuanto antes.");
   });
 
   it("the advice itself recommends a professional", () => {

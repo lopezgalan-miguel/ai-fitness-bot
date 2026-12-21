@@ -201,6 +201,9 @@ const SPECIALIST_TOOLS: Record<string, Speaker> = {
   ask_physio: "physio",
 };
 
+/** The manager's own tools that only read: calling them does not make the reply the manager's. */
+const READ_ONLY_TOOLS = new Set(["get_profile", "get_goal_phases", "get_goals"]);
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
@@ -344,7 +347,12 @@ export function createAgent(deps: AgentDeps): Agent {
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
       const toolResults = result.steps.flatMap((step) => step.toolResults);
       const outputOf = (r: (typeof toolResults)[number]) => r.output as { ok?: boolean; reply?: unknown; injuryRelated?: unknown };
-      // The label: the specialist who answered, if exactly one did; the manager otherwise.
+      // The label: the specialist who answered, if exactly one did and the manager changed nothing itself
+      // in the turn (saving the phases, proposing a goal, confirming restrictions…); the manager otherwise.
+      // A call of the manager's that failed changed nothing: the reply is still the specialist's.
+      const managerActed = toolResults.some(
+        (r) => !(r.toolName in SPECIALIST_TOOLS) && !READ_ONLY_TOOLS.has(r.toolName) && outputOf(r).ok === true,
+      );
       const answers = toolResults
         .filter((r) => r.toolName in SPECIALIST_TOOLS && outputOf(r).ok === true)
         .map((r) => ({ speaker: SPECIALIST_TOOLS[r.toolName] as Speaker, reply: outputOf(r).reply }));
@@ -364,9 +372,11 @@ export function createAgent(deps: AgentDeps): Agent {
       const activatedPlanIds = toolResults
         .filter((r) => r.toolName === "activate_plan" && outputOf(r).ok === true)
         .map((r) => (r.output as { plan: { id: number } }).plan.id);
+      // Without text from the manager, the reply is the specialist's own, so it keeps its label.
+      const speaker = only !== null && (reply === undefined || !managerActed) ? only.speaker : "manager";
       return {
         text: aboutInjury ? withProfessionalAdvice(final) : final,
-        speaker: only === null ? "manager" : only.speaker,
+        speaker,
         ...(activatedPlanIds.length === 0 ? {} : { activatedPlanIds }),
       };
     },

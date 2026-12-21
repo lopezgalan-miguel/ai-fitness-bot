@@ -16,6 +16,7 @@ import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
 import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
+import { withProfessionalAdvice } from "./advice.ts";
 import { createPhysioTools, type PhysioToolDeps } from "./tools/index.ts";
 
 /** Shared persona, the role file with the health notice, the author's criteria and the physio's own prompt.md. */
@@ -28,16 +29,7 @@ export function loadPhysioKnowledge(knowledgeDir: string): AgentKnowledge {
   });
 }
 
-/**
- * Safety net of the health notice. The rule lives in the fixed prompt; if an answer still leaves it
- * out, the code adds this line.
- */
-export const PROFESSIONAL_ADVICE = "Consulta a un profesional sanitario (fisioterapeuta o médico) para que valore la lesión o la molestia.";
-
-/** The answer with the professional advice, added only when it does not mention a professional already. */
-export function withProfessionalAdvice(reply: string): string {
-  return /profesional/i.test(reply) ? reply : `${reply}\n\n${PROFESSIONAL_ADVICE}`;
-}
+export { PROFESSIONAL_ADVICE, recommendsProfessional, withProfessionalAdvice } from "./advice.ts";
 
 /** Resolved injuries stay in the context for this long, in case they come back. */
 const RECENTLY_RESOLVED_DAYS = 90;

@@ -49,4 +49,15 @@ describe("the manager's prompt", () => {
   it("asks to pass on the routine day of a workout when it is known", () => {
     expect(prompt).toMatch(/día de la rutina/i);
   });
+
+  it("goes back to the physio during the onboarding only when the user's answer changes something", () => {
+    expect(prompt).toMatch(/una sola vez/);
+    expect(prompt).toMatch(/solo si[^.]*(señal de alarma|cambia)/i);
+    expect(prompt).toMatch(/no llames a `ask_physio`/i);
+  });
+
+  it("writes a reply signed by a specialist in its first person, never «el entrenador sugiere»", () => {
+    expect(prompt).toMatch(/primera persona/);
+    expect(prompt).toContain("«el entrenador sugiere»");
+  });
 });

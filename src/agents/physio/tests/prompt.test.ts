@@ -9,4 +9,11 @@ describe("the physio's prompt", () => {
     expect(prompt).toMatch(/en caso de duda, no/i);
     expect(prompt).toMatch(/preferencia/);
   });
+
+  it("asks the screening questions for alarm signs once, all together, when it records the injury", () => {
+    expect(prompt).toMatch(/una sola vez/);
+    expect(prompt).toMatch(/juntas/);
+    // It does not drip follow-up questions in later answers.
+    expect(prompt).toMatch(/no añadas preguntas de seguimiento/i);
+  });
 });
