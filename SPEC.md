@@ -1,6 +1,6 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 18 de diciembre de 2026, revisada el 20 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta y decisiones de la fase 3)
+Versión del 18 de diciembre de 2026, revisada el 21 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta, decisiones de la fase 3 y PDF de la fase 4)
 
 ## Objetivo y alcance
 
@@ -48,8 +48,8 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
 | Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, objetivos SMART, `ask_dietitian`, `ask_trainer`, `ask_physio`, `activate_plan`, `confirm_injury_restrictions`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
-| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list`, `generate_pdf` | `knowledge/dietista.md` y `criterios-nutricion.md` |
-| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress`, `generate_pdf` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
+| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list` | `knowledge/dietista.md` y `criterios-nutricion.md` |
+| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
 | Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
 
 Reglas de orquestación:
@@ -128,7 +128,7 @@ ai-fitness-bot/
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts
     progress/             progress-source.ts, profile-source.ts
-    pdf/                  render.ts, templates/ (dieta, rutina)
+    pdf/                  render.ts, document.ts, config.ts, service.ts, templates/ (dieta, rutina)
   knowledge/              persona.md, manager.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
   config/                 criteria.example.json (el real, fuera de git)
   tests/
@@ -187,7 +187,7 @@ El equipo de agentes añade estos datos:
 - `foods_own` añade un precio por kilo opcional y el grupo de intercambio de cada alimento.
 - `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración, intensidad y día de la rutina al que corresponden.
 - El catálogo inicial de ejercicios vive en `config/exercises.seed.json`, fuera de git, con plantilla `config/exercises.seed.example.json` en el repositorio; lo escribe Miguel. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade por chat.
-- `documents` guarda los PDF generados: tipo, versión del plan y fecha.
+- `documents` guarda los PDF generados: tipo, plan y versión del plan, nombre del archivo, motivo (`activation` o `command`) y fecha. No guarda el archivo: se regenera desde el plan, que nunca se sobrescribe.
 
 ## Herramientas del agente
 
@@ -280,13 +280,18 @@ Reglas de las alternativas:
 
 ### Generador de PDF
 
-`generate_pdf` es un servicio común en `src/pdf/`, sin modelo: recibe un plan ya validado y devuelve el archivo.
+El PDF es un servicio común del código en `src/pdf/`, sin modelo: recibe un plan ya guardado y devuelve el archivo. No es una herramienta del modelo (`generate_pdf` no existe): el PDF se envía solo al activar un plan y con `/pdf`, así que el modelo no tiene nada que decidir.
 
-- Una función `renderPdf(template, data)` con dos plantillas: dieta (menú semanal, totales, lista de la compra y coste) y rutina (días, ejercicios, series y progresión).
-- Usa `@react-pdf/renderer`, la misma librería que Corparex.
-- La cabecera (nombre, logotipo y colores) sale de configuración, no del código.
-- El bot envía el PDF por Telegram como documento al activar un plan o con el comando `/pdf`.
-- Cada PDF lleva la versión del plan y la fecha.
+- Un modelo de documento puro (`src/pdf/templates/`) convierte el plan guardado en secciones, tablas y textos. Todas las cifras salen del código existente: los totales de cada alimento y de cada día (`dailyTotals`), la lista de la compra (`buildShoppingList`), el coste (`estimateCost`) y las series semanales que `save_plan` guardó con la rutina.
+- `renderPdf(template, data)` lo maqueta con `@react-pdf/renderer`, la misma librería que Corparex, con dos plantillas:
+  - Dieta: menú semanal día a día (comida, alimento, gramos, kcal y macros), totales diarios frente al objetivo y la lista de la compra con su coste. La lista de la compra empieza en página nueva, para imprimirla sola: agrupada por sección de la tienda, con los gramos de la semana de cada alimento (comprados en crudo cuando corresponde), una casilla vacía junto a cada producto, el coste aproximado frente al presupuesto y los alimentos sin precio. Si no se puede calcular, la sección lo dice en vez de desaparecer.
+  - Rutina: cada día con su día de la semana o su lugar en la rotación; sus ejercicios con series × repeticiones, RIR y notas, o su actividad con duración e intensidad; la progresión, la duración en semanas, la fecha de inicio y las series semanales por grupo muscular. Los ejercicios y actividades con `caution` van con «*» y «Cuidado: …»; con lesiones activas o reparos, el PDF recomienda consultar a un profesional sanitario.
+- Cada PDF lleva la versión del plan y la fecha de generación en Europe/Madrid, en la cabecera y al pie de cada página, junto a un resumen del aviso de salud del `README.md`.
+- Estilo: banda de color con el título, Helvetica y tablas con encabezados de color, sobre una paleta neutra. Las fuentes estándar del PDF solo dibujan Latin-1 y unos pocos signos: un carácter fuera de ellas (un emoji en una nota) se omite.
+- La cabecera sale de configuración, no del código: `config/pdf.json`, opcional y fuera de git, con plantilla `config/pdf.example.json`. Admite `brandName`, `subtitle`, `logoPath` (PNG o JPEG, relativo a `config/`) y `colors` (hexadecimales que sustituyen a los neutros). Se valida con Zod al arrancar; sin el archivo, o si no es válido (el log lo avisa con `pdf_config_invalid` y el campo que falla), se usan los valores neutros sin marca. En la v1 los PDF van sin marca: solo el título del documento («Dieta» o «Rutina»).
+- El bot envía el PDF por Telegram como documento al activar un plan: el turno del manager que activa un plan con `activate_plan` termina enviando su PDF tras la respuesta. Si el PDF falla, la activación se mantiene, el usuario recibe la respuesta con el aviso de pedirlo con `/pdf` y el fallo va al log (`pdf_failed`).
+- `/pdf` lo resuelve el código, sin el modelo: envía los PDF de la dieta y la rutina activas que existan, o dice que no hay planes activos, y lo guarda en el historial para que el manager lo vea. Con el perfil incompleto, el formulario sigue teniendo prioridad.
+- Cada PDF enviado queda registrado en `documents`.
 
 ## Flujos
 
@@ -298,6 +303,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/plan` | Muestra la dieta y la rutina activas |
 | `/hoy` | Comidas registradas hoy frente al objetivo y entreno del día |
 | `/entreno` | Sesión que toca según la rutina activa |
+| `/pdf` | PDF de la dieta y de la rutina activas |
 | `/checkin` | Lanza el check-in semanal a mano |
 | `/recordatorios` | Lista y edita los recordatorios |
 | `/pausa` | Silencia los mensajes proactivos hasta nueva orden |
@@ -326,7 +332,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 3. El dietista propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
 4. `save_plan` valida el esquema, los totales diarios y el coste; si se desvían, el dietista corrige y reintenta.
 5. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
-6. El bot envía el PDF con la dieta y la lista de la compra.
+6. El bot envía el PDF con la dieta y la lista de la compra (ver «Generador de PDF»).
 
 ### Entrevista antes de los planes
 
@@ -489,7 +495,7 @@ El código se publica en un repositorio público de GitHub; los datos, los secre
 | --- | --- |
 | Código, tests, `Dockerfile`, `docker-compose.yml` | `data/` (SQLite, copias, exportaciones) |
 | `.env.example` sin valores | `.env` |
-| `config/criteria.example.json`, `config/foods.seed.example.json`, `config/exercises.seed.example.json` | `config/criteria.json`, `config/foods.seed.json`, `config/exercises.seed.json` |
+| `config/criteria.example.json`, `config/foods.seed.example.json`, `config/exercises.seed.example.json`, `config/pdf.example.json` | `config/criteria.json`, `config/foods.seed.json`, `config/exercises.seed.json`, `config/pdf.json` y su logotipo |
 | `knowledge/persona.md` y plantillas `criterios-*.example.md` | `knowledge/criterios-nutricion.md`, `knowledge/criterios-entrenamiento.md` y `knowledge/criterios-fisioterapia.md` |
 | `README.md`, `LICENSE`, `SPEC.md`, `AGENTS.md` | Logs y cualquier captura con datos reales |
 
@@ -576,7 +582,7 @@ Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 - [ ] Lista inicial de alimentos comunes para `foods.seed.json`, con su precio por kilo y su grupo de intercambio. Durante la fase 2.
 - [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3.
 - [ ] Presupuesto semanal de comida. Antes de la fase 2.
-- [ ] Diseño y cabecera de los PDF. Antes de la fase 4.
+- [x] Diseño y cabecera de los PDF. Antes de la fase 4. Resuelto: en esta versión, sin marca (solo el título del documento), con el estilo de los informes de Corparex (banda de color con el título, Helvetica y tablas con encabezados de color) sobre una paleta neutra; nombre, subtítulo, logotipo y colores, opcionales, en `config/pdf.json` (ver «Generador de PDF»).
 - [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 6.
 - [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 8.
 

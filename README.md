@@ -6,7 +6,11 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 3 (entrenador y fisioterapeuta): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, y del dietista de la fase 2, el manager delega en dos especialistas más.
+Fase 4 (PDF): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2 y del entrenador y el fisioterapeuta de la fase 3, el bot entrega la dieta y la rutina en PDF.
+
+- Al activar un plan, el bot te envía su PDF junto a la respuesta, y `/pdf` te reenvía los de la dieta y la rutina activas. Los genera el código a partir del plan guardado, sin llamar al modelo. El de la dieta trae el menú semanal con los gramos y los valores de cada alimento, los totales de cada día frente al objetivo y, en una página aparte para imprimirla sola, la lista de la compra de la semana por secciones de la tienda, con una casilla junto a cada producto y el coste aproximado. El de la rutina trae cada día con sus ejercicios (series × repeticiones, RIR y notas) o su actividad, la progresión, la duración y las series semanales por grupo muscular; los ejercicios con un reparo del fisioterapeuta van con «*» y «Cuidado: …», y con lesiones activas recomienda consultar a un profesional. Cada PDF lleva la versión del plan, la fecha y un aviso de salud al pie. Si el PDF falla, el plan se activa igual y el bot te dice que lo pidas con `/pdf`.
+
+En la fase 3 llegaron dos especialistas más:
 
 - El entrenador prepara la rutina de la fase activa con ejercicios de tu catálogo y la valida por código: volumen semanal por grupo muscular dentro de tus rangos (en una rutina por rotación, según las sesiones por semana) y sin ejercicios ni actividades que choquen con una lesión activa. Cada rutina dura las semanas que fija el entrenador dentro de la duración media habitual de una rutina (configurable en `criteria.json`); antes del mínimo solo admite variaciones pequeñas, salvo por una lesión, un cambio de fase o una rutina genérica, y al cumplir su duración el manager ofrece una nueva. Registra los entrenos en texto libre («press banca 4x8 con 80») y las sesiones de otras modalidades, como las artes marciales, con el día de la rutina al que corresponden; compara cada ejercicio con la sesión anterior y sugiere la carga de la siguiente, y el historial trae sus totales, todo calculado por código. `/entreno` muestra la sesión que toca hoy sin llamar al modelo. Si un turno falla, los entrenos que registró se descartan, para que no se dupliquen al repetirlo.
 - El fisioterapeuta registra lesiones y molestias, nunca diagnostica y recomienda siempre acudir a un profesional sanitario; si una respuesta sobre una lesión lo olvida, el código añade el aviso. Propone restricciones (movimientos y grupos musculares que evitar) que se aplican desde ese momento y que confirmas en el mensaje siguiente; si chocan con la rutina activa, el manager ofrece adaptarla. Con una lesión activa, revisa además cada borrador de rutina antes de que te llegue: si tiene reparos, el entrenador cambia esos ejercicios y se revisa de nuevo, hasta tres veces; lo que quede se marca con «*» y «Cuidado: …». El bucle lo coordina el código, no los agentes, y un ejercicio que incumple una restricción nunca entra en la rutina.
@@ -33,7 +37,7 @@ Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rut
 
 ## Stack previsto
 
-TypeScript sobre Node, grammY para Telegram, AI SDK para el modelo de lenguaje, SQLite para los datos, Vitest para los tests y Docker Compose para el despliegue.
+TypeScript sobre Node, grammY para Telegram, AI SDK para el modelo de lenguaje, SQLite para los datos, @react-pdf/renderer para los PDF, Vitest para los tests y Docker Compose para el despliegue.
 
 ## Puesta en marcha
 
@@ -88,6 +92,7 @@ Requisitos: Docker con Docker Compose.
    - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
    - `config/exercises.seed.json` es tu catálogo de ejercicios: nombre, alias, grupo muscular principal, grupos secundarios y patrones de movimiento (las listas válidas están en la plantilla). Los patrones permiten al código rechazar los ejercicios que incumplen una lesión. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade hablando con el bot (`exercises_seed_loaded` o `exercises_seed_unavailable` en el log).
    - `knowledge/criterios-fisioterapia.md` recoge cómo quieres que el fisioterapeuta trate las lesiones y molestias y qué restricciones propone en cada caso.
+   - Opcional: `config/pdf.json` personaliza la cabecera de los PDF. Sin él, los PDF llevan solo su título («Dieta» o «Rutina»), sin marca y en colores neutros. Para usarlo, copia `config/pdf.example.json` a `config/pdf.json` (fuera de git) y añade los campos que quieras: `brandName` (nombre sobre el título), `subtitle`, `logoPath` (un PNG o JPEG, relativo a `config/`; también queda fuera de git) y `colors`, con colores hexadecimales que sustituyen a los neutros (los nombres están en la plantilla). Si el archivo no es válido, el bot arranca igual con los valores neutros y el log dice qué campo falla (`pdf_config_invalid`).
 
 6. Arranca el servicio:
 
@@ -116,7 +121,7 @@ npm run dev             # arranca el bot leyendo .env, con recarga al guardar
 npm run chat            # habla con el equipo desde la terminal, sin Telegram
 ```
 
-`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
+`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
 El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) sobre los cambios preparados: usa el binario si está instalado (`brew install gitleaks`) y, si no, su imagen de Docker. La integración continua repite el escaneo sobre todo el historial, además de los tipos, los tests y la imagen de Docker.
 
