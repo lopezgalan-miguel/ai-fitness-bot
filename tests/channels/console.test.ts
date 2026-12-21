@@ -56,11 +56,30 @@ describe("ConsoleChannel: files and buttons", () => {
   it("saves a document to disk and says how to send it back", async () => {
     const dir = mkdtempSync(join(tmpdir(), "chat-"));
     const { channel, input, printed } = setup(dir);
-    const done = channel.start(async () => ({ text: "Te lo mando.", document: { name: "perfil.txt", content: "FORMULARIO" } }));
+    const done = channel.start(async () => ({ text: "Te lo mando.", documents: [{ name: "perfil.txt", content: "FORMULARIO" }] }));
     input.end("No se abre el formulario\n");
     await done;
     expect(readFileSync(join(dir, "perfil.txt"), "utf8")).toBe("FORMULARIO");
     expect(printed()).toContain(`/archivo ${join(dir, "perfil.txt")}`);
+  });
+
+  it("saves binary documents, several in one reply, to the document folder", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-"));
+    const { channel, input, printed } = setup(dir);
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+    const done = channel.start(async () => ({
+      text: "Aquí tienes tus planes.",
+      documents: [
+        { name: "dieta-v3.pdf", content: pdf },
+        { name: "rutina-v2.pdf", content: pdf },
+      ],
+    }));
+    input.end("/pdf\n");
+    await done;
+    expect(new Uint8Array(readFileSync(join(dir, "dieta-v3.pdf")))).toEqual(pdf);
+    expect(new Uint8Array(readFileSync(join(dir, "rutina-v2.pdf")))).toEqual(pdf);
+    expect(printed()).toContain(`Archivo guardado en ${join(dir, "rutina-v2.pdf")}`);
+    expect(printed()).not.toContain("/archivo");
   });
 
   it("attaches a file with /archivo <ruta>", async () => {

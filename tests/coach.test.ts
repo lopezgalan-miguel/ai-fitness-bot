@@ -174,7 +174,7 @@ describe("profile form", () => {
     profiles.save({ heightCm: 170 });
     const reply = await handlerWith()(msg(FILE_BUTTON));
     expect(turns).toEqual([]);
-    expect(reply).toMatchObject({ document: { name: "perfil.txt", content: renderProfileTemplate({ heightCm: 170 }) } });
+    expect(reply).toMatchObject({ documents: [{ name: "perfil.txt", content: renderProfileTemplate({ heightCm: 170 }) }] });
   });
 
   it("saves the form, lets the manager take one turn and removes the buttons once the profile is complete", async () => {
@@ -213,7 +213,7 @@ describe("profile form", () => {
   it("sends the .txt when the form button arrives as text, from a client without Mini Apps", async () => {
     const reply = await handlerWith()(msg(FORM_BUTTON));
     expect(turns).toEqual([]);
-    expect(reply).toMatchObject({ document: { name: "perfil.txt" } });
+    expect(reply).toMatchObject({ documents: [{ name: "perfil.txt" }] });
   });
 
   it("does not overwrite what the user left untouched in the .txt sent back", async () => {

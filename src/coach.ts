@@ -150,7 +150,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
           text:
             "Te envío el formulario como archivo. Ábrelo, completa cada línea y envíamelo aquí adjunto. " +
             "Si no puedes editarlo, copia el texto, rellénalo y pégalo en un mensaje.",
-          document: { name: "perfil.txt", content: renderProfileTemplate(profiles.get()) },
+          documents: [{ name: "perfil.txt", content: renderProfileTemplate(profiles.get()) }],
         };
       }
 

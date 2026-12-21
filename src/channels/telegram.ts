@@ -122,15 +122,16 @@ export class TelegramChannel implements Channel {
         clearInterval(typing);
       }
       if (reply === null) return;
-      const { text, keyboard, document } = asOutgoing(reply);
+      const { text, keyboard, documents = [] } = asOutgoing(reply);
       const chunks = splitMessage(text);
       for (const [i, chunk] of chunks.entries()) {
         // The keyboard goes with the last chunk, the one the user reads last.
         const markup = i === chunks.length - 1 ? replyMarkup(keyboard) : undefined;
         await ctx.reply(chunk, markup === undefined ? {} : { reply_markup: markup });
       }
-      if (document !== undefined) {
-        await ctx.replyWithDocument(new InputFile(Buffer.from(document.content, "utf8"), document.name));
+      for (const document of documents) {
+        const bytes = typeof document.content === "string" ? Buffer.from(document.content, "utf8") : document.content;
+        await ctx.replyWithDocument(new InputFile(bytes, document.name));
       }
     };
     const base = (ctx: Context & { from: { id: number }; chat: { id: number }; message: { date: number } }) => ({

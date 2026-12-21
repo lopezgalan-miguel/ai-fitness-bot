@@ -26,7 +26,7 @@ export class ConsoleChannel implements Channel {
 
   private print(reply: OutgoingMessage | string): void {
     const { output, documentDir } = this.opts;
-    const { text, keyboard, document } = asOutgoing(reply);
+    const { text, keyboard, documents = [] } = asOutgoing(reply);
     output.write(`\nbot> ${text}\n`);
     if (keyboard !== undefined && keyboard !== "remove") {
       const buttons = keyboard.buttons.map((b) =>
@@ -34,10 +34,12 @@ export class ConsoleChannel implements Channel {
       );
       output.write(`     Botones: ${buttons.join(", ")}. Escribe el texto de un botón para pulsarlo.\n`);
     }
-    if (document !== undefined) {
+    for (const document of documents) {
       const path = join(documentDir, document.name);
       writeFileSync(path, document.content);
-      output.write(`     Archivo guardado en ${path}. Edítalo y envíalo con /archivo ${path}\n`);
+      // Only a text file (the profile form) is meant to be edited and sent back.
+      const back = typeof document.content === "string" ? ` Edítalo y envíalo con /archivo ${path}` : "";
+      output.write(`     Archivo guardado en ${path}.${back}\n`);
     }
     output.write("\n");
   }
