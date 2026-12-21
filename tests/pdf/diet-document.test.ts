@@ -80,7 +80,7 @@ describe("buildDietDocument", () => {
     const shopping = dietShopping();
     const unpriced = shopping.sections.flatMap((s) => s.items.map((i) => i.name));
     const lines = texts(section(build({ shopping: { ...shopping, cost: { totalEur: 0, partial: true, unpriced } } }), "Lista de la compra").blocks);
-    expect(lines.join(" ")).not.toMatch(/0 €/);
+    expect(lines.join(" ")).not.toMatch(/(^|[^0-9,])0(,00)? €/);
     expect(lines).toContain("Coste de la semana: sin calcular, porque ningún alimento tiene precio todavía (presupuesto: 60 €).");
     expect(lines.join(" ")).not.toMatch(/Sin precio, fuera del coste/);
   });
