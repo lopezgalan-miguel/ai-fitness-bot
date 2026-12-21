@@ -12,6 +12,7 @@ import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { WorkoutsRepo } from "../../../storage/repos/workouts-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
+import { COMPLETE_PROFILE, finishOnboarding } from "../../../../tests/helpers/onboarding.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -51,15 +52,20 @@ beforeEach(() => {
   const plans = new PlansRepo(db, USER_ID);
   const exercises = new ExercisesRepo(db, USER_ID);
   const workouts = new WorkoutsRepo(db, USER_ID);
+  // The onboarding is over: the specialists' labels are tested outside of it.
+  const profiles = new ProfileRepo(db, USER_ID);
+  const goalPhases = new GoalPhasesRepo(db, USER_ID);
+  const goals = new GoalsRepo(db, USER_ID);
+  finishOnboarding({ profiles, goalPhases, goals }, clock);
   exercises.upsertSeed([
     { name: "Press militar", aliases: [], muscleGroup: "shoulders", secondaryGroups: ["triceps"], patterns: ["overhead", "axial_load"] },
     { name: "Sentadilla", aliases: [], muscleGroup: "quads", secondaryGroups: ["glutes"], patterns: ["squat", "axial_load"] },
   ]);
   base = {
-    profiles: new ProfileRepo(db, USER_ID),
+    profiles,
     messages: new MessageRepo(db, USER_ID),
-    goalPhases: new GoalPhasesRepo(db, USER_ID),
-    goals: new GoalsRepo(db, USER_ID),
+    goalPhases,
+    goals,
     plans,
     injuries,
     exercises,
@@ -135,6 +141,30 @@ describe("routing to the trainer and the physio", () => {
     const reply = await createAgent({ ...base, model }).runTurn("Me duele el hombro");
     expect(reply.speaker).toBe("physio");
     expect(reply.text).toBe(`He apuntado lo del hombro. ¿Confirmas las restricciones?\n\n${PROFESSIONAL_ADVICE}`);
+  });
+
+  it("during the onboarding, signs as the manager a reply written after asking the physio: the injury questions are part of the interview", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([
+      toolCallResult("ask_physio", { request: "Molestia en el hombro" }),
+      textResult("Ya te tengo. Mientras tanto, el fisioterapeuta propone evitar los brazos por encima de la cabeza."),
+    ]);
+    expect((await createAgent({ ...base, model }).runTurn("Tengo una lesión en el hombro")).speaker).toBe("manager");
+  });
+
+  it("during the onboarding, a turn without the physio keeps its specialist's label", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([toolCallResult("ask_trainer", { request: "Rutina genérica", generic: true }), textResult("¿La activo?")]);
+    expect((await createAgent({ ...base, model }).runTurn("Sí, una genérica")).speaker).toBe("trainer");
+  });
+
+  it("during the onboarding, still falls back to the physio's own answer, with its label, when the manager wrote nothing", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([toolCallResult("ask_physio", { request: "Hombro" }), textResult("")]);
+    expect((await createAgent({ ...base, model }).runTurn("Tengo una lesión en el hombro")).speaker).toBe("physio");
   });
 
   it("does not repeat the advice when the reply already recommends a professional", async () => {
