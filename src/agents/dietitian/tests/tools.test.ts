@@ -166,6 +166,25 @@ describe("plan tools", () => {
     });
   });
 
+  it("the shopping list and the cost name a USDA food in Spanish, not with USDA's English description", async () => {
+    const { deps } = dietFixture();
+    const per100g = { kcal: 120, proteinG: 22.5, carbsG: 0, fatG: 2.62 };
+    deps.foods.saveUsda([{ fdcId: 171477, name: "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw", per100g }]);
+    deps.foods.saveUsdaSpanishNames([{ fdcId: 171477, nameEs: "Pechuga de pollo cruda" }]);
+    const plan = weekOf(1000);
+    plan.days[0]!.meals[0]!.items.push({ food: "usda:171477", grams: 150 });
+    deps.plans.saveDraft("diet", { plan, targets: { targetKcal: 2162, proteinG: 122, carbsG: 283, fatG: 60 }, phase: "Recomposición" }, "x");
+    const result = await buildShoppingListTool(deps, {});
+    expect(result).toMatchObject({
+      ok: true,
+      sections: [
+        { section: "Despensa", items: [{ name: "Mezcla de prueba" }] },
+        { section: "Otros", items: [{ ref: "usda:171477", name: "Pechuga de pollo cruda", grams: 150 }] },
+      ],
+      cost: { partial: true, unpriced: ["Pechuga de pollo cruda"] },
+    });
+  });
+
   it("after a revision is activated, the shopping list uses the active plan, not the discarded draft", async () => {
     const { deps } = dietFixture();
     await savePlan(deps, { plan: weekOf(1000), reason: "v1" });

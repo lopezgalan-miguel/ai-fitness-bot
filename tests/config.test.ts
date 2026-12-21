@@ -32,6 +32,7 @@ describe("loadConfig", () => {
         dietitian: "anthropic:claude-sonnet-5-5",
         trainer: "anthropic:claude-sonnet-5-5",
         physio: "anthropic:claude-sonnet-5-5",
+        translator: "anthropic:claude-sonnet-5-5",
         vision: "anthropic:claude-sonnet-5-5",
       },
       dbPath: "data/coach.sqlite",
@@ -153,6 +154,7 @@ describe("loadConfig", () => {
         LLM_MODEL_MANAGER: "anthropic:claude-haiku-5-5",
         LLM_MODEL_TRAINER: "openai:gpt-test",
         LLM_MODEL_PHYSIO: "openai:gpt-physio",
+        LLM_MODEL_TRANSLATOR: "anthropic:claude-haiku-5-5",
         OPENAI_API_KEY: "k",
       });
       expect(config.models).toEqual({
@@ -160,11 +162,12 @@ describe("loadConfig", () => {
         dietitian: "anthropic:claude-sonnet-5-5",
         trainer: "openai:gpt-test",
         physio: "openai:gpt-physio",
+        translator: "anthropic:claude-haiku-5-5",
         vision: "anthropic:claude-sonnet-5-5",
       });
     });
 
-    it.each(["LLM_MODEL_MANAGER", "LLM_MODEL_DIETITIAN", "LLM_MODEL_TRAINER", "LLM_MODEL_PHYSIO"])(
+    it.each(["LLM_MODEL_MANAGER", "LLM_MODEL_DIETITIAN", "LLM_MODEL_TRAINER", "LLM_MODEL_PHYSIO", "LLM_MODEL_TRANSLATOR"])(
       "validates %s and the key of its provider",
       (variable) => {
         expect(configErrorOf({ ...validEnv, [variable]: "mistral:large" }).variables).toEqual([variable]);

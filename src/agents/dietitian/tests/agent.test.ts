@@ -102,5 +102,8 @@ describe("dietitian agent", () => {
     const loaded = loadDietitianKnowledge(dir);
     expect(loaded.role).toMatch(/dietista/i);
     expect(loaded.prompt).toMatch(/save_plan/);
+    // USDA names arrive translated: the dietitian names foods in Spanish and keeps the English one for citing.
+    expect(loaded.prompt).toMatch(/`name`[^\n]*español/);
+    expect(loaded.prompt).toMatch(/`sourceName`[^\n]*citar la fuente/);
   });
 });

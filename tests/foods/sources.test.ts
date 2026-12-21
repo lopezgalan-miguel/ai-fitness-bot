@@ -101,6 +101,14 @@ describe("Open Food Facts client", () => {
     expect(calls[0]?.url).toMatch(/^https:\/\/world\.openfoodfacts\.org\/api\/v2\/product\/3017624010701\?fields=/);
   });
 
+  it("uses the product's Spanish name when it has one: it needs no translation", async () => {
+    const spanish = { ...product, product: { ...product.product, product_name: "Hazelnut spread", product_name_es: "Crema de cacao y avellanas" } };
+    const { fetch, calls } = fakeFetch([{ match: /product\/3017624010701/, body: spanish }]);
+    const result = await createOffClient({ userAgent: "T/1", fetch }).product("3017624010701");
+    expect(result).toMatchObject({ ok: true, food: { name: "Crema de cacao y avellanas" } });
+    expect(new URL(calls[0]!.url).searchParams.get("fields")).toContain("product_name_es");
+  });
+
   it("returns null for an unknown product or one without nutrition data", async () => {
     const off = createOffClient({
       userAgent: "T/1",

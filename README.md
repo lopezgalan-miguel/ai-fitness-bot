@@ -58,7 +58,7 @@ Requisitos: Docker con Docker Compose.
    - `LLM_MODEL`, con el formato `proveedor:modelo`; por ejemplo `anthropic:claude-sonnet-5-5`. Los proveedores disponibles son `anthropic`, `openai` y `google`, y cambiar de uno a otro no exige tocar código.
    - La clave del proveedor elegido: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GOOGLE_GENERATIVE_AI_API_KEY`.
 
-   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER` y `LLM_MODEL_PHYSIO`; si falta alguno, usa `LLM_MODEL`.
+   Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO` y `LLM_MODEL_TRANSLATOR`; si falta alguno, usa `LLM_MODEL`. El traductor pasa al español los nombres de los alimentos de USDA, que llegan en inglés; basta un modelo pequeño y barato, como `anthropic:claude-haiku-5-5`.
 
    Opcionales, para las fuentes externas de alimentos y precios:
 
