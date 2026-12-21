@@ -1,5 +1,5 @@
 import type { StoredDietPlan } from "../../agents/dietitian/tools/index.ts";
-import { dailyTotals, itemTotals, type Totals } from "../../domain/diet.ts";
+import { dailyTotals, itemTotals, type ShoppingSection, type Totals } from "../../domain/diet.ts";
 import type { Food } from "../../domain/foods.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { PlanShopping } from "../../foods/shopping.ts";
@@ -69,6 +69,17 @@ function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null)
       title: section.section,
       items: section.items.map((item) => ({ label: item.name, detail: formatGrams(item.grams) })),
     })),
+    ...costBlocks(sections, cost, budget),
+  ];
+}
+
+/** The cost line: with no price at all there is no cost to state, not a cost of 0 €. */
+function costBlocks(sections: ShoppingSection[], cost: { totalEur: number; unpriced: string[] }, budget: string): PdfBlock[] {
+  const itemCount = sections.reduce((n, s) => n + s.items.length, 0);
+  if (itemCount > 0 && cost.unpriced.length >= itemCount) {
+    return [{ kind: "paragraph", text: `Coste de la semana: sin calcular, porque ningún alimento tiene precio todavía${budget}.` }];
+  }
+  return [
     { kind: "paragraph", text: `Coste aproximado de la semana: ${formatEur(cost.totalEur)}${budget}.` },
     ...(cost.unpriced.length === 0
       ? []

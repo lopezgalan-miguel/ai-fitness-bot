@@ -76,6 +76,15 @@ describe("buildDietDocument", () => {
     expect(lines).toContain("Sin precio, fuera del coste: Aceite de oliva.");
   });
 
+  it("does not state a cost of 0 € when no food has a price: it says the cost cannot be computed yet", () => {
+    const shopping = dietShopping();
+    const unpriced = shopping.sections.flatMap((s) => s.items.map((i) => i.name));
+    const lines = texts(section(build({ shopping: { ...shopping, cost: { totalEur: 0, partial: true, unpriced } } }), "Lista de la compra").blocks);
+    expect(lines.join(" ")).not.toMatch(/0 €/);
+    expect(lines).toContain("Coste de la semana: sin calcular, porque ningún alimento tiene precio todavía (presupuesto: 60 €).");
+    expect(lines.join(" ")).not.toMatch(/Sin precio, fuera del coste/);
+  });
+
   it("the shopping list section is always there: without the data to compute it, it says so", () => {
     const doc = build({ shopping: null });
     const shopping = section(doc, "Lista de la compra");
