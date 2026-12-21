@@ -30,6 +30,7 @@ const empty = {
   origin: null,
   barcode: null,
   quantityG: null,
+  sourceName: null,
 } as const;
 
 function ownFood(row: Row): Food {
@@ -50,11 +51,13 @@ function ownFood(row: Row): Food {
   };
 }
 
+// Shown in Spanish once translated; until then (or if the translation failed), in English.
 const usdaFood = (row: Row): Food => ({
   ...empty,
   ref: `usda:${Number(row.fdc_id)}`,
   source: "usda",
-  name: String(row.name),
+  name: nullableText(row.name_es) ?? String(row.name),
+  sourceName: String(row.name),
   aliases: [],
   per100g: per100gOf(row),
 });
@@ -197,15 +200,37 @@ export class FoodsRepo {
     return row === undefined ? null : map(row);
   }
 
+  /** Caches USDA foods. A food fetched again keeps its Spanish name unless USDA renamed it. */
   saveUsda(foods: { fdcId: number; name: string; per100g: Per100g }[], now: Date = new Date()): void {
     const statement = this.db.prepare(
-      `INSERT OR REPLACE INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (user_id, fdc_id) DO UPDATE SET
+         name_es = CASE WHEN foods_usda.name = excluded.name THEN foods_usda.name_es END,
+         name = excluded.name, kcal = excluded.kcal, protein_g = excluded.protein_g, carbs_g = excluded.carbs_g,
+         fat_g = excluded.fat_g, fetched_at = excluded.fetched_at`,
     );
     for (const food of foods) {
       const { kcal, proteinG, carbsG, fatG } = food.per100g;
       statement.run(this.userId, food.fdcId, food.name, kcal, proteinG, carbsG, fatG, now.toISOString());
     }
+  }
+
+  /** Cached USDA foods still without a Spanish name: all of them, or those among `fdcIds` in that order. */
+  usdaWithoutSpanishName(fdcIds?: number[]): { fdcId: number; name: string }[] {
+    if (fdcIds?.length === 0) return [];
+    const among = fdcIds === undefined ? "" : ` AND fdc_id IN (${fdcIds.map(() => "?").join(", ")})`;
+    const foods = this.db
+      .prepare(`SELECT fdc_id, name FROM foods_usda WHERE user_id = ? AND name_es IS NULL${among} ORDER BY fdc_id`)
+      .all(this.userId, ...(fdcIds ?? []))
+      .map((row) => ({ fdcId: Number(row.fdc_id), name: String(row.name) }));
+    return fdcIds === undefined ? foods : foods.sort((a, b) => fdcIds.indexOf(a.fdcId) - fdcIds.indexOf(b.fdcId));
+  }
+
+  /** The Spanish names the translator wrote, shown from now on instead of USDA's English description. */
+  saveUsdaSpanishNames(names: { fdcId: number; nameEs: string }[]): void {
+    const statement = this.db.prepare("UPDATE foods_usda SET name_es = ? WHERE user_id = ? AND fdc_id = ?");
+    for (const { fdcId, nameEs } of names) statement.run(nameEs.trim(), this.userId, fdcId);
   }
 
   saveOff(food: { barcode: string; name: string; quantityG: number | null; per100g: Per100g }, now: Date = new Date()): void {

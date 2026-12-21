@@ -43,7 +43,7 @@ Nota de versiones: a 16 de diciembre de 2026 el AI SDK va por la versión 7 (jun
 
 ## Equipo de agentes
 
-El bot son cuatro agentes: un manager que habla con el usuario y tres especialistas a los que delega.
+El bot son cuatro agentes: un manager que habla con el usuario y tres especialistas a los que delega. Aparte, un agente pequeño de apoyo, el traductor, al que solo llama el código.
 
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
@@ -51,6 +51,7 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 | Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list` | `knowledge/dietista.md` y `criterios-nutricion.md` |
 | Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
 | Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
+| Traductor | Traduce al español los nombres en inglés de los alimentos de USDA. No es un especialista del manager: lo llama el código de `lookup_food`, por lotes y con salida estructurada; solo traduce y nunca toca cifras | Ninguna | `src/agents/translator/prompt.md` |
 
 Reglas de orquestación:
 
@@ -60,8 +61,8 @@ Reglas de orquestación:
 - El estado compartido vive en SQLite. Un especialista recibe la petición y lee lo que necesita con sus herramientas; no recibe la conversación entera.
 - Fisioterapeuta y entrenador trabajan juntos a través del estado compartido: las lesiones activas y sus restricciones entran en el contexto del entrenador, y la validación de la rutina rechaza los ejercicios que las incumplen. Si se registra una lesión con una rutina activa, la rutina no se retira: el código calcula qué ejercicios chocan, el manager lo ve en su contexto y ofrece adaptarla.
 - Cuando una decisión cruza dos áreas, el manager consulta a los especialistas implicados y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
-- Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER` y `LLM_MODEL_PHYSIO`. Si falta alguno, usa `LLM_MODEL`.
-- Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/`, `trainer/` y `physio/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
+- Cada agente tiene su modelo: `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO` y `LLM_MODEL_TRANSLATOR` (pensado para un modelo pequeño y barato, como Claude Haiku). Si falta alguno, usa `LLM_MODEL`.
+- Cada agente vive en su propia carpeta dentro de `src/agents/` (`manager/`, `dietitian/`, `trainer/`, `physio/` y `translator/`), con su definición, su prompt, sus herramientas y sus tests. Añadir un agente es añadir una carpeta. `src/agents/shared/` guarda lo común: `model.ts`, `context.ts` y `types.ts`.
 - Los tests cubren el enrutado con el modelo simulado: qué especialista recibe cada tipo de mensaje.
 
 Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
@@ -122,8 +123,9 @@ ai-fitness-bot/
       dietitian/          agent.ts, prompt.md, tools/, tests/
       trainer/            agent.ts, prompt.md, tools/, tests/
       physio/             agent.ts, prompt.md, tools/, tests/
+      translator/         agent.ts, prompt.md, tests/ (sin herramientas; lo llama el código)
       shared/             model.ts, context.ts, types.ts
-    foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts
+    foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts, translation.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts
@@ -246,7 +248,7 @@ Reglas:
 
 - Todo alimento resuelto por API se guarda en la caché; cuando se repite, no se vuelve a consultar. La caché también recuerda el nombre en español con el que se buscó, para que una traducción distinta al inglés no provoque otra consulta. Solo los alimentos genéricos se recuerdan por nombre: un código de barras identifica el producto de una marca.
 - Cada fuente tiene su propia tabla. Los datos de Open Food Facts no se mezclan con los de otras fuentes.
-- USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta.
+- USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta. El nombre que se muestra (plan, respuestas, PDF, lista de la compra y coste) se traduce al español con el agente traductor y se guarda en la caché; el inglés se conserva para buscar y para citar la fuente. Se traducen, en una sola llamada, los candidatos de cada búsqueda antes de devolverlos al dietista, y al arrancar, en segundo plano y por lotes, los alimentos de la caché que aún no tienen nombre en español. Si la traducción falla, se usa el nombre en inglés, se registra `food_translation_failed` y se reintenta la próxima vez. Open Food Facts (`product_name_es`) y los alimentos propios ya vienen en español y no se traducen.
 - La lista inicial vive en `config/foods.seed.json`, con plantilla `.example` en el repositorio; Miguel la define en la fase 2.
 - Miguel puede corregir o añadir un alimento hablando con el bot; su valor pasa a alimentos propios y tiene prioridad.
 - Cada comida guarda de qué fuente salió cada valor.
@@ -527,7 +529,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `TELEGRAM_BOT_TOKEN` | Token que entrega BotFather |
 | `TELEGRAM_ALLOWED_USER_ID` | ID numérico de Telegram de Miguel |
 | `LLM_MODEL` | Proveedor y modelo de texto; valor inicial: Claude Sonnet 5.5 (claude-sonnet-5-5) |
-| `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO` | Modelo de cada agente, opcional; si falta, se usa `LLM_MODEL` |
+| `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO`, `LLM_MODEL_TRANSLATOR` | Modelo de cada agente, opcional; si falta, se usa `LLM_MODEL`. Para el traductor se recomienda `anthropic:claude-haiku-5-5` |
 | `LLM_VISION_MODEL` | Modelo para las fotos, vacío al inicio; si falta, se usa `LLM_MODEL` |
 | Clave del proveedor | Clave de API de Anthropic, creada en la organización de Claude Console vinculada al plan Max de Miguel, que incluye 100 $ de crédito mensual. El crédito no se acumula y, al agotarse, las peticiones se paran hasta el ciclo siguiente: el bot debe avisar al usuario en ese caso |
 | `TZ` | `Europe/Madrid` |

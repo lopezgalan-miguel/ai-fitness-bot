@@ -32,7 +32,10 @@ export type FoodOrigin = "seed" | "user" | "estimated";
 export type Food = {
   ref: FoodRef;
   source: FoodSource;
+  /** The name shown to the user: in Spanish (a USDA food's, once the translator has written it). */
   name: string;
+  /** The name at the source when it differs, kept to search and to cite it: USDA's English description. */
+  sourceName: string | null;
   aliases: string[];
   per100g: Per100g;
   pricePerKg: number | null;

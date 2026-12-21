@@ -1,7 +1,9 @@
-import type { Food, FoodRef } from "../domain/foods.ts";
+import type { FoodNameTranslator } from "../agents/translator/agent.ts";
+import { parseFoodRef, type Food, type FoodRef } from "../domain/foods.ts";
 import type { Logger } from "../logger.ts";
 import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
 import type { OffClient } from "./off.ts";
+import { translateUsdaFoods } from "./translation.ts";
 import type { UsdaClient } from "./usda.ts";
 
 export type LookupQuery = {
@@ -26,10 +28,27 @@ const NOT_FOUND =
  * Nutrition values come from data, never from the model, in this order: the author's own foods,
  * earlier lookups (by barcode, by Spanish name, by English search), then the external API for the
  * kind of food. A repeated food never hits the API again, however the model words the search.
+ * USDA candidates reach the dietitian with their Spanish name: those still without one are
+ * translated first (in English if the translation fails, to try again next time).
  */
-export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; off: OffClient | null; logger: Logger }) {
+export function createLookup(deps: {
+  foods: FoodsRepo;
+  usda: UsdaClient | null;
+  off: OffClient | null;
+  /** Without it, USDA names stay in English. */
+  translator?: FoodNameTranslator | null;
+  logger: Logger;
+}) {
   const { foods, usda, off, logger } = deps;
+  const translator = deps.translator ?? null;
   const resolve = (refs: FoodRef[]) => refs.map((ref) => foods.getByRef(ref)).filter((f): f is Food => f !== null);
+  const resolveInSpanish = async (refs: FoodRef[]) => {
+    if (translator !== null) {
+      const fdcIds = refs.map(parseFoodRef).flatMap((ref) => (ref?.source === "usda" ? [Number(ref.id)] : []));
+      await translateUsdaFoods({ foods, translator, logger }, fdcIds);
+    }
+    return resolve(refs);
+  };
 
   return {
     async lookup(query: LookupQuery): Promise<LookupResult> {
@@ -53,7 +72,7 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
       // Only generic foods (USDA) are remembered by name: a barcode names one brand's product.
       const named = foods.getNameRefs(query.name);
       if (named) {
-        const candidates = resolve(named);
+        const candidates = await resolveInSpanish(named);
         if (candidates.length) return { ok: true, from: "cache", candidates };
       }
 
@@ -61,7 +80,7 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
       const cachedRefs = foods.getCachedSearch("usda", search);
       if (cachedRefs?.length) {
         foods.saveNameRefs(query.name, cachedRefs);
-        return { ok: true, from: "cache", candidates: resolve(cachedRefs) };
+        return { ok: true, from: "cache", candidates: await resolveInSpanish(cachedRefs) };
       }
       // `[]` is a search already made that found nothing: it must not call the API again,
       // so this checks for "never searched" (null), not for an empty result.
@@ -74,7 +93,7 @@ export function createLookup(deps: { foods: FoodsRepo; usda: UsdaClient | null; 
         logger.info("food_fetched", { source: "usda", results: refs.length });
         if (refs.length) {
           foods.saveNameRefs(query.name, refs);
-          return { ok: true, from: "usda", candidates: resolve(refs) };
+          return { ok: true, from: "usda", candidates: await resolveInSpanish(refs) };
         }
       }
       return { ok: true, candidates: [], note: NOT_FOUND };
