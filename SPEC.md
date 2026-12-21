@@ -576,12 +576,12 @@ Reglas de trabajo para Claude Code:
 
 Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 
-- [ ] Modelo de cada agente: los tres con Sonnet 5.5, o uno más barato para el manager. Antes de la fase 1.
-- [ ] Límites de `criteria.json` para validar que un objetivo es alcanzable, como el ritmo máximo de cambio de peso. Antes de la fase 1.
-- [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2.
+- [x] Modelo de cada agente: los tres con Sonnet 5.5, o uno más barato para el manager. Antes de la fase 1. Resuelto: cada agente tiene su variable (`LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO`) con `LLM_MODEL` de reserva; la elección se hace en `.env`, sin tocar código.
+- [x] Límites de `criteria.json` para validar que un objetivo es alcanzable, como el ritmo máximo de cambio de peso. Antes de la fase 1. Resuelto: rangos saludables (mínimo, valor por defecto y máximo), déficit diario máximo, mínimo de kcal para adultos, peso objetivo saludable y proteína sobre un peso de referencia (ver «Prompt, criterios y contexto»).
+- [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2. En parte: el `criteria.json` local tiene valores tomados de la literatura, pendientes de revisión de Miguel; los archivos de criterios siguen por escribir.
 - [ ] Lista inicial de alimentos comunes para `foods.seed.json`, con su precio por kilo y su grupo de intercambio. Durante la fase 2.
 - [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3.
-- [ ] Presupuesto semanal de comida. Antes de la fase 2.
+- [x] Presupuesto semanal de comida. Antes de la fase 2. Resuelto: es un dato del perfil (`weeklyFoodBudgetEur`) que el usuario da en el formulario.
 - [x] Diseño y cabecera de los PDF. Antes de la fase 4. Resuelto: en esta versión, sin marca (solo el título del documento), con el estilo de los informes de Corparex (banda de color con el título, Helvetica y tablas con encabezados de color) sobre una paleta neutra; nombre, subtítulo, logotipo y colores, opcionales, en `config/pdf.json` (ver «Generador de PDF»).
 - [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 6.
 - [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 8.
