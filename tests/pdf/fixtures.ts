@@ -111,3 +111,11 @@ export const routineStoredPlan = (content: Partial<StoredRoutinePlan> = {}, plan
   activatedAt: "2026-01-15T11:59:00.000Z",
   ...plan,
 });
+
+/** The fixture's foods as the author's list, in order: own:1 raw rice … own:4 oil, like FOODS. */
+export const FOODS_SEED = [
+  { name: "Arroz blanco", aliases: [], per100g: rawRice.per100g, pricePerKg: 1.5, shopSection: "Despensa" },
+  { name: "Arroz cocido", aliases: [], per100g: cookedRice.per100g, cookedFrom: { food: "Arroz blanco", yield: 2.5 } },
+  { name: "Pechuga de pollo", aliases: [], per100g: chicken.per100g, pricePerKg: 7, shopSection: "Carnicería" },
+  { name: "Aceite de oliva", aliases: [], per100g: oil.per100g, shopSection: "Despensa" },
+];

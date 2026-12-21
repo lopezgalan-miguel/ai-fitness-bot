@@ -227,8 +227,11 @@ export type AgentDeps = {
   now?: () => Date;
 };
 
-/** The reply of a turn and who prepared it: a specialist when it answered in this turn. */
-export type TurnReply = { text: string; speaker: Speaker };
+/**
+ * The reply of a turn and who prepared it: a specialist when it answered in this turn. `activatedPlanIds`:
+ * the plans that `activate_plan` activated in the turn, from code, so their PDF goes with the reply.
+ */
+export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[] };
 export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
 function roleOf(message: ModelMessage): StoredMessageInput["role"] {
@@ -358,9 +361,13 @@ export function createAgent(deps: AgentDeps): Agent {
         toolResults.some(
           (r) => (r.toolName === "ask_trainer" || r.toolName === "activate_plan") && outputOf(r).injuryRelated === true,
         );
+      const activatedPlanIds = toolResults
+        .filter((r) => r.toolName === "activate_plan" && outputOf(r).ok === true)
+        .map((r) => (r.output as { plan: { id: number } }).plan.id);
       return {
         text: aboutInjury ? withProfessionalAdvice(final) : final,
         speaker: only === null ? "manager" : only.speaker,
+        ...(activatedPlanIds.length === 0 ? {} : { activatedPlanIds }),
       };
     },
   };
