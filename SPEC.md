@@ -352,7 +352,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 ### Revisión de la rutina por el fisioterapeuta
 
-El entrenador crea la rutina y la revisa el fisioterapeuta; si hay reparos, el entrenador cambia esos ejercicios y se vuelve a revisar. El bucle lo coordina el código dentro de `ask_trainer` (`src/agents/shared/routine-review.ts`), no los agentes.
+El entrenador diseña la rutina teniendo ya en cuenta cada lesión activa (zona, molestia, diagnóstico y matices), no solo sus restricciones, y la revisa el fisioterapeuta, que solo señala un ejercicio si es necesario: si, tal como está planteado, puede empeorar una lesión activa; nunca por preferencia y, en caso de duda, no. Si hay reparos, el entrenador cambia esos ejercicios y se vuelve a revisar. El bucle lo coordina el código dentro de `ask_trainer` (`src/agents/shared/routine-review.ts`), no los agentes.
 
 1. Solo hay revisión si el entrenador ha guardado un borrador de rutina y hay al menos una lesión activa (con restricciones confirmadas o pendientes). Sin lesiones activas, la rutina va directa, sin llamadas extra.
 2. Ronda 1: el fisioterapeuta revisa el borrador con su conocimiento fijo (persona, papel, prompt y criterios) más las lesiones activas, sus restricciones y la rutina. Devuelve una salida estructurada, validada con Zod: `{ concerns: [{ day, exercise, reason, suggestion }] }`; la lista vacía es que está bien. Solo pone reparos ligados a las lesiones activas, concretos y por ejercicio (o por la actividad de un día), sin diagnosticar. El código descarta un reparo sobre un día o un ejercicio que la rutina no tiene.

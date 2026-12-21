@@ -105,7 +105,9 @@ function injuriesSection(injuries: Injury[]): Section {
   if (injuries.length === 0) return { title: "Lesiones activas", body: "Sin lesiones activas." };
   const lines = injuries.map(
     (injury) =>
-      `- ${injury.zone} (id ${injury.id}): ${injury.description}. Restricciones: ${describeRestrictions(injury.restrictions)}.` +
+      `- ${injury.zone} (id ${injury.id}): ${injury.description}.` +
+      (injury.diagnosis === null ? "" : ` Diagnóstico: ${injury.diagnosis}.`) +
+      ` Restricciones: ${describeRestrictions(injury.restrictions)}.` +
       (injury.restrictionsConfirmed ? "" : " Están pendientes de confirmar por el usuario, pero se aplican ya."),
   );
   return { title: "Lesiones activas", body: lines.join("\n") };

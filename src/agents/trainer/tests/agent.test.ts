@@ -45,6 +45,23 @@ describe("trainer agent", () => {
     expect(deps.plans.get(1)?.content).toMatchObject({ generic: true });
   });
 
+  it("sees the diagnosis of an injury, so the first draft already takes it into account", async () => {
+    const { deps } = trainerFixture();
+    deps.injuries.record(
+      {
+        zone: "Hombro derecho",
+        description: "Molestia al levantar el brazo",
+        diagnosed: true,
+        diagnosis: "Tendinopatía del supraespinoso",
+        restrictions: { avoidPatterns: ["overhead"], avoidMuscleGroups: [], notes: "Rango sin dolor" },
+      },
+      deps.now(),
+    );
+    const model = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    expect(systemPromptOf(model, 0)).toContain("Diagnóstico: Tendinopatía del supraespinoso");
+  });
+
   it("works from its own context: persona, role, prompt, criteria, profile, phase, goal, routine and injuries", async () => {
     const { deps } = trainerFixture();
     const saved = saveRoutine(deps, { plan: routine(), reason: "Primera rutina" });

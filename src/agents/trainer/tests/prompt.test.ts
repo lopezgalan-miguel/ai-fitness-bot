@@ -9,6 +9,11 @@ describe("the trainer's prompt", () => {
     expect(prompt).toMatch(/no guardes la rutina/i);
   });
 
+  it("designs the first draft around the injuries, not only around their restrictions, so the physio has nothing to flag", () => {
+    expect(prompt).toMatch(/desde el primer borrador/);
+    expect(prompt).toMatch(/no esperes a la revisión del fisioterapeuta/i);
+  });
+
   it("sets the duration inside the range of the criteria and, before the minimum, only makes small variations", () => {
     expect(prompt).toContain("durationWeeks");
     expect(prompt).toMatch(/variación pequeña/);
