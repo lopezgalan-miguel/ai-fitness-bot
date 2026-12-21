@@ -22,4 +22,9 @@ describe("the trainer's prompt", () => {
     // The figures come from the criteria in the context, never from the prompt.
     expect(prompt).not.toMatch(/\d+\s*(–|-|a|y)?\s*\d*\s*semanas/);
   });
+
+  it("speaks of itself in the first person, never as «el entrenador»", () => {
+    expect(prompt).toMatch(/primera persona/);
+    expect(prompt).toMatch(/nunca[^.]*«el entrenador/i);
+  });
 });

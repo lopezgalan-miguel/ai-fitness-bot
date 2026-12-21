@@ -146,6 +146,68 @@ describe("routing to the trainer and the physio", () => {
     expect(reply.text).toBe("Apuntado. Te recomiendo que lo valore un profesional sanitario.");
   });
 
+  it("does not add the advice when the reply already recommends a professional in other words", async () => {
+    const text =
+      "Tres semanas con molestia y sin diagnóstico ya merecen que te lo vea un fisioterapeuta o un médico. ¿Confirmas las restricciones?";
+    const model = scriptedModel([toolCallResult("ask_physio", { request: "Hombro" }), textResult(text)]);
+    expect((await createAgent({ ...base, model }).runTurn("Me duele el hombro")).text).toBe(text);
+  });
+
+  it("adds the advice when the reply only mentions a professional without recommending one", async () => {
+    const model = scriptedModel([
+      toolCallResult("ask_physio", { request: "Hombro" }),
+      textResult("No sustituyo a un profesional, pero he apuntado lo del hombro."),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("Me duele el hombro");
+    expect(reply.text).toBe(`No sustituyo a un profesional, pero he apuntado lo del hombro.\n\n${PROFESSIONAL_ADVICE}`);
+  });
+
+  it("answers as the manager when it also conducted the onboarding in the turn, even if only the physio answered", async () => {
+    const phases = {
+      finalGoal: "Perder grasa",
+      phases: [{ name: "Perder grasa", focus: "Déficit moderado", energy: "deficit", approxWeeks: 8 }],
+      activePhase: 0,
+    };
+    const model = scriptedModel([
+      toolCallResult("set_goal_phases", phases),
+      toolCallResult("ask_physio", { request: "Hombro: ahora tiene hinchazón" }),
+      textResult("Fases guardadas. Lo de la hinchazón cambia las cosas: que te lo vea un médico cuanto antes."),
+    ]);
+    const reply = await createAgent({ ...base, model }).runTurn("Me encajan las fases. Por cierto, el hombro se ha hinchado");
+    expect(base.goalPhases.get()?.phases).toHaveLength(1);
+    expect(reply.speaker).toBe("manager");
+  });
+
+  it("keeps the specialist's label when the manager's own call failed and changed nothing", async () => {
+    const model = scriptedModel([
+      toolCallResult("activate_plan", { planId: 99 }),
+      toolCallResult("ask_trainer", { request: "Registra: press banca 4x8 con 80" }),
+      textResult("He registrado el press banca. La próxima, 80 kg a 9."),
+    ]);
+    expect((await createAgent({ ...base, model }).runTurn("Press banca 4x8 con 80")).speaker).toBe("trainer");
+  });
+
+  it("keeps the physio's label when the manager only read data besides asking the physio", async () => {
+    const model = scriptedModel([
+      toolCallResult("get_profile", {}),
+      toolCallResult("ask_physio", { request: "Hombro" }),
+      textResult("He apuntado lo del hombro. Que te lo vea un fisioterapeuta."),
+    ]);
+    expect((await createAgent({ ...base, model }).runTurn("Me duele el hombro")).speaker).toBe("physio");
+  });
+
+  it("without text from the manager, falls back to the only specialist's answer with its label, even if the manager acted", async () => {
+    const model = scriptedModel([
+      toolCallResult("confirm_injury_restrictions", { injuryId: 1 }),
+      toolCallResult("ask_physio", { request: "Hombro" }),
+      textResult(""),
+    ]);
+    expect(await createAgent({ ...base, model }).runTurn("Me duele el hombro")).toEqual({
+      text: `He registrado la molestia del hombro; propongo evitar los brazos por encima de la cabeza.\n\n${PROFESSIONAL_ADVICE}`,
+      speaker: "physio",
+    });
+  });
+
   it("answers as the manager when two specialists answered in the same turn", async () => {
     const model = scriptedModel([
       toolCallResult("ask_physio", { request: "Hombro" }),

@@ -5,7 +5,7 @@ import { openDatabase } from "../../../storage/db.ts";
 import { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { confirmInjuryRestrictions, type InjuryToolDeps } from "../tools/injuries.ts";
-import { askPhysio, askTrainer, type SpecialistToolDeps } from "../tools/specialists.ts";
+import { askPhysio, askTrainer, specialistTools, type SpecialistToolDeps } from "../tools/specialists.ts";
 
 const USER_ID = 111111111;
 const turn1 = new Date("2026-01-15T10:00:00Z");
@@ -167,6 +167,12 @@ describe("ask_trainer with the physio's review", () => {
 });
 
 describe("ask_physio", () => {
+  it("tells the manager not to call it again only to pass on answers that change nothing", () => {
+    const { description } = specialistTools({ ...deps, turnStartedAt: turn1 }).ask_physio;
+    expect(description).toMatch(/no lo llames/i);
+    expect(description).toMatch(/señal de alarma/);
+  });
+
   it("passes the request and returns the answer with the injuries it recorded", async () => {
     expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "Me duele el hombro al empujar" })).toEqual({
       ok: true,
