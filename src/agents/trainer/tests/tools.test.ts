@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import {
   addExercise,
+  createTrainerTools,
   findExercise,
   getActiveRoutine,
   getExerciseProgress,
@@ -384,6 +386,24 @@ describe("catalog", () => {
 });
 
 describe("save_plan (routine)", () => {
+  it("rejects a caution written by the trainer: only the code writes it, after the physio's review", () => {
+    const { deps } = trainerFixture();
+    const withCaution = routine();
+    withCaution.days[0]!.exercises[0]!.caution = "Carga moderada";
+    expect(saveRoutine(deps, { plan: withCaution, reason: "x" })).toEqual({ ok: false, error: expect.stringMatching(/caution/) });
+    const activity = routine();
+    activity.days[2]!.activity!.caution = "Sin golpeo";
+    expect(saveRoutine(deps, { plan: activity, reason: "x" })).toMatchObject({ ok: false });
+    expect(deps.plans.getLatestDraft("training")).toBeNull();
+  });
+
+  it("does not offer caution in the input schema of save_plan", () => {
+    const { deps } = trainerFixture();
+    const schema = JSON.stringify(z.toJSONSchema(createTrainerTools(deps, {}).save_plan.inputSchema as z.ZodType));
+    expect(schema).not.toContain("caution");
+    expect(schema).toContain("repMin");
+  });
+
   it("saves a valid routine as a draft, with the weekly sets by group and a note for the low ones", () => {
     const { deps } = trainerFixture();
     const result = saveRoutine(deps, { plan: routine(), reason: "Primera rutina" });

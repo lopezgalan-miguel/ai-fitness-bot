@@ -4,6 +4,7 @@ import type { GoalPhases } from "../../domain/goal-phases.ts";
 import type { Goal } from "../../domain/goals.ts";
 import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
+import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
 import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
@@ -37,6 +38,12 @@ function goalSection(goals: Goal[]): Section {
   return { title: "Objetivo SMART confirmado", body: lines.length === 0 ? "Sin objetivo confirmado." : lines.join("\n") };
 }
 
+/** The exercises of a routine left with a caution by the physio's review. */
+const cautionBlock = (plan: RoutinePlan, which: string): string[] => {
+  const lines = cautionLines(plan);
+  return lines.length === 0 ? [] : [`Ejercicios de ${which} con un reparo del fisioterapeuta:`, ...lines.map((l) => `- ${l}`)];
+};
+
 const dayLabel = (day: StoredRoutinePlan["plan"]["days"][number]) =>
   day.weekday === undefined ? day.name : `${day.name} (${DAY_ES[day.weekday]})`;
 
@@ -56,6 +63,7 @@ function routineSection(deps: Pick<TrainerToolDeps, "plans" | "criteria" | "time
     lines.push(
       `Rutina activa: versión ${active.version} (${content.phase}${content.generic ? ", genérica" : ""}). ` +
         `Días: ${content.plan.days.map(dayLabel).join(", ")}. Motivo: ${active.reason}.`,
+      ...cautionBlock(content.plan, "la rutina activa"),
     );
     const progress = routineProgress(active, deps.timezone, deps.now(), deps.criteria);
     if (progress !== null) {
@@ -84,7 +92,10 @@ function routineSection(deps: Pick<TrainerToolDeps, "plans" | "criteria" | "time
     );
   }
   if (draft !== null && (active === null || draft.version > active.version)) {
-    lines.push(`Borrador pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`);
+    lines.push(
+      `Borrador pendiente de confirmar: plan ${draft.id}, versión ${draft.version}. Motivo: ${draft.reason}.`,
+      ...cautionBlock((draft.content as StoredRoutinePlan).plan, "el borrador"),
+    );
   }
   return { title: "Rutina", body: lines.join("\n") };
 }
@@ -94,7 +105,9 @@ function injuriesSection(injuries: Injury[]): Section {
   if (injuries.length === 0) return { title: "Lesiones activas", body: "Sin lesiones activas." };
   const lines = injuries.map(
     (injury) =>
-      `- ${injury.zone} (id ${injury.id}): ${injury.description}. Restricciones: ${describeRestrictions(injury.restrictions)}.` +
+      `- ${injury.zone} (id ${injury.id}): ${injury.description}.` +
+      (injury.diagnosis === null ? "" : ` Diagnóstico: ${injury.diagnosis}.`) +
+      ` Restricciones: ${describeRestrictions(injury.restrictions)}.` +
       (injury.restrictionsConfirmed ? "" : " Están pendientes de confirmar por el usuario, pero se aplican ya."),
   );
   return { title: "Lesiones activas", body: lines.join("\n") };

@@ -18,7 +18,7 @@ Equipo de agentes de preparación física por Telegram, para un único usuario: 
 - El bot solo atiende al `TELEGRAM_ALLOWED_USER_ID`.
 - `src/agents/shared/model.ts` es el único archivo que conoce los proveedores del modelo de lenguaje.
 - Cada agente vive en su carpeta dentro de `src/agents/`, con su definición, su prompt, sus herramientas y sus tests.
-- Los especialistas se invocan como herramientas del manager, con entrada y salida estructuradas. Hay un solo nivel de delegación y los agentes no conversan entre sí.
+- Los especialistas se invocan como herramientas del manager, con entrada y salida estructuradas. Hay un solo nivel de delegación y los agentes no conversan entre sí. Única excepción, acotada: la revisión de la rutina por el fisioterapeuta, que coordina el código dentro de `ask_trainer` (`src/agents/shared/routine-review.ts`); ningún agente llama a otro.
 - Los objetivos SMART se validan por esquema y contra `config/criteria.json`; ninguno se fija sin confirmación del usuario.
 - Qué alimento es alternativa de otro lo deciden los grupos de intercambio del autor, no el modelo.
 - Todas las tablas llevan `user_id`, aunque la v1 tenga un solo usuario.

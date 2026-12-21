@@ -13,10 +13,11 @@ import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { DietitianAnswer } from "../dietitian/agent.ts";
 import type { StoredDietPlan } from "../dietitian/tools/index.ts";
-import { withProfessionalAdvice, type PhysioAnswer } from "../physio/agent.ts";
+import { withProfessionalAdvice, type PhysioAnswer, type PhysioReview } from "../physio/agent.ts";
 import type { TrainerAnswer } from "../trainer/agent.ts";
 import { routineProgress, type StoredRoutinePlan } from "../trainer/tools/index.ts";
 import { describeRestrictions } from "../../domain/injuries.ts";
+import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
@@ -97,6 +98,16 @@ export function onboardingSection(status: OnboardingStatus): Section {
   };
 }
 
+/** The exercises of a routine with a caution of the physio, for the manager to present with their asterisk and note. */
+function cautionBlock(plan: RoutinePlan, which: string): string[] {
+  const lines = cautionLines(plan);
+  if (lines.length === 0) return [];
+  return [
+    `Ejercicios de ${which} con un reparo del fisioterapeuta (preséntalos con su asterisco y su nota «Cuidado»):`,
+    ...lines.map((line) => `- ${line}`),
+  ];
+}
+
 /**
  * Active plans and pending drafts, for the manager to present and to confirm and, computed by code,
  * the week of the active routine against its duration: once it is reached, the manager offers a new one.
@@ -128,6 +139,7 @@ export function planSection(
       `Rutina activa: versión ${routine.version} (${phase}), días: ${days.join(", ")}` +
         (generic === true ? ". Genérica: se hizo antes de terminar la entrevista." : "."),
     );
+    lines.push(...cautionBlock(plan, "la rutina activa"));
     const progress = routineProgress(routine, timezone, now, criteria);
     if (progress !== null) {
       const { week, durationWeeks } = progress;
@@ -149,6 +161,7 @@ export function planSection(
   if (routineDraft !== null && (routine === null || routineDraft.version > routine.version)) {
     lines.push(
       `Borrador de rutina pendiente de confirmar: plan ${routineDraft.id}, versión ${routineDraft.version}. Motivo: ${routineDraft.reason}.`,
+      ...cautionBlock((routineDraft.content as StoredRoutinePlan).plan, "el borrador"),
     );
   }
   return { title: "Plan activo", body: lines.join("\n") };
@@ -202,7 +215,8 @@ export type AgentDeps = {
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
-  physio: { ask(request: string): Promise<PhysioAnswer> };
+  /** `review` is called by code, never by the manager: after the trainer saves a routine draft with active injuries. */
+  physio: { ask(request: string): Promise<PhysioAnswer>; review(plan: RoutinePlan): Promise<PhysioReview> };
   /** null while config/criteria.json is missing or invalid: SMART goals wait, the rest works. */
   criteria: Criteria | null;
   knowledge: AgentKnowledge;
@@ -245,6 +259,7 @@ export function createAgent(deps: AgentDeps): Agent {
         physio,
         criteria,
         logger,
+        now,
         turnStartedAt,
       });
       // A diet outside the author's healthy ranges never continues: it goes before the model sees it.

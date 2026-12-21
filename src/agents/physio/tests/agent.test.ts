@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { createPhysio, loadPhysioKnowledge, PROFESSIONAL_ADVICE } from "../agent.ts";
-import { physioFixture } from "./fixtures.ts";
+import { physioFixture, routine } from "./fixtures.ts";
 
 const knowledge = { persona: "PERSONA", role: "ROL-FISIOTERAPEUTA", prompt: "PROMPT-FISIOTERAPEUTA", criteria: "CRITERIOS-FISIOTERAPIA" };
 
@@ -111,6 +111,16 @@ describe("physio agent", () => {
     expect(model.doGenerateCalls[0]?.prompt.filter((m) => m.role !== "system")).toHaveLength(1);
   });
 
+  it("shows the exercises of the active routine with a caution with their asterisk", async () => {
+    const { deps } = physioFixture();
+    const plan = routine();
+    plan.days[0]!.exercises[1]!.caution = "Rango sin dolor";
+    deps.plans.activate(deps.plans.saveDraft("training", { plan, phase: "Mantenimiento", generic: false, weeklySets: {}, lowVolume: [] }, "x", deps.now()).id);
+    const model = scriptedModel([textResult("profesional")]);
+    await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    expect(systemPromptOf(model, 0)).toContain("Torso (lunes): Press banca, *Press militar, Remo con barra");
+  });
+
   it("says when there is no injury and no routine", async () => {
     const { deps } = physioFixture();
     const model = scriptedModel([textResult("profesional")]);
@@ -154,5 +164,89 @@ describe("physio agent", () => {
     expect(loaded.prompt).toMatch(/siempre[^.\n]*profesional sanitario/i);
     expect(loaded.prompt).toMatch(/nunca diagnostic/i);
     expect(loaded.prompt).toMatch(/cuanto antes/i);
+  });
+});
+
+describe("physio review of a routine draft", () => {
+  const shoulder = {
+    zone: "Hombro derecho",
+    description: "Molestia al empujar",
+    diagnosed: false,
+    restrictions: { avoidPatterns: ["overhead" as const], avoidMuscleGroups: [], notes: "Sin dolor al final del recorrido" },
+  };
+  const json = (value: unknown) => textResult(JSON.stringify(value), { input: 300, output: 40, cacheRead: 200 });
+
+  it("returns the concerns as structured output, validated, and drops those about what the routine lacks", async () => {
+    const { deps, lines } = physioFixture();
+    deps.injuries.record(shoulder, deps.now());
+    const model = scriptedModel([
+      json({
+        concerns: [
+          { day: "torso", exercise: "press banca", reason: "Carga moderada por el hombro", suggestion: "Agarre neutro" },
+          { day: "Brazos", exercise: "Curl", reason: "No existe", suggestion: null },
+          { day: "Pierna", exercise: "Sentadilla", reason: "Barra alta sin dolor en el hombro", suggestion: null },
+        ],
+      }),
+    ]);
+    const review = await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).review(routine());
+    expect(review).toEqual({
+      concerns: [
+        { day: "Torso", exercise: "Press banca", reason: "Carga moderada por el hombro", suggestion: "Agarre neutro" },
+        { day: "Pierna", exercise: "Sentadilla", reason: "Barra alta sin dolor en el hombro" },
+      ],
+      tokens: { input: 300, output: 40 },
+    });
+    // Structured output: the model was asked for JSON with the review's schema.
+    expect(model.doGenerateCalls[0]?.responseFormat).toMatchObject({ type: "json" });
+    expect(JSON.stringify(model.doGenerateCalls[0]?.responseFormat)).toContain("concerns");
+    expect(model.doGenerateCalls[0]?.tools ?? []).toEqual([]);
+    const entry = lines.map((l) => JSON.parse(l)).find((e) => e.msg === "specialist_completed");
+    expect(entry).toMatchObject({ agent: "physio", mode: "review", concerns: 2 });
+  });
+
+  it("an empty list means the routine is fine", async () => {
+    const { deps } = physioFixture();
+    deps.injuries.record(shoulder, deps.now());
+    const model = scriptedModel([json({ concerns: [] })]);
+    expect((await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).review(routine())).concerns).toEqual([]);
+  });
+
+  it("works from its fixed knowledge, cached, plus the active injuries with their restrictions and the draft", async () => {
+    const { deps } = physioFixture();
+    deps.injuries.record(shoulder, deps.now());
+    const model = scriptedModel([json({ concerns: [] })]);
+    const draft = routine();
+    draft.days[0]!.exercises[0]!.rir = 2;
+    await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).review(draft);
+    const [fixed, perCall] = systemMessagesOf(model, 0);
+    expect(fixed?.providerOptions).toEqual({ anthropic: { cacheControl: { type: "ephemeral" } } });
+    for (const part of ["PERSONA", "ROL-FISIOTERAPEUTA", "PROMPT-FISIOTERAPEUTA", "CRITERIOS-FISIOTERAPIA"]) expect(fixed?.content).toContain(part);
+    for (const part of [
+      "Hombro derecho (id 1)",
+      "evitar: brazos por encima de la cabeza. Matices: Sin dolor al final del recorrido",
+      "Torso (lunes):",
+      "- Press banca: 3 × 6–8 repeticiones, RIR 2",
+      "- Sentadilla: 4 × 5–8 repeticiones",
+    ]) {
+      expect(perCall?.content).toContain(part);
+    }
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt.filter((m) => m.role === "user"))).toMatch(/[Rr]evisa/);
+  });
+
+  it("fails when the answer does not match the schema: the code never takes an unvalidated review", async () => {
+    const { deps } = physioFixture();
+    deps.injuries.record(shoulder, deps.now());
+    const model = scriptedModel([textResult("Todo bien, profesional.")]);
+    await expect(createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).review(routine())).rejects.toThrow();
+  });
+
+  it("its prompt tells it how to review: only concerns tied to active injuries, concrete, per exercise, without diagnosing", () => {
+    const dir = new URL("../../../../knowledge", import.meta.url).pathname;
+    const { prompt } = loadPhysioKnowledge(dir);
+    expect(prompt).toMatch(/## Revisar una rutina/);
+    expect(prompt).toMatch(/lesiones activas/);
+    expect(prompt).toMatch(/por ejercicio/);
+    expect(prompt).toMatch(/lista vacía/);
+    expect(prompt).toMatch(/no diagnostiques/i);
   });
 });

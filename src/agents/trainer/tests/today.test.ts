@@ -62,6 +62,25 @@ describe("todayWorkout", () => {
     expect(text).not.toMatch(/[*_`]/);
   });
 
+  it("marks an exercise with a caution of the physio with an asterisk and its note, and recommends a professional", () => {
+    const cautious = structuredClone(byWeekday);
+    cautious.days[1]!.exercises[0]!.caution = "Profundidad sin dolor";
+    activate(cautious);
+    const text = todayWorkout(deps(THURSDAY));
+    expect(text).toContain("- *Sentadilla: 4 × 5–8 repeticiones, RIR 2. Cuidado: Profundidad sin dolor");
+    expect(text).toContain("- Peso muerto rumano: 3 × 10 repeticiones (Sin redondear la espalda)");
+    expect(text).toMatch(/\* El fisioterapeuta.*profesional sanitario/);
+  });
+
+  it("marks an activity with a caution too", () => {
+    const cautious = structuredClone(byWeekday);
+    cautious.days[2]!.activity!.caution = "Sin golpeo con el brazo derecho";
+    activate(cautious);
+    expect(todayWorkout(deps(new Date("2026-01-17T09:00:00Z")))).toContain(
+      "- *Kárate: 90 min, intensidad alta. Cuidado: Sin golpeo con el brazo derecho",
+    );
+  });
+
   it("uses the local weekday, not the UTC one", () => {
     activate(byWeekday);
     // 00:30 on Friday in Madrid is still Thursday in UTC: Friday is a rest day.

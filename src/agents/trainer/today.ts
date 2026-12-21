@@ -1,7 +1,7 @@
 import { localIsoDate } from "../../domain/dates.ts";
 import { WEEKDAYS } from "../../domain/profile.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
-import { INTENSITY_LABELS, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
+import { cautionLabel, INTENSITY_LABELS, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import type { StoredRoutinePlan } from "./tools/index.ts";
@@ -17,19 +17,29 @@ function weekdayOf(date: string): Weekday {
   return WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7] as Weekday;
 }
 
+/** The physio's caution of an exercise or activity, after its line. */
+const cautionSuffix = (caution: string | undefined) => (caution === undefined ? "" : `. Cuidado: ${caution}`);
+
+/** What follows the session when an exercise of it carries a caution of the physio. */
+export const CAUTION_FOOTNOTE =
+  "* El fisioterapeuta ha dejado un reparo en los ejercicios marcados: hazlos con cuidado y consulta a un profesional " +
+  "sanitario si te molestan.";
+
 function dayLines(day: RoutineDay): string[] {
   const lines = day.exercises.map((e) => {
     const reps = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
     const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
     const notes = e.notes === undefined || e.notes === "" ? "" : ` (${e.notes})`;
-    return `- ${e.exercise}: ${e.sets} × ${reps} repeticiones${rir}${notes}`;
+    return `- ${cautionLabel(e.exercise, e.caution)}: ${e.sets} × ${reps} repeticiones${rir}${notes}${cautionSuffix(e.caution)}`;
   });
   if (day.activity !== undefined) {
-    const { type, durationMin, intensity } = day.activity;
-    lines.push(`- ${type}: ${durationMin} min, intensidad ${INTENSITY_LABELS[intensity]}`);
+    const { type, durationMin, intensity, caution } = day.activity;
+    lines.push(`- ${cautionLabel(type, caution)}: ${durationMin} min, intensidad ${INTENSITY_LABELS[intensity]}${cautionSuffix(caution)}`);
   }
   return lines;
 }
+
+const hasCaution = (day: RoutineDay) => day.exercises.some((e) => e.caution !== undefined) || day.activity?.caution !== undefined;
 
 /** The next day of a routine by weekdays after today, for a rest day. */
 function nextByWeekday(days: RoutineDay[], today: Weekday): RoutineDay | null {
@@ -69,6 +79,7 @@ export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDep
   return [
     heading,
     ...dayLines(session.day),
+    ...(hasCaution(session.day) ? ["", CAUTION_FOOTNOTE] : []),
     "",
     "Cuando termines, cuéntame qué has hecho (por ejemplo, «press banca 4x8 con 80») y lo apunto.",
   ].join("\n");

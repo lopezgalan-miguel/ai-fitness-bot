@@ -84,6 +84,7 @@ describe("createTools", () => {
       ...idleTrainingTeam(db, USER_ID),
       dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
+      now: () => new Date(),
       turnStartedAt: new Date(),
     });
     expect(Object.keys(tools).sort()).toEqual([

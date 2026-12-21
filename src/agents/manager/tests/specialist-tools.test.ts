@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
 import { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
+import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { confirmInjuryRestrictions, type InjuryToolDeps } from "../tools/injuries.ts";
 import { askPhysio, askTrainer, type SpecialistToolDeps } from "../tools/specialists.ts";
 
@@ -16,10 +17,31 @@ let lines: string[];
 let requests: { request: string; options?: unknown }[];
 let deps: Omit<SpecialistToolDeps, "turnStartedAt">;
 
+const ROUTINE = {
+  plan: {
+    days: [{ name: "Torso", weekday: "mon", exercises: [{ exercise: "Press banca", sets: 3, repMin: 6, repMax: 8 }] }],
+    progression: "Doble progresión.",
+  },
+  phase: "Fuerza",
+  generic: false,
+  weeklySets: {},
+  lowVolume: [],
+};
+const SHOULDER = {
+  zone: "Hombro derecho",
+  description: "Molestia al empujar",
+  diagnosed: false,
+  restrictions: { avoidPatterns: ["overhead" as const], avoidMuscleGroups: [] },
+};
+
 beforeEach(() => {
   lines = [];
   requests = [];
+  const db = openDatabase(":memory:");
   deps = {
+    plans: new PlansRepo(db, USER_ID),
+    injuries: new InjuriesRepo(db, USER_ID),
+    now: () => turn1,
     trainer: {
       ask: async (request, options) => {
         requests.push({ request, options });
@@ -31,6 +53,7 @@ beforeEach(() => {
         requests.push({ request });
         return { reply: "Registrada. Consulta a un profesional.", injuryIds: [1] };
       },
+      review: async () => ({ concerns: [], tokens: { input: 0, output: 0 } }),
     },
     logger: createLogger("info", (l) => lines.push(l)),
   };
@@ -43,6 +66,7 @@ describe("ask_trainer", () => {
       reply: "Rutina lista.",
       draftPlanId: 3,
       injuryRelated: false,
+      review: null,
     });
     await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Press banca 4x8 con 80" });
     expect(requests).toEqual([
@@ -71,6 +95,77 @@ describe("ask_trainer", () => {
   });
 });
 
+describe("ask_trainer with the physio's review", () => {
+  const draftingTrainer = (): SpecialistToolDeps["trainer"] => ({
+    ask: async (request) => {
+      requests.push({ request });
+      const { id } = deps.plans.saveDraft("training", ROUTINE, "Rutina", turn1);
+      return { reply: `Borrador ${id}.`, draftPlanId: id, injuryRelated: false };
+    },
+  });
+
+  it("with an active injury, the physio reviews the draft and the answer carries the review and is about an injury", async () => {
+    deps.injuries.record(SHOULDER, turn1);
+    deps.trainer = draftingTrainer();
+    let reviews = 0;
+    deps.physio = {
+      ...deps.physio,
+      review: async () => {
+        reviews += 1;
+        return { concerns: [], tokens: { input: 10, output: 2 } };
+      },
+    };
+    expect(await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Rutina" })).toEqual({
+      ok: true,
+      reply: "Borrador 1.",
+      draftPlanId: 1,
+      injuryRelated: true,
+      review: { rounds: 1, cautions: [] },
+    });
+    expect(reviews).toBe(1);
+    expect(lines.map((l) => JSON.parse(l))).toContainEqual(
+      expect.objectContaining({ msg: "tool_called", tool: "ask_trainer", ok: true, draft: true, reviewRounds: 1 }),
+    );
+  });
+
+  it("returns the cautions left after the review", async () => {
+    deps.injuries.record(SHOULDER, turn1);
+    deps.trainer = draftingTrainer();
+    deps.physio = {
+      ...deps.physio,
+      review: async () => ({ concerns: [{ day: "Torso", exercise: "Press banca", reason: "Carga moderada" }], tokens: { input: 0, output: 0 } }),
+    };
+    const result = await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Rutina" });
+    expect(result).toMatchObject({
+      ok: true,
+      review: { rounds: 3, cautions: [{ day: "Torso", exercise: "Press banca", note: "Carga moderada" }] },
+    });
+  });
+
+  it("when the review cannot be completed, says so, leaves nothing pending and is about an injury", async () => {
+    deps.injuries.record(SHOULDER, turn1);
+    deps.trainer = draftingTrainer();
+    deps.physio = { ...deps.physio, review: async () => Promise.reject(new Error("provider down")) };
+    expect(await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Rutina" })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/no se pudo completar la revisión del fisioterapeuta.*no hay ningún borrador/is),
+      injuryRelated: true,
+    });
+    expect(deps.plans.listDrafts("training")).toEqual([]);
+  });
+
+  it("names an exhausted credit when the review failed for it", async () => {
+    deps.injuries.record(SHOULDER, turn1);
+    deps.trainer = draftingTrainer();
+    deps.physio = { ...deps.physio, review: async () => Promise.reject(creditError()) };
+    expect(await askTrainer({ ...deps, turnStartedAt: turn1 }, { request: "Rutina" })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/crédito/),
+      injuryRelated: true,
+    });
+  });
+});
+
 describe("ask_physio", () => {
   it("passes the request and returns the answer with the injuries it recorded", async () => {
     expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "Me duele el hombro al empujar" })).toEqual({
@@ -83,12 +178,12 @@ describe("ask_physio", () => {
 
   it("rejects an empty request and explains failures", async () => {
     expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "" })).toMatchObject({ ok: false, error: expect.stringMatching(/fisioterapeuta/) });
-    deps.physio = { ask: async () => Promise.reject(new Error("boom")) };
+    deps.physio = { ...deps.physio, ask: async () => Promise.reject(new Error("boom")) };
     expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "x" })).toEqual({
       ok: false,
       error: expect.stringMatching(/fisioterapeuta no ha podido/),
     });
-    deps.physio = { ask: async () => Promise.reject(creditError()) };
+    deps.physio = { ...deps.physio, ask: async () => Promise.reject(creditError()) };
     expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "x" })).toEqual({
       ok: false,
       error: expect.stringMatching(/crédito.*fisioterapeuta/),
