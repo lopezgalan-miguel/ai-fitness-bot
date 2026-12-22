@@ -9,6 +9,7 @@ Equipo de agentes de preparación física por Telegram, para un único usuario: 
 - Ante una ambigüedad de la spec, pregunta antes de decidir. Las «Decisiones cerradas» no se reabren sin consultarlo.
 - Consulta la documentación vigente del AI SDK y de grammY antes de usar su API; no te fíes de la API recordada.
 - No añadas dependencias fuera de las que nombra la spec sin justificarlo en el pull request.
+- El bot real corre en el VPS y cada merge en `main` con la CI en verde se despliega solo. Las pruebas locales se hacen con `npm run chat`; no lances `npm run dev` ni `npm start` con el token del bot real: Telegram solo admite un proceso por token.
 
 ## Principios que no se rompen
 

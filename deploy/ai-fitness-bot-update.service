@@ -1,0 +1,12 @@
+[Unit]
+Description=Actualiza ai-fitness-bot si main tiene un commit nuevo con la CI en verde
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# Cambia el usuario si el repositorio no está en /home/miguel/ai-fitness-bot.
+User=miguel
+Environment=APP_DIR=/home/miguel/ai-fitness-bot
+ExecStart=/usr/local/bin/ai-fitness-bot-update
+TimeoutStartSec=20min

@@ -102,11 +102,29 @@ Requisitos: Docker con Docker Compose.
 
 7. Escribe `/start`, o cualquier mensaje, al bot desde tu cuenta de Telegram. La primera vez muestra un aviso breve y el botón «📝 Rellenar mi perfil», que abre el formulario dentro de Telegram; si no se abre, «No se abre el formulario» te lo envía como archivo para rellenarlo y devolverlo. Después, el manager acuerda contigo las fases del objetivo. Cualquier otra cuenta, grupo o canal se ignora sin respuesta.
 
-Para actualizar: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
+Para actualizar a mano: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
 El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
+
+### Actualización automática
+
+`deploy/` lleva un script y un temporizador de systemd para que el servidor se actualice solo. Cada 3 minutos mira si `main` tiene un commit nuevo y, si su CI está en verde, construye la imagen, para el bot, copia la base de datos en `backups/` (guarda las 10 últimas) y arranca la versión nueva. Si no llega a estar sana, vuelve al commit, la imagen y la base de datos anteriores, y no reintenta ese commit. El servidor solo hace conexiones salientes: no hay claves de despliegue ni secretos en la CI.
+
+Con el bot ya en marcha, desde la carpeta del repositorio (revisa antes el usuario y la ruta del `.service`, y la dirección del repositorio en `update.sh` si usas un fork):
+
+```sh
+sudo install -m 755 deploy/update.sh /usr/local/bin/ai-fitness-bot-update
+sudo install -m 644 deploy/ai-fitness-bot-update.service deploy/ai-fitness-bot-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ai-fitness-bot-update.timer
+```
+
+- Ver qué ha hecho: `journalctl -u ai-fitness-bot-update`.
+- Pausarla: `sudo systemctl stop ai-fitness-bot-update.timer`.
+- No actualiza si hay cambios locales en archivos del repositorio, como `knowledge/persona.md`: hazlos por pull request. Los archivos fuera de git (`.env`, `config/criteria.json`…) no se tocan.
+- Los cambios en `deploy/` no se instalan solos: repite los comandos anteriores.
 
 ## Desarrollo
 
@@ -120,6 +138,8 @@ npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
 npm run chat            # habla con el equipo desde la terminal, sin Telegram
 ```
+
+Con el bot desplegado, haz las pruebas locales con `npm run chat`. `npm run dev` necesita un bot de pruebas con su propio token: Telegram solo admite un proceso por token.
 
 `npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
