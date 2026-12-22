@@ -15,7 +15,8 @@
     "start": "node dist/index.js",
     "dev": "node --watch --env-file-if-exists=.env src/index.ts",
     "hooks:install": "git config core.hooksPath .githooks",
-    "chat": "node --env-file-if-exists=.env src/chat.ts"
+    "chat": "node --env-file-if-exists=.env src/chat.ts",
+    "foods:seed": "node --env-file-if-exists=.env src/seed-foods.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
