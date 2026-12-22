@@ -8,6 +8,7 @@ import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
+import { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { WorkoutsRepo } from "../../../storage/repos/workouts-repo.ts";
@@ -63,6 +64,7 @@ beforeEach(() => {
   ]);
   base = {
     profiles,
+    meals: new MealsRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
     goalPhases,
     goals,
@@ -302,6 +304,51 @@ describe("routing to the trainer and the physio", () => {
     };
     await expect(createAgent({ ...base, model }).runTurn("Press banca 4x8 con 80 y una hora de boxeo")).rejects.toThrow();
     expect(base.workouts.activities({ fromDate: "2000-01-01" }).map((a) => a.type)).toEqual(["Judo"]);
+  });
+
+  it("discards the pending meal logged in a turn that fails: the user never saw it", async () => {
+    const meal = (description: string) => ({
+      description,
+      eatenAt: clock,
+      items: [],
+      totals: { kcal: 400, proteinG: 30, carbsG: 40, fatG: 10 },
+      origin: "text" as const,
+      confidence: "high" as const,
+    });
+    const earlier = base.meals.savePending(meal("Desayuno"), new Date("2026-01-15T08:00:00Z"));
+    const dietitian = {
+      ask: async () => {
+        base.meals.savePending(meal("Almuerzo"), clock);
+        return { reply: "Almuerzo pendiente.", draftPlanId: null };
+      },
+    };
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Registra arroz con pollo" })]);
+    const original = model.doGenerate;
+    let n = 0;
+    model.doGenerate = async (options) => {
+      n += 1;
+      if (n === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createAgent({ ...base, dietitian, model }).runTurn("He comido arroz con pollo")).rejects.toThrow();
+    expect(base.meals.latestPending()?.id).toBe(earlier.id);
+  });
+
+  it("shows the manager the pending meal with its id, so it can confirm it with the user's yes", async () => {
+    base.meals.savePending(
+      {
+        description: "Arroz con pollo",
+        eatenAt: clock,
+        items: [],
+        totals: { kcal: 540.5, proteinG: 30, carbsG: 70, fatG: 15 },
+        origin: "photo",
+        confidence: "medium",
+      },
+      new Date("2026-01-15T11:58:00Z"),
+    );
+    const model = scriptedModel([textResult("¿La registro?")]);
+    await createAgent({ ...base, model }).runTurn("¿Qué te parece?");
+    expect(systemPromptOf(model, 0)).toContain("Comida pendiente de confirmar: id 1, «Arroz con pollo», 541 kcal (estimada a partir de una foto).");
   });
 
   it("only confirms injury restrictions in a later turn, after the user saw them", async () => {

@@ -95,6 +95,21 @@ describe("ConsoleChannel: files and buttons", () => {
     ]);
   });
 
+  it("sends a photo with /foto <ruta> and an optional caption, and refuses what is not an image", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-"));
+    writeFileSync(join(dir, "plato.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
+    writeFileSync(join(dir, "notas.txt"), "hola");
+    const received: IncomingMessage[] = [];
+    const { channel, input, printed } = setup(dir);
+    const done = channel.start(async (msg) => (received.push(msg), null));
+    input.end(`/foto ${join(dir, "plato.jpg")} comida de hoy\n/foto ${join(dir, "notas.txt")}\n`);
+    await done;
+    expect(received).toEqual([
+      expect.objectContaining({ text: "comida de hoy", image: { data: new Uint8Array([0xff, 0xd8, 0xff]), mediaType: "image/jpeg" } }),
+    ]);
+    expect(printed()).toContain("no es una imagen");
+  });
+
   it("lists the buttons the user can type, and says the Mini App only opens in Telegram", async () => {
     const { channel, input, printed } = setup();
     const done = channel.start(async () => ({

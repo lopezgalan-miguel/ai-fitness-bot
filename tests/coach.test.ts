@@ -16,7 +16,7 @@ import type { RoutinePlan } from "../src/domain/training.ts";
 import type { PdfService } from "../src/pdf/service.ts";
 import { DocumentsRepo } from "../src/storage/repos/documents-repo.ts";
 import { FoodsRepo } from "../src/storage/repos/foods-repo.ts";
-import { pdfService } from "./helpers/team.ts";
+import { idlePhotoChannel, pdfService } from "./helpers/team.ts";
 import { compact, pdfText } from "./helpers/pdf-text.ts";
 import { dietStoredPlan, FOODS_SEED, routineStoredPlan } from "./pdf/fixtures.ts";
 
@@ -31,7 +31,9 @@ const msg = (text: string): IncomingMessage => ({
 });
 
 let settings: SettingsRepo;
-let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date };
+let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
+  typeof idlePhotoChannel
+>;
 let documents: DocumentsRepo;
 let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
@@ -69,6 +71,7 @@ beforeEach(() => {
   lines = [];
   // Thursday 15 January 2026, midday in Madrid.
   training = {
+    ...idlePhotoChannel(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
     plans: new PlansRepo(db, USER_ID),
     workouts: new WorkoutsRepo(db, USER_ID),

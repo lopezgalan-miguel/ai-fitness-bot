@@ -19,9 +19,11 @@ import type { Logger } from "../../../logger.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import type { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
+import { mealTools } from "./meals.ts";
 
 export type DietitianToolDeps = {
   profiles: ProfileRepo;
@@ -29,6 +31,8 @@ export type DietitianToolDeps = {
   goals: GoalsRepo;
   foods: FoodsRepo;
   plans: PlansRepo;
+  /** The user's meals: logged pending, confirmed by the manager with the user's yes. */
+  meals: MealsRepo;
   lookup: FoodLookup;
   prices: PriceResolver;
   /** null while config/criteria.json is missing or invalid. */
@@ -441,5 +445,6 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
       inputSchema: z.object({ planId: z.number().optional() }),
       execute: async (input) => buildShoppingListTool(deps, input),
     }),
+    ...mealTools(deps),
   };
 }
