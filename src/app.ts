@@ -15,6 +15,7 @@ import { createLookup } from "./foods/lookup.ts";
 import { createOffClient } from "./foods/off.ts";
 import { createOpenPricesSource, createPriceResolver } from "./foods/prices.ts";
 import { translateCachedUsdaFoods } from "./foods/translation.ts";
+import { fillCachedUsdaUnitWeights } from "./foods/units.ts";
 import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
 import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } from "./pdf/config.ts";
@@ -28,6 +29,8 @@ import { GoalsRepo } from "./storage/repos/goals-repo.ts";
 import { InjuriesRepo } from "./storage/repos/injuries-repo.ts";
 import { MessageRepo } from "./storage/repos/message-repo.ts";
 import { PlansRepo } from "./storage/repos/plans-repo.ts";
+import { MealsRepo } from "./storage/repos/meals-repo.ts";
+import { analyzeMealPhoto } from "./agents/dietitian/vision.ts";
 import { PricesRepo } from "./storage/repos/prices-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
@@ -86,6 +89,7 @@ export function createCoach(opts: {
   const goalPhases = new GoalPhasesRepo(db, userId);
   const goals = new GoalsRepo(db, userId);
   const plans = new PlansRepo(db, userId);
+  const meals = new MealsRepo(db, userId);
 
   // The author's food list is reloaded on every start; corrections made by chat are kept.
   const foods = new FoodsRepo(db, userId);
@@ -116,6 +120,8 @@ export function createCoach(opts: {
   // the start does not wait for it, and a failure only leaves those names in English until next time.
   const translator = createTranslator({ model: resolveModel(config.models.translator), logger });
   void translateCachedUsdaFoods({ foods, translator, logger });
+  // Cached USDA foods from before the units: their portions are read once, in the background.
+  if (usda !== null) void fillCachedUsdaUnitWeights({ foods, usda, logger });
 
   const dietitian = createDietitian({
     model: resolveModel(config.models.dietitian),
@@ -126,6 +132,7 @@ export function createCoach(opts: {
     goals,
     foods,
     plans,
+    meals,
     lookup: createLookup({ foods, usda, off, translator, logger }),
     prices,
     criteria,
@@ -175,6 +182,7 @@ export function createCoach(opts: {
     injuries,
     exercises,
     workouts,
+    meals,
     dietitian,
     trainer,
     physio,
@@ -207,6 +215,11 @@ export function createCoach(opts: {
     plans,
     workouts,
     pdfs,
+    // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
+    photos: { analyze: (input) => analyzeMealPhoto({ model: resolveModel(config.models.vision), logger }, input) },
+    dietitian: { ask: (request) => dietitian.ask(request) },
+    foods,
+    meals,
     timezone: config.timezone,
     logger,
   });

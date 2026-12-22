@@ -1,7 +1,7 @@
 import { GrammyError } from "grammy";
 import { describe, expect, it, vi } from "vitest";
 import type { IncomingMessage, MessageHandler, OutgoingMessage } from "../../src/channels/channel.ts";
-import { FILE_REFUSED_REPLY, handleBotError, NON_TEXT_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
+import { FILE_REFUSED_REPLY, handleBotError, NON_TEXT_REPLY, PHOTO_DOWNLOAD_FAILED_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
 import { createLogger } from "../../src/logger.ts";
 import {
   ALLOWED_USER_ID,
@@ -14,7 +14,11 @@ import {
 function setup(
   handler: MessageHandler = async (msg) => msg.text,
   onPoll?: () => void,
-  extra: { respond?: Parameters<typeof createFakeTelegram>[0]; downloadFile?: (path: string) => Promise<string> } = {},
+  extra: {
+    respond?: Parameters<typeof createFakeTelegram>[0];
+    downloadFile?: (path: string) => Promise<string>;
+    downloadBinary?: (path: string) => Promise<Uint8Array>;
+  } = {},
 ) {
   const telegram = createFakeTelegram(extra.respond);
   const logLines: string[] = [];
@@ -26,6 +30,7 @@ function setup(
     botConfig: telegram.botConfig,
     ...(onPoll ? { onPoll } : {}),
     ...(extra.downloadFile ? { downloadFile: extra.downloadFile } : {}),
+    ...(extra.downloadBinary ? { downloadBinary: extra.downloadBinary } : {}),
   });
   channel.install(handler);
   const logs = () => logLines.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -89,7 +94,7 @@ describe("TelegramChannel", () => {
 
   it("answers non-text messages from the allowed user with a short notice", async () => {
     const { channel, telegram } = setup();
-    await channel.bot.handleUpdate(messageUpdate({ photo: true }));
+    await channel.bot.handleUpdate(messageUpdate({ sticker: true }));
     expect(telegram.sent()).toEqual([
       { method: "sendMessage", payload: { chat_id: ALLOWED_USER_ID, text: NON_TEXT_REPLY } },
     ]);
@@ -329,5 +334,53 @@ describe("TelegramChannel: forms, files and keyboards", () => {
     expect(bodies[1]!.toString("latin1")).toContain("filename=rutina-v2.pdf");
     // The bytes go as they are, not re-encoded as text.
     expect(bodies[0]!.includes(Buffer.from(pdf(1)))).toBe(true);
+  });
+
+  describe("photos", () => {
+    const sizes = [
+      { file_id: "small", width: 320, height: 240, file_size: 20_000 },
+      { file_id: "medium", width: 1280, height: 960, file_size: 200_000 },
+      { file_id: "large", width: 2560, height: 1920, file_size: 900_000 },
+    ];
+    const getFile = (call: { method: string; payload: Record<string, unknown> }) =>
+      call.method === "getFile"
+        ? { ok: true as const, result: { file_id: call.payload.file_id, file_unique_id: "u", file_path: `photos/${String(call.payload.file_id)}.jpg` } }
+        : { ok: true as const, result: true };
+
+    it("downloads the largest size a vision model reads whole, in memory, and passes it with its caption", async () => {
+      const received: IncomingMessage[] = [];
+      const paths: string[] = [];
+      const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+      const { channel } = setup(async (msg) => (received.push(msg), null), undefined, {
+        respond: getFile,
+        downloadBinary: async (path) => (paths.push(path), bytes),
+      });
+      await channel.bot.handleUpdate(messageUpdate({ photoSizes: sizes, caption: "comida de hoy" }));
+      expect(paths).toEqual(["photos/medium.jpg"]);
+      expect(received[0]).toMatchObject({ text: "comida de hoy", image: { data: bytes, mediaType: "image/jpeg" } });
+    });
+
+    it("takes the smallest size when all are big, and passes an empty text without a caption", async () => {
+      const received: IncomingMessage[] = [];
+      const { channel } = setup(async (msg) => (received.push(msg), null), undefined, {
+        respond: getFile,
+        downloadBinary: async () => new Uint8Array([1]),
+      });
+      await channel.bot.handleUpdate(messageUpdate({ photoSizes: [sizes[2]!] }));
+      expect(received[0]).toMatchObject({ text: "" });
+    });
+
+    it("says so when the photo cannot be downloaded, without calling the handler", async () => {
+      const received: IncomingMessage[] = [];
+      const { channel, telegram } = setup(async (msg) => (received.push(msg), null), undefined, {
+        respond: getFile,
+        downloadBinary: async () => {
+          throw new Error("network");
+        },
+      });
+      await channel.bot.handleUpdate(messageUpdate({ photoSizes: sizes }));
+      expect(received).toEqual([]);
+      expect(telegram.sent().map((c) => c.payload.text)).toEqual([PHOTO_DOWNLOAD_FAILED_REPLY]);
+    });
   });
 });

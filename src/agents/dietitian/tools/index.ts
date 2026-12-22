@@ -19,9 +19,11 @@ import type { Logger } from "../../../logger.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import type { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
+import { mealTools } from "./meals.ts";
 
 export type DietitianToolDeps = {
   profiles: ProfileRepo;
@@ -29,6 +31,8 @@ export type DietitianToolDeps = {
   goals: GoalsRepo;
   foods: FoodsRepo;
   plans: PlansRepo;
+  /** The user's meals: logged pending, confirmed by the manager with the user's yes. */
+  meals: MealsRepo;
   lookup: FoodLookup;
   prices: PriceResolver;
   /** null while config/criteria.json is missing or invalid. */
@@ -303,6 +307,8 @@ const addFoodSchema = z
     aliases: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     per100g: per100gSchema,
     pricePerKg: z.number().positive().max(1000).optional(),
+    /** Grams of one piece, when the user gives it (an egg, a piece of fruit). */
+    unitWeightG: z.number().positive().max(2000).optional(),
     origin: z.enum(["user", "estimated"]),
   })
   .strict();
@@ -390,6 +396,7 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
         aliases: z.array(z.string()).optional(),
         per100g: z.object({ kcal: z.number(), proteinG: z.number(), carbsG: z.number(), fatG: z.number() }),
         pricePerKg: z.number().optional(),
+        unitWeightG: z.number().optional().describe("Gramos de una pieza, solo si el usuario lo dice (un huevo, una pieza de fruta)"),
         origin: z.string().describe("user o estimated"),
       }),
       execute: async (input) => addFood(deps, input),
@@ -438,5 +445,6 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
       inputSchema: z.object({ planId: z.number().optional() }),
       execute: async (input) => buildShoppingListTool(deps, input),
     }),
+    ...mealTools(deps),
   };
 }

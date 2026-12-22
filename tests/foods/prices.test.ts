@@ -21,6 +21,7 @@ const base: Food = {
   barcode: null,
   quantityG: null,
   sourceName: null,
+  unitWeightG: null,
 };
 
 const categoryPrices = {

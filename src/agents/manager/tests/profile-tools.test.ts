@@ -84,6 +84,7 @@ describe("createTools", () => {
       ...idleTrainingTeam(db, USER_ID),
       dietitian: { ask: async () => ({ reply: "", draftPlanId: null }) },
       criteria: null,
+      timezone: "Europe/Madrid",
       now: () => new Date(),
       turnStartedAt: new Date(),
     });
@@ -94,6 +95,7 @@ describe("createTools", () => {
       "ask_trainer",
       "confirm_goal",
       "confirm_injury_restrictions",
+      "confirm_meal",
       "get_goal_phases",
       "get_goals",
       "get_profile",

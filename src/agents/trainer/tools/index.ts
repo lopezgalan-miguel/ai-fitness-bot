@@ -17,6 +17,7 @@ import {
   isLowerBody,
   MOVEMENT_PATTERN_LABELS,
   MOVEMENT_PATTERNS,
+  EQUIPMENT_LABELS,
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
   routineConflicts,
@@ -164,6 +165,7 @@ const exerciseView = (exercise: Exercise) => ({
   muscleGroup: MUSCLE_GROUP_LABELS[exercise.muscleGroup],
   secondaryGroups: exercise.secondaryGroups.map((g) => MUSCLE_GROUP_LABELS[g]),
   patterns: exercise.patterns.map((p) => MOVEMENT_PATTERN_LABELS[p]),
+  ...(exercise.equipment === undefined ? {} : { equipment: EQUIPMENT_LABELS[exercise.equipment] }),
 });
 
 type Unknown = { exercise: string; candidates: string[] };
@@ -336,6 +338,7 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown, hooks: Trainer
               sets: current,
               repRange,
               lowerBody: isLowerBody(exercise.muscleGroup),
+              dumbbell: exercise.equipment === "dumbbell",
               increments: criteria.progression,
             });
       for (const conflict of exerciseConflicts(exercise, injuries)) warnings.push(injuryWarning(exercise.name, conflict));

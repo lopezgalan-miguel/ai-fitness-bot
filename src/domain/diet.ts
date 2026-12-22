@@ -108,7 +108,18 @@ export function evaluatePlan(
   return { days, unknownFoods, withinTolerance: unknownFoods.length === 0 && days.every((d) => d.withinTolerance) };
 }
 
-export type ShoppingItem = { ref: FoodRef; name: string; grams: number };
+/** Units of the shopping list: only for a food with the weight of one piece. */
+export type ShoppingItem = { ref: FoodRef; name: string; grams: number; units?: number };
+
+/**
+ * Whole pieces in some grams of a food counted by units, rounded to the nearest (110 g of 50 g eggs
+ * are 2). null without the weight of a piece or when it is less than one: grams say it better.
+ */
+export function approxUnits(grams: number, unitWeightG: number | null): number | null {
+  if (unitWeightG === null || unitWeightG <= 0) return null;
+  const units = Math.round(grams / unitWeightG);
+  return units >= 1 ? units : null;
+}
 export type ShoppingSection = { section: string; items: ShoppingItem[] };
 
 /**
@@ -135,7 +146,9 @@ export function buildShoppingList(
   for (const { food, grams } of totals.values()) {
     const section = food.shopSection ?? "Otros";
     const items = sections.get(section) ?? [];
-    items.push({ ref: food.ref, name: food.name, grams: Math.ceil(grams - 1e-9) });
+    // Pieces are bought whole: the week's grams over one piece, rounded up.
+    const units = food.unitWeightG === null || food.unitWeightG <= 0 ? null : Math.ceil(grams / food.unitWeightG - 1e-9);
+    items.push({ ref: food.ref, name: food.name, grams: Math.ceil(grams - 1e-9), ...(units === null ? {} : { units }) });
     sections.set(section, items);
   }
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "es");

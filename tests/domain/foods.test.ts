@@ -58,6 +58,13 @@ describe("loadFoodsSeed", () => {
     });
   });
 
+  it("accepts the USDA food a value comes from, and rejects a malformed source", () => {
+    const sourced = { ...rice, source: { usdaFdcId: 169760, name: "Rice, white, medium-grain, raw, unenriched" } };
+    expect(loadFoodsSeed(file(JSON.stringify({ foods: [sourced] })))).toMatchObject({ ok: true, foods: [{ source: sourced.source }] });
+    const bad = { ...rice, source: { usdaFdcId: -1, name: "" } };
+    expect(loadFoodsSeed(file(JSON.stringify({ foods: [bad] })))).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
   it("rejects two foods with the same name", () => {
     expect(loadFoodsSeed(file(JSON.stringify({ foods: [rice, { ...rice, name: "arroz BLANCO" }] })))).toMatchObject({
       ok: false,

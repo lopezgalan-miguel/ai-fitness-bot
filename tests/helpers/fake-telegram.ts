@@ -66,6 +66,10 @@ type MessageOptions = {
   chatType?: "private" | "group" | "supergroup" | "channel";
   text?: string;
   photo?: boolean;
+  /** A photo as Telegram sends it: the same picture in several sizes, smallest first. */
+  photoSizes?: { file_id: string; width: number; height: number; file_size?: number }[];
+  caption?: string;
+  sticker?: boolean;
   /** What a Mini App opened from a keyboard button sent with `sendData`. */
   webAppData?: string;
   document?: { file_name?: string; file_size?: number; mime_type?: string };
@@ -76,6 +80,9 @@ export function messageUpdate({
   chatType = "private",
   text,
   photo = false,
+  photoSizes,
+  caption,
+  sticker = false,
   webAppData,
   document,
 }: MessageOptions): Update {
@@ -91,6 +98,9 @@ export function messageUpdate({
   if (fromId !== null) message.from = { id: fromId, is_bot: false, first_name: "Usuario" };
   if (text !== undefined) message.text = text;
   if (photo) message.photo = [{ file_id: "f", file_unique_id: "u", width: 1, height: 1 }];
+  if (photoSizes !== undefined) message.photo = photoSizes.map((size, i) => ({ file_unique_id: `u${i}`, ...size }));
+  if (caption !== undefined) message.caption = caption;
+  if (sticker) message.sticker = { file_id: "s", file_unique_id: "su", type: "regular", width: 512, height: 512, is_animated: false, is_video: false };
   if (webAppData !== undefined) message.web_app_data = { data: webAppData, button_text: "📝 Rellenar mi perfil" };
   if (document !== undefined) message.document = { file_id: "doc-1", file_unique_id: "doc-u", ...document };
   const key = chatType === "channel" ? "channel_post" : "message";

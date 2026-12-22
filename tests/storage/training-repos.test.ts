@@ -28,6 +28,16 @@ describe("ExercisesRepo", () => {
     expect(repo.all().map((e) => e.name)).toEqual(["Press banca", "Dominadas"]);
   });
 
+  it("keeps the equipment of an exercise, from the seed and from the trainer", () => {
+    const repo = new ExercisesRepo(openDatabase(":memory:"), USER_ID);
+    repo.upsertSeed([{ ...bench, equipment: "barbell" }], NOW);
+    repo.add(ex({ name: "Press con mancuernas", muscleGroup: "chest", equipment: "dumbbell" }), NOW);
+    expect(repo.byKey("press banca")?.equipment).toBe("barbell");
+    expect(repo.byKey("press con mancuernas")?.equipment).toBe("dumbbell");
+    repo.upsertSeed([bench], NOW);
+    expect(repo.byKey("press banca")).not.toHaveProperty("equipment");
+  });
+
   it("keeps the exercises the user added when the seed is loaded again, and updates the seed ones", () => {
     const repo = new ExercisesRepo(openDatabase(":memory:"), USER_ID);
     repo.upsertSeed([bench], NOW);

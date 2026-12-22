@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, type OutgoingMessage } from "./channel.ts";
@@ -7,13 +7,16 @@ import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, ty
 const EXIT = "/salir";
 const ATTACH = /^\/archivo\s+(.+)$/;
 const MAX_FILE_BYTES = 20_000;
+const PHOTO = /^\/foto\s+(\S+)(?:\s+(.*))?$/;
+const MAX_PHOTO_BYTES = 10_000_000;
+const IMAGE_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 
 type ConsoleOptions = { input: Readable; output: Writable; userId: number; documentDir: string; now?: () => Date };
 
 /**
  * Terminal chat for development: each line is a message from the user and the reply is printed
  * below it, one at a time and in order. Documents are saved to `documentDir`; `/archivo <ruta>`
- * attaches a file. `/salir` or the end of input stops it.
+ * attaches a file and `/foto <ruta> [pie]` sends a photo. `/salir` or the end of input stops it.
  */
 export class ConsoleChannel implements Channel {
   private readonly opts: ConsoleOptions;
@@ -51,6 +54,15 @@ export class ConsoleChannel implements Channel {
     return { kind: "file", name: basename(path), content };
   }
 
+  private photo(path: string): IncomingMessage["image"] | string {
+    const mediaType = IMAGE_TYPES[extname(path).toLowerCase()];
+    if (mediaType === undefined) return `${path} no es una imagen (.jpg, .png o .webp).`;
+    if (!existsSync(path)) return `No encuentro ${path}.`;
+    const data = new Uint8Array(readFileSync(path));
+    if (data.byteLength > MAX_PHOTO_BYTES) return "Esa foto es demasiado grande.";
+    return { data, mediaType };
+  }
+
   async start(handler: MessageHandler): Promise<void> {
     const { input, output, userId } = this.opts;
     const now = this.opts.now ?? (() => new Date());
@@ -60,7 +72,15 @@ export class ConsoleChannel implements Channel {
     for await (const line of reader) {
       const text = line.trim();
       if (text === EXIT || this.stopRequested) break;
-      if (text !== "") {
+      const photo = PHOTO.exec(text);
+      if (photo !== null) {
+        const image = this.photo(photo[1]!);
+        if (typeof image === "string") output.write(`\n${image}\n\n`);
+        else {
+          const reply = await handler({ userId, chatId: userId, text: photo[2]?.trim() ?? "", receivedAt: now(), image });
+          if (reply !== null) this.print(reply);
+        }
+      } else if (text !== "") {
         const attach = ATTACH.exec(text);
         const attachment = attach === null ? undefined : this.attachment(attach[1]!.trim());
         if (typeof attachment === "string") {

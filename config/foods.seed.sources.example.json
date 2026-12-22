@@ -1,0 +1,17 @@
+{
+  "_instrucciones": "Plantilla. Cópiala a config/foods.seed.sources.json (fuera de git), añade tus alimentos en \"foods\" y ejecuta npm run foods:seed: escribe config/foods.seed.json con los valores por 100 g de USDA. Edita este archivo, no el generado; los alimentos que añadas a mano en foods.seed.json y que no estén aquí se conservan.",
+  "_campos": {
+    "name": "Nombre en español, único en la lista. Es el que ve el usuario.",
+    "aliases": "Otros nombres con los que lo buscas (opcional).",
+    "usdaFdcId": "Identificador del alimento en USDA FoodData Central (fdc.nal.usda.gov): de él salen kcal y macros por 100 g y, si lo tiene, el peso de una pieza.",
+    "cookedFrom": "Solo para alimentos cocinados: nombre del alimento crudo de esta lista. El rendimiento (gramos cocinados por gramo crudo) se calcula con el macro principal de los dos.",
+    "pricePerKg": "Precio aproximado por kilo en euros (opcional).",
+    "exchangeGroup": "Grupo de intercambio (opcional): solo los alimentos del mismo grupo se proponen como alternativa.",
+    "shopSection": "Sección de la tienda para la lista de la compra (opcional).",
+    "openPricesCategory": "Categoría de Open Prices si no pones pricePerKg (opcional).",
+    "unitWeightG": "Gramos de una pieza, si quieres otro que el de USDA o USDA no lo da (opcional).",
+    "priceNote": "De dónde sale el precio (opcional; no pasa a la lista del bot).",
+    "note": "Cualquier aclaración (opcional; no pasa a la lista del bot)."
+  },
+  "foods": []
+}

@@ -20,7 +20,7 @@ const ex = (value: Partial<Exercise> & { name: string; muscleGroup: Exercise["mu
 export const CATALOG: Exercise[] = [
   ex({ name: "Press banca", aliases: ["press de banca"], muscleGroup: "chest", secondaryGroups: ["triceps", "shoulders"], patterns: ["horizontal_push"] }),
   ex({ name: "Press militar", muscleGroup: "shoulders", secondaryGroups: ["triceps"], patterns: ["overhead", "axial_load"] }),
-  ex({ name: "Press inclinado con mancuernas", aliases: ["press inclinado"], muscleGroup: "chest", patterns: ["horizontal_push"] }),
+  ex({ name: "Press inclinado con mancuernas", aliases: ["press inclinado"], muscleGroup: "chest", patterns: ["horizontal_push"], equipment: "dumbbell" }),
   ex({ name: "Dominadas", aliases: ["dominada"], muscleGroup: "back", secondaryGroups: ["biceps"], patterns: ["vertical_pull", "grip"] }),
   ex({ name: "Sentadilla", muscleGroup: "quads", secondaryGroups: ["glutes"], patterns: ["squat", "axial_load"] }),
   ex({ name: "Peso muerto rumano", muscleGroup: "hamstrings", secondaryGroups: ["glutes"], patterns: ["hip_hinge", "grip"] }),

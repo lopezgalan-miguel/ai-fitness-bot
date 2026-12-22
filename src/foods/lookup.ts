@@ -4,6 +4,7 @@ import type { Logger } from "../logger.ts";
 import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
 import type { OffClient } from "./off.ts";
 import { translateUsdaFoods } from "./translation.ts";
+import { fillUsdaUnitWeights } from "./units.ts";
 import type { UsdaClient } from "./usda.ts";
 
 export type LookupQuery = {
@@ -29,7 +30,8 @@ const NOT_FOUND =
  * earlier lookups (by barcode, by Spanish name, by English search), then the external API for the
  * kind of food. A repeated food never hits the API again, however the model words the search.
  * USDA candidates reach the dietitian with their Spanish name: those still without one are
- * translated first (in English if the translation fails, to try again next time).
+ * translated first (in English if the translation fails, to try again next time). Their portions are
+ * read once too, for the weight of one piece of a food counted by units (an egg).
  */
 export function createLookup(deps: {
   foods: FoodsRepo;
@@ -43,10 +45,9 @@ export function createLookup(deps: {
   const translator = deps.translator ?? null;
   const resolve = (refs: FoodRef[]) => refs.map((ref) => foods.getByRef(ref)).filter((f): f is Food => f !== null);
   const resolveInSpanish = async (refs: FoodRef[]) => {
-    if (translator !== null) {
-      const fdcIds = refs.map(parseFoodRef).flatMap((ref) => (ref?.source === "usda" ? [Number(ref.id)] : []));
-      await translateUsdaFoods({ foods, translator, logger }, fdcIds);
-    }
+    const fdcIds = refs.map(parseFoodRef).flatMap((ref) => (ref?.source === "usda" ? [Number(ref.id)] : []));
+    if (translator !== null) await translateUsdaFoods({ foods, translator, logger }, fdcIds);
+    if (usda !== null) await fillUsdaUnitWeights({ foods, usda, logger }, fdcIds);
     return resolve(refs);
   };
 

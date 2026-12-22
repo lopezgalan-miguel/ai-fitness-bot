@@ -22,6 +22,7 @@ import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
+import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
@@ -194,6 +195,17 @@ export function injuriesSection(injuries: InjuriesRepo, plans: PlansRepo, exerci
   return { title: "Lesiones", body: lines.join("\n") };
 }
 
+/** The pending meal, computed by code, for the manager to confirm with the user's yes. */
+export function mealSection(meals: MealsRepo): Section {
+  const pending = meals.latestPending();
+  if (pending === null) return { title: "Comidas", body: "Sin comida pendiente de confirmar." };
+  const origin = pending.origin === "photo" ? "estimada a partir de una foto" : "contada por el usuario";
+  return {
+    title: "Comidas",
+    body: `Comida pendiente de confirmar: id ${pending.id}, «${pending.description}», ${Math.round(pending.totals.kcal)} kcal (${origin}).`,
+  };
+}
+
 /** The specialists whose answer reached the manager, by tool. */
 const SPECIALIST_TOOLS: Record<string, Speaker> = {
   ask_dietitian: "dietitian",
@@ -215,6 +227,8 @@ export type AgentDeps = {
   exercises: ExercisesRepo;
   /** To discard what a failed turn logged. */
   workouts: WorkoutsRepo;
+  /** Pending meals are confirmed by the manager with the user's yes; a failed turn discards its own. */
+  meals: MealsRepo;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -243,7 +257,7 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, meals, criteria, knowledge, logger } = deps;
   const { dietitian, trainer, physio } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
@@ -264,6 +278,8 @@ export function createAgent(deps: AgentDeps): Agent {
         trainer,
         physio,
         criteria,
+        meals,
+        timezone,
         logger,
         now,
         turnStartedAt,
@@ -274,15 +290,17 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // If summarizing failed, the window still never exceeds the configured size.
       const history = startAtUserMessage(messages.unsummarized().slice(-historyMaxMessages));
+      const onboarding = onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null });
       const instructions = buildInstructions({
         knowledge,
         sections: [
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
-          onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
+          onboardingSection(onboarding),
           planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
+          mealSection(meals),
           ...(retired.length === 0
             ? []
             : [
@@ -318,6 +336,7 @@ export function createAgent(deps: AgentDeps): Agent {
         goals.withdrawProposalsSince(turnStartedAt);
         plans.discardDraftsSince(turnStartedAt);
         workouts.discardSince(turnStartedAt);
+        meals.discardPendingSince(turnStartedAt);
         throw error;
       }
 
@@ -373,7 +392,10 @@ export function createAgent(deps: AgentDeps): Agent {
         .filter((r) => r.toolName === "activate_plan" && outputOf(r).ok === true)
         .map((r) => (r.output as { plan: { id: number } }).plan.id);
       // Without text from the manager, the reply is the specialist's own, so it keeps its label.
-      const speaker = only !== null && (reply === undefined || !managerActed) ? only.speaker : "manager";
+      // The injury questions are part of the interview: while it is pending, a reply the manager writes
+      // after asking the physio is the manager's (a generic diet or routine keeps its specialist's label).
+      const interviewing = !onboarding.complete && only?.speaker === "physio";
+      const speaker = only !== null && (reply === undefined || (!managerActed && !interviewing)) ? only.speaker : "manager";
       return {
         text: aboutInjury ? withProfessionalAdvice(final) : final,
         speaker,

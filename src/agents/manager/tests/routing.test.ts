@@ -8,10 +8,12 @@ import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import { InjuriesRepo } from "../../../storage/repos/injuries-repo.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
+import { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { WorkoutsRepo } from "../../../storage/repos/workouts-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
+import { COMPLETE_PROFILE, finishOnboarding } from "../../../../tests/helpers/onboarding.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -51,15 +53,21 @@ beforeEach(() => {
   const plans = new PlansRepo(db, USER_ID);
   const exercises = new ExercisesRepo(db, USER_ID);
   const workouts = new WorkoutsRepo(db, USER_ID);
+  // The onboarding is over: the specialists' labels are tested outside of it.
+  const profiles = new ProfileRepo(db, USER_ID);
+  const goalPhases = new GoalPhasesRepo(db, USER_ID);
+  const goals = new GoalsRepo(db, USER_ID);
+  finishOnboarding({ profiles, goalPhases, goals }, clock);
   exercises.upsertSeed([
     { name: "Press militar", aliases: [], muscleGroup: "shoulders", secondaryGroups: ["triceps"], patterns: ["overhead", "axial_load"] },
     { name: "Sentadilla", aliases: [], muscleGroup: "quads", secondaryGroups: ["glutes"], patterns: ["squat", "axial_load"] },
   ]);
   base = {
-    profiles: new ProfileRepo(db, USER_ID),
+    profiles,
+    meals: new MealsRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
-    goalPhases: new GoalPhasesRepo(db, USER_ID),
-    goals: new GoalsRepo(db, USER_ID),
+    goalPhases,
+    goals,
     plans,
     injuries,
     exercises,
@@ -135,6 +143,30 @@ describe("routing to the trainer and the physio", () => {
     const reply = await createAgent({ ...base, model }).runTurn("Me duele el hombro");
     expect(reply.speaker).toBe("physio");
     expect(reply.text).toBe(`He apuntado lo del hombro. ¿Confirmas las restricciones?\n\n${PROFESSIONAL_ADVICE}`);
+  });
+
+  it("during the onboarding, signs as the manager a reply written after asking the physio: the injury questions are part of the interview", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([
+      toolCallResult("ask_physio", { request: "Molestia en el hombro" }),
+      textResult("Ya te tengo. Mientras tanto, el fisioterapeuta propone evitar los brazos por encima de la cabeza."),
+    ]);
+    expect((await createAgent({ ...base, model }).runTurn("Tengo una lesión en el hombro")).speaker).toBe("manager");
+  });
+
+  it("during the onboarding, a turn without the physio keeps its specialist's label", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([toolCallResult("ask_trainer", { request: "Rutina genérica", generic: true }), textResult("¿La activo?")]);
+    expect((await createAgent({ ...base, model }).runTurn("Sí, una genérica")).speaker).toBe("trainer");
+  });
+
+  it("during the onboarding, still falls back to the physio's own answer, with its label, when the manager wrote nothing", async () => {
+    const { weeklyFoodBudgetEur: _, ...unfinished } = COMPLETE_PROFILE;
+    base.profiles.save(unfinished, clock);
+    const model = scriptedModel([toolCallResult("ask_physio", { request: "Hombro" }), textResult("")]);
+    expect((await createAgent({ ...base, model }).runTurn("Tengo una lesión en el hombro")).speaker).toBe("physio");
   });
 
   it("does not repeat the advice when the reply already recommends a professional", async () => {
@@ -272,6 +304,51 @@ describe("routing to the trainer and the physio", () => {
     };
     await expect(createAgent({ ...base, model }).runTurn("Press banca 4x8 con 80 y una hora de boxeo")).rejects.toThrow();
     expect(base.workouts.activities({ fromDate: "2000-01-01" }).map((a) => a.type)).toEqual(["Judo"]);
+  });
+
+  it("discards the pending meal logged in a turn that fails: the user never saw it", async () => {
+    const meal = (description: string) => ({
+      description,
+      eatenAt: clock,
+      items: [],
+      totals: { kcal: 400, proteinG: 30, carbsG: 40, fatG: 10 },
+      origin: "text" as const,
+      confidence: "high" as const,
+    });
+    const earlier = base.meals.savePending(meal("Desayuno"), new Date("2026-01-15T08:00:00Z"));
+    const dietitian = {
+      ask: async () => {
+        base.meals.savePending(meal("Almuerzo"), clock);
+        return { reply: "Almuerzo pendiente.", draftPlanId: null };
+      },
+    };
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Registra arroz con pollo" })]);
+    const original = model.doGenerate;
+    let n = 0;
+    model.doGenerate = async (options) => {
+      n += 1;
+      if (n === 2) throw new Error("provider down");
+      return original.call(model, options);
+    };
+    await expect(createAgent({ ...base, dietitian, model }).runTurn("He comido arroz con pollo")).rejects.toThrow();
+    expect(base.meals.latestPending()?.id).toBe(earlier.id);
+  });
+
+  it("shows the manager the pending meal with its id, so it can confirm it with the user's yes", async () => {
+    base.meals.savePending(
+      {
+        description: "Arroz con pollo",
+        eatenAt: clock,
+        items: [],
+        totals: { kcal: 540.5, proteinG: 30, carbsG: 70, fatG: 15 },
+        origin: "photo",
+        confidence: "medium",
+      },
+      new Date("2026-01-15T11:58:00Z"),
+    );
+    const model = scriptedModel([textResult("¿La registro?")]);
+    await createAgent({ ...base, model }).runTurn("¿Qué te parece?");
+    expect(systemPromptOf(model, 0)).toContain("Comida pendiente de confirmar: id 1, «Arroz con pollo», 541 kcal (estimada a partir de una foto).");
   });
 
   it("only confirms injury restrictions in a later turn, after the user saw them", async () => {

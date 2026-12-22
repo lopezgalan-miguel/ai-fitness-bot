@@ -110,7 +110,10 @@ export function buildRoutineDocument(data: RoutinePdfData): PdfDocumentModel {
     cells: [capitalize(MUSCLE_GROUP_LABELS[group]), formatNumber(content.weeklySets[group] ?? 0, 1)],
   }));
 
+  // The routine's general notes (warm-up and the like) go first: read before the sessions, and
+  // never a short section left alone on the last page.
   const sections: PdfSection[] = [
+    ...(plan.notes === undefined ? [] : [{ title: "Notas", blocks: [{ kind: "paragraph" as const, text: plan.notes }] }]),
     { title: "Sesiones", blocks: [...health, ...days] },
     { title: "Progresión", blocks: [{ kind: "paragraph", text: plan.progression }] },
   ];
@@ -130,7 +133,6 @@ export function buildRoutineDocument(data: RoutinePdfData): PdfDocumentModel {
       ],
     });
   }
-  if (plan.notes !== undefined) sections.push({ title: "Notas", blocks: [{ kind: "paragraph", text: plan.notes }] });
 
   return {
     title: "Rutina",

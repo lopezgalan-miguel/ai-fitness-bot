@@ -47,6 +47,8 @@ export type Food = {
   origin: FoodOrigin | null;
   barcode: string | null;
   quantityG: number | null;
+  /** Grams of one piece, for a food counted by units (an egg, a banana): shown next to the grams. */
+  unitWeightG: number | null;
 };
 
 const text = z.string().trim().min(1).max(80);
@@ -62,6 +64,13 @@ export const seedFoodSchema = z
     shopSection: text.optional(),
     cookedFrom: z.object({ food: text, yield: z.number().min(0.2).max(5) }).strict().optional(),
     openPricesCategory: z.string().regex(/^[a-z]{2}:[a-z0-9-]+$/, "Formato como en:bananas").optional(),
+    /** Grams of one piece, for a food counted by units (an egg, a piece of fruit). */
+    unitWeightG: z.number().positive().max(2000).optional(),
+    /** The USDA food the values come from, with its English description, to cite it. */
+    source: z
+      .object({ usdaFdcId: z.number().int().positive(), name: z.string().trim().min(1).max(200) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type SeedFood = z.output<typeof seedFoodSchema>;
@@ -100,10 +109,27 @@ export function loadFoodsSeed(path: string): FoodsSeedLoad {
   } catch (error) {
     return { ok: false, reason: "invalid", detail: `JSON no válido: ${(error as Error).message}` };
   }
+  return parseFoodsSeed(raw);
+}
+
+/** Validates a food list already read: the same checks as loading it from its file. */
+export function parseFoodsSeed(raw: unknown): FoodsSeedLoad {
   const parsed = seedSchema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
     return { ok: false, reason: "invalid", detail: issues.join("; ") };
   }
   return { ok: true, foods: parsed.data.foods };
+}
+
+/**
+ * Cooked grams per raw gram, from the values per 100 g of the raw and the cooked food. Cooking
+ * changes the water, not the main macro (the starch of rice, the protein of chicken), so the yield
+ * is that macro raw over cooked, to two decimals. Null if the cooked food lacks it.
+ */
+export function cookedYield(raw: Per100g, cooked: Per100g): number | null {
+  const macros = ["proteinG", "carbsG", "fatG"] as const;
+  const main = macros.reduce((best, macro) => (raw[macro] > raw[best] ? macro : best));
+  if (raw[main] <= 0 || cooked[main] <= 0) return null;
+  return Math.round((raw[main] / cooked[main]) * 100) / 100;
 }

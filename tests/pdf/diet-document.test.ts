@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { dailyTotals } from "../../src/domain/diet.ts";
+import { buildShoppingList, dailyTotals, estimateCost } from "../../src/domain/diet.ts";
 import { PDF_HEALTH_NOTICE, type PdfBlock, type PdfDocumentModel, type PdfTable } from "../../src/pdf/document.ts";
 import { buildDietDocument } from "../../src/pdf/templates/diet.ts";
-import { DIET, dietShopping, dietStoredPlan, FOODS, GENERATED_AT, GENERATED_ES } from "./fixtures.ts";
+import { chicken, DIET, dietShopping, dietStoredPlan, FOODS, GENERATED_AT, GENERATED_ES } from "./fixtures.ts";
 
 const base = { foods: FOODS, budgetEur: 60, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" };
 const build = (extra: Partial<Parameters<typeof buildDietDocument>[0]> = {}) =>
@@ -43,6 +43,18 @@ describe("buildDietDocument", () => {
     ]);
     expect(monday.rows.at(-1)?.style).toBe("total");
     expect(texts(menu.blocks)).toContain("Bebe agua a lo largo del día.");
+  });
+
+  it("next to the grams, counts the pieces of a food sold by units, in the menu and in the shopping list", () => {
+    // A fictitious 150 g chicken breast as one piece: 300 g a day are 2; 2100 g a week are 14.
+    const foods = new Map(FOODS).set(chicken.ref, { ...chicken, unitWeightG: 150 });
+    const sections = buildShoppingList(DIET, foods, (name) => [...foods.values()].find((f) => f.name === name) ?? null);
+    const doc = build({ foods, shopping: { sections, cost: estimateCost(sections, new Map()) } });
+    const monday = tables(section(doc, "Menú semanal").blocks)[0]!;
+    expect(monday.rows[1]!.cells.slice(1, 3)).toEqual(["Pechuga de pollo", "300 g (2 ud.)"]);
+    expect(monday.rows[0]!.cells[2]).toBe("250 g");
+    const butcher = section(doc, "Lista de la compra").blocks.find((b) => b.kind === "checklist" && b.title === "Carnicería");
+    expect(butcher).toMatchObject({ items: [{ label: "Pechuga de pollo", detail: "2100 g (14 ud.)" }] });
   });
 
   it("the daily totals match dailyTotals for the stored plan, with the target below", () => {

@@ -9,6 +9,7 @@ import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
+import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { WorkoutsRepo } from "../../src/storage/repos/workouts-repo.ts";
@@ -16,6 +17,7 @@ import { WorkoutsRepo } from "../../src/storage/repos/workouts-repo.ts";
 /** The manager's training and injury dependencies, for tests that never reach the trainer or the physio. */
 export function idleTrainingTeam(db: DatabaseSync, userId: number) {
   return {
+    meals: new MealsRepo(db, userId),
     injuries: new InjuriesRepo(db, userId),
     exercises: new ExercisesRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),
@@ -44,9 +46,23 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
   });
 }
 
-/** What the channel handler needs for /entreno and /pdf, for tests that never use them. */
+/** What the channel handler needs for photos and /hoy, for tests that never send a photo. */
+export function idlePhotoChannel(db: DatabaseSync, userId: number) {
+  const unused = async (): Promise<never> => {
+    throw new Error("Este test no envía fotos");
+  };
+  return {
+    meals: new MealsRepo(db, userId),
+    foods: new FoodsRepo(db, userId),
+    photos: { analyze: unused },
+    dietitian: { ask: unused },
+  };
+}
+
+/** What the channel handler needs for /entreno, /pdf, /hoy and photos, for tests that never use them. */
 export function idleTrainingChannel(db: DatabaseSync, userId: number) {
   return {
+    ...idlePhotoChannel(db, userId),
     messages: new MessageRepo(db, userId),
     plans: new PlansRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),

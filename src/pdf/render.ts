@@ -180,13 +180,25 @@ const splits = (block: PdfBlock) =>
 
 function section(styles: Styles, value: PdfSection, key: number): ReactElement {
   const header = h(View, { style: styles.sectionHeader }, h(View, { style: styles.sectionDot }), text(styles.sectionTitle, value.title));
-  const [first, ...rest] = value.blocks;
-  // The title never stays alone at the bottom of a page: it goes with its first block, unless that one is long.
-  const opening =
-    first === undefined || splits(first)
-      ? [header, ...(first === undefined ? [] : [blockElement(styles, first, 0)])]
-      : [h(View, { key: "opening", wrap: false }, header, blockElement(styles, first, 0))];
-  return h(View, { key, break: value.newPage === true }, ...opening, ...rest.map((block, i) => blockElement(styles, block, i + 1)));
+  const blocks = value.blocks;
+  // Runs of blocks that move to the next page together: the title never stays alone at the bottom of
+  // a page (it goes with its first block), nor a closing paragraph at the top of the next one (it goes
+  // with the block it closes), unless that block is long enough to split.
+  const groups: { header: boolean; blocks: number[] }[] = blocks.map((_, i) => ({ header: i === 0, blocks: [i] }));
+  if (groups.length === 0) groups.push({ header: true, blocks: [] });
+  const last = blocks.length - 1;
+  if (last >= 1 && blocks[last]!.kind === "paragraph" && !splits(blocks[last - 1]!)) {
+    const closing = groups.pop()!;
+    groups[groups.length - 1]!.blocks.push(...closing.blocks);
+  }
+  const elements = groups.flatMap((group, g) => {
+    const children = [...(group.header ? [header] : []), ...group.blocks.map((i) => blockElement(styles, blocks[i]!, i))];
+    const first = group.blocks[0];
+    // A lone block lays out as it is; a long first block lets its title go with it, splitting.
+    if (children.length === 1 || (first !== undefined && splits(blocks[first]!))) return children;
+    return [h(View, { key: `g${g}`, wrap: false }, ...children)];
+  });
+  return h(View, { key, break: value.newPage === true }, ...elements);
 }
 
 function documentElement(model: PdfDocumentModel, theme: PdfTheme): ReactElement<DocumentProps> {

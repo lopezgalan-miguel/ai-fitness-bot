@@ -83,6 +83,20 @@ export const INTENSITIES = ["low", "moderate", "high"] as const;
 export type Intensity = (typeof INTENSITIES)[number];
 export const INTENSITY_LABELS: Record<Intensity, string> = { low: "baja", moderate: "moderada", high: "alta" };
 
+/** What an exercise is done with: only dumbbells change the progression (their own load step). */
+export const EQUIPMENT = ["barbell", "dumbbell", "kettlebell", "machine", "cable", "bodyweight", "other"] as const;
+export type Equipment = (typeof EQUIPMENT)[number];
+
+export const EQUIPMENT_LABELS: Record<Equipment, string> = {
+  barbell: "barra",
+  dumbbell: "mancuernas",
+  kettlebell: "kettlebell",
+  machine: "máquina",
+  cable: "polea",
+  bodyweight: "peso corporal",
+  other: "otro",
+};
+
 const name = z.string().trim().min(1).max(80);
 
 /** One exercise of the catalog. Only the main group counts for the weekly volume. */
@@ -93,6 +107,8 @@ export const exerciseSchema = z
     muscleGroup: z.enum(MUSCLE_GROUPS),
     secondaryGroups: z.array(z.enum(MUSCLE_GROUPS)).max(5).default([]),
     patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).default([]),
+    /** Optional: what it is done with. A dumbbell exercise goes up by the dumbbell step. */
+    equipment: z.enum(EQUIPMENT).optional(),
   })
   .strict();
 export type Exercise = z.infer<typeof exerciseSchema>;
@@ -471,15 +487,26 @@ export function compareWithPrevious(current: SetEntry[], previous: SetEntry[] | 
 export type Suggestion = { loadKg: number | null; targetReps: number; reason: string };
 
 /**
+ * The next load up: the first multiple of the step above the current one, so it lands on a load that
+ * exists (24 kg dumbbells with a 2 kg step go to 26, never 26.5; 61 kg with a 5 kg step goes to 65).
+ */
+export function nextLoadKg(currentKg: number, stepKg: number): number {
+  return roundKg((Math.floor(currentKg / stepKg + 1e-9) + 1) * stepKg);
+}
+
+/**
  * Double progression. When every set at the working load (the session's heaviest) reaches the top
  * of the rep range, the load goes up and the reps go back to the bottom; otherwise the load stays
- * and the target is one more rep. Without load (bodyweight) only the reps progress.
+ * and the target is one more rep. Without load (bodyweight) only the reps progress. The step is the
+ * dumbbell one for a dumbbell exercise (when the criteria have it), otherwise the body part's.
  */
 export function suggestNext(input: {
   sets: SetEntry[];
   repRange: { min: number; max: number };
   lowerBody: boolean;
-  increments: { upperBodyIncrementKg: number; lowerBodyIncrementKg: number };
+  /** Done with dumbbells: it goes up by the dumbbell step, when the criteria have one. */
+  dumbbell?: boolean;
+  increments: { upperBodyIncrementKg: number; lowerBodyIncrementKg: number; dumbbellIncrementKg?: number | undefined };
 }): Suggestion {
   const { sets, repRange, lowerBody, increments } = input;
   const top = topSet(sets);
@@ -493,7 +520,13 @@ export function suggestNext(input: {
     };
   }
   if (fewest >= repRange.max) {
-    const loadKg = roundKg(top.loadKg + (lowerBody ? increments.lowerBodyIncrementKg : increments.upperBodyIncrementKg));
+    const step =
+      input.dumbbell === true && increments.dumbbellIncrementKg !== undefined
+        ? increments.dumbbellIncrementKg
+        : lowerBody
+          ? increments.lowerBodyIncrementKg
+          : increments.upperBodyIncrementKg;
+    const loadKg = nextLoadKg(top.loadKg, step);
     return {
       loadKg,
       targetReps: repRange.min,

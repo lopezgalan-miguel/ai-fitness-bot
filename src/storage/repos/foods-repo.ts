@@ -31,6 +31,7 @@ const empty = {
   barcode: null,
   quantityG: null,
   sourceName: null,
+  unitWeightG: null,
 } as const;
 
 function ownFood(row: Row): Food {
@@ -48,6 +49,8 @@ function ownFood(row: Row): Food {
     rawFood: rawName === null ? null : { name: rawName, cookedYield: Number(row.cooked_yield) },
     openPricesCategory: nullableText(row.open_prices_category),
     origin: String(row.origin) as FoodOrigin,
+    unitWeightG: nullableNumber(row.unit_weight_g),
+    sourceName: nullableText(row.source_name),
   };
 }
 
@@ -60,6 +63,7 @@ const usdaFood = (row: Row): Food => ({
   sourceName: String(row.name),
   aliases: [],
   per100g: per100gOf(row),
+  unitWeightG: nullableNumber(row.unit_weight_g),
 });
 
 const offFood = (row: Row): Food => ({
@@ -80,6 +84,7 @@ export type OwnFoodInput = {
   pricePerKg?: number;
   exchangeGroup?: string;
   shopSection?: string;
+  unitWeightG?: number;
   origin: "user" | "estimated";
 };
 
@@ -96,14 +101,16 @@ export class FoodsRepo {
   upsertSeed(foods: SeedFood[], now: Date = new Date()): void {
     const statement = this.db.prepare(
       `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
-         exchange_group, shop_section, raw_food_name, cooked_yield, open_prices_category, origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+         exchange_group, shop_section, raw_food_name, cooked_yield, open_prices_category, unit_weight_g, source_ref, source_name,
+         origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
        ON CONFLICT (user_id, name_key) DO UPDATE SET
          name = excluded.name, aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
          carbs_g = excluded.carbs_g, fat_g = excluded.fat_g, price_per_kg = excluded.price_per_kg,
          exchange_group = excluded.exchange_group, shop_section = excluded.shop_section,
          raw_food_name = excluded.raw_food_name, cooked_yield = excluded.cooked_yield,
-         open_prices_category = excluded.open_prices_category, updated_at = excluded.updated_at
+         open_prices_category = excluded.open_prices_category, unit_weight_g = excluded.unit_weight_g,
+         source_ref = excluded.source_ref, source_name = excluded.source_name, updated_at = excluded.updated_at
        WHERE foods_own.origin = 'seed'`,
     );
     this.db.exec("BEGIN");
@@ -124,6 +131,9 @@ export class FoodsRepo {
           food.cookedFrom?.food ?? null,
           food.cookedFrom?.yield ?? null,
           food.openPricesCategory ?? null,
+          food.unitWeightG ?? null,
+          food.source === undefined ? null : `usda:${food.source.usdaFdcId}`,
+          food.source?.name ?? null,
           now.toISOString(),
         );
       }
@@ -139,14 +149,16 @@ export class FoodsRepo {
     this.db
       .prepare(
         `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
-           exchange_group, shop_section, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           exchange_group, shop_section, unit_weight_g, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, name_key) DO UPDATE SET
            aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
            carbs_g = excluded.carbs_g, fat_g = excluded.fat_g,
            price_per_kg = COALESCE(excluded.price_per_kg, foods_own.price_per_kg),
            exchange_group = COALESCE(excluded.exchange_group, foods_own.exchange_group),
            shop_section = COALESCE(excluded.shop_section, foods_own.shop_section),
+           unit_weight_g = COALESCE(excluded.unit_weight_g, foods_own.unit_weight_g),
+           source_ref = NULL, source_name = NULL,
            origin = excluded.origin, updated_at = excluded.updated_at`,
       )
       .run(
@@ -161,6 +173,7 @@ export class FoodsRepo {
         food.pricePerKg ?? null,
         food.exchangeGroup ?? null,
         food.shopSection ?? null,
+        food.unitWeightG ?? null,
         food.origin,
         now.toISOString(),
       );
@@ -231,6 +244,23 @@ export class FoodsRepo {
   saveUsdaSpanishNames(names: { fdcId: number; nameEs: string }[]): void {
     const statement = this.db.prepare("UPDATE foods_usda SET name_es = ? WHERE user_id = ? AND fdc_id = ?");
     for (const { fdcId, nameEs } of names) statement.run(nameEs.trim(), this.userId, fdcId);
+  }
+
+  /** Cached USDA foods whose portions were never looked at: all of them, or those among `fdcIds`. */
+  usdaWithoutUnitCheck(fdcIds?: number[]): number[] {
+    if (fdcIds?.length === 0) return [];
+    const among = fdcIds === undefined ? "" : ` AND fdc_id IN (${fdcIds.map(() => "?").join(", ")})`;
+    return this.db
+      .prepare(`SELECT fdc_id FROM foods_usda WHERE user_id = ? AND unit_checked_at IS NULL${among} ORDER BY fdc_id`)
+      .all(this.userId, ...(fdcIds ?? []))
+      .map((row) => Number(row.fdc_id));
+  }
+
+  /** The weight of one piece of a USDA food from its portions, or null when it has none: checked either way. */
+  saveUsdaUnitWeight(fdcId: number, unitWeightG: number | null, now: Date = new Date()): void {
+    this.db
+      .prepare("UPDATE foods_usda SET unit_weight_g = ?, unit_checked_at = ? WHERE user_id = ? AND fdc_id = ?")
+      .run(unitWeightG, now.toISOString(), this.userId, fdcId);
   }
 
   saveOff(food: { barcode: string; name: string; quantityG: number | null; per100g: Per100g }, now: Date = new Date()): void {

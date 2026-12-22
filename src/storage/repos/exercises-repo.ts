@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { exerciseKey, type Exercise, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
+import { exerciseKey, type Equipment, type Exercise, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
 
 export type ExerciseOrigin = "seed" | "user";
 export type StoredExercise = Exercise & { id: number; origin: ExerciseOrigin };
@@ -11,6 +11,7 @@ const toExercise = (row: Record<string, unknown>): StoredExercise => ({
   muscleGroup: String(row.muscle_group) as MuscleGroup,
   secondaryGroups: JSON.parse(String(row.secondary_groups)) as MuscleGroup[],
   patterns: JSON.parse(String(row.patterns)) as MovementPattern[],
+  ...(row.equipment === null || row.equipment === undefined ? {} : { equipment: String(row.equipment) as Equipment }),
   origin: String(row.origin) as ExerciseOrigin,
 });
 
@@ -31,11 +32,12 @@ export class ExercisesRepo {
   /** Loads the author's list. Exercises the user added (origin user) are kept as they are. */
   upsertSeed(exercises: Exercise[], now: Date = new Date()): void {
     const statement = this.db.prepare(
-      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
        ON CONFLICT (user_id, name_key) DO UPDATE SET
          name = excluded.name, aliases = excluded.aliases, muscle_group = excluded.muscle_group,
-         secondary_groups = excluded.secondary_groups, patterns = excluded.patterns, updated_at = excluded.updated_at
+         secondary_groups = excluded.secondary_groups, patterns = excluded.patterns, equipment = excluded.equipment,
+         updated_at = excluded.updated_at
        WHERE exercises.origin = 'seed'`,
     );
     this.db.exec("BEGIN");
@@ -49,6 +51,7 @@ export class ExercisesRepo {
           exercise.muscleGroup,
           JSON.stringify(exercise.secondaryGroups),
           JSON.stringify(exercise.patterns),
+          exercise.equipment ?? null,
           now.toISOString(),
         );
       }
@@ -66,8 +69,8 @@ export class ExercisesRepo {
     if (clash !== undefined) throw new Error(`Ya existe un ejercicio con ese nombre o alias: ${clash}`);
     const result = this.db
       .prepare(
-        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
+        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
       )
       .run(
         this.userId,
@@ -77,6 +80,7 @@ export class ExercisesRepo {
         exercise.muscleGroup,
         JSON.stringify(exercise.secondaryGroups),
         JSON.stringify(exercise.patterns),
+        exercise.equipment ?? null,
         now.toISOString(),
       );
     return this.get(Number(result.lastInsertRowid)) as StoredExercise;
