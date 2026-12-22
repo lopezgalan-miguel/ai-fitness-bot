@@ -181,6 +181,7 @@ export function createCoach(opts: {
     injuries,
     exercises,
     workouts,
+    meals,
     dietitian,
     trainer,
     physio,

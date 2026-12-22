@@ -22,6 +22,7 @@ import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
+import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
@@ -215,6 +216,8 @@ export type AgentDeps = {
   exercises: ExercisesRepo;
   /** To discard what a failed turn logged. */
   workouts: WorkoutsRepo;
+  /** Pending meals are confirmed by the manager with the user's yes; a failed turn discards its own. */
+  meals: MealsRepo;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -243,7 +246,7 @@ function roleOf(message: ModelMessage): StoredMessageInput["role"] {
 }
 
 export function createAgent(deps: AgentDeps): Agent {
-  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, criteria, knowledge, logger } = deps;
+  const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, meals, criteria, knowledge, logger } = deps;
   const { dietitian, trainer, physio } = deps;
   const { maxSteps, historyMaxMessages, timezone } = deps;
   const now = deps.now ?? (() => new Date());
@@ -264,6 +267,8 @@ export function createAgent(deps: AgentDeps): Agent {
         trainer,
         physio,
         criteria,
+        meals,
+        timezone,
         logger,
         now,
         turnStartedAt,
@@ -319,6 +324,7 @@ export function createAgent(deps: AgentDeps): Agent {
         goals.withdrawProposalsSince(turnStartedAt);
         plans.discardDraftsSince(turnStartedAt);
         workouts.discardSince(turnStartedAt);
+        meals.discardPendingSince(turnStartedAt);
         throw error;
       }
 

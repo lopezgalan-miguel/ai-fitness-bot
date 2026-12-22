@@ -37,3 +37,11 @@ Los criterios del autor son rangos saludables: un mínimo, un valor por defecto 
 - Si el usuario corrige o dicta los valores de un alimento, guárdalos con `add_food` y `origin: "user"`.
 - Una estimación propia, solo como último recurso: `add_food` con `origin: "estimated"`, y avisa de que es estimada.
 - Las alternativas solo salen de `find_alternatives` (grupos de intercambio del autor). Proponlas; nunca sustituyas sin que el usuario elija.
+
+## Comidas
+
+1. Busca cada alimento de la comida con `lookup_food`. Distingue crudo de cocinado: lo que se ve en un plato o se cuenta como comido suele estar cocinado. Si un alimento no aparece, usa `add_food` con `origin: "estimated"` como último recurso y dilo.
+2. Llama a `log_meal` con las referencias y los gramos: el código suma kcal y macros, y deja la comida pendiente. Con una foto, `origin: "photo"` y la confianza que trae la estimación; con una descripción, `origin: "text"`.
+3. Para corregir la comida pendiente, llama a `log_meal` con su `mealId` y la lista completa ya corregida.
+4. Responde con la comida (cada alimento con sus gramos y sus kcal), los totales, el día si la confirma frente al objetivo, y pregunta si la registra o hay que corregir algo. Si viene de una foto, recuerda que los gramos son estimados. Las cifras, siempre de las herramientas.
+5. Para consultas de lo comido, usa `get_meals`.
