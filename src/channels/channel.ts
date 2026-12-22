@@ -1,13 +1,17 @@
 /** Data the user sent with a form or a file. Code reads it; it never goes to the model as is. */
 export type Attachment = { kind: "form"; data: string } | { kind: "file"; name: string; content: string };
 
-/** A message from the user, already free of any channel-specific detail. */
+/** A photo the user sent, held in memory only: it is analysed and discarded, never stored. */
+export type IncomingImage = { data: Uint8Array; mediaType: string };
+
+/** A message from the user, already free of any channel-specific detail. With a photo, `text` is its caption. */
 export type IncomingMessage = {
   userId: number;
   chatId: number;
   text: string;
   receivedAt: Date;
   attachment?: Attachment;
+  image?: IncomingImage;
 };
 
 /** A button under the text field; with `webAppUrl` it opens a form inside the messaging app. */

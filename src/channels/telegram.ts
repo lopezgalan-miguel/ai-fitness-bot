@@ -3,10 +3,25 @@ import type { Logger } from "../logger.ts";
 import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, type OutgoingMessage } from "./channel.ts";
 import { splitMessage } from "./split.ts";
 
-export const NON_TEXT_REPLY = "Por ahora solo entiendo mensajes de texto.";
+export const NON_TEXT_REPLY = "Por ahora entiendo mensajes de texto y fotos.";
 export const FILE_REFUSED_REPLY = "Solo puedo leer archivos .txt pequeños, como el formulario del perfil.";
 
 export const FILE_DOWNLOAD_FAILED_REPLY = "No he podido descargar el archivo; vuelve a enviarlo en un momento.";
+export const PHOTO_DOWNLOAD_FAILED_REPLY = "No he podido descargar la foto; vuelve a enviarla en un momento.";
+
+/**
+ * The biggest side of the photo size sent to the vision model: larger images are scaled down by the
+ * providers anyway, so a bigger download only costs time.
+ */
+const MAX_PHOTO_SIDE = 1600;
+
+type PhotoSize = { file_id: string; width: number; height: number };
+
+/** The largest size whose longer side fits MAX_PHOTO_SIDE; if none fits, the smallest. Sizes come smallest first. */
+export function pickPhotoSize<T extends PhotoSize>(sizes: readonly T[]): T | undefined {
+  const fitting = sizes.filter((size) => Math.max(size.width, size.height) <= MAX_PHOTO_SIDE);
+  return fitting.at(-1) ?? sizes[0];
+}
 
 /** A filled profile form is about 2 KB; anything far bigger is not one. */
 const MAX_TEXT_FILE_BYTES = 20_000;
@@ -23,6 +38,8 @@ export type TelegramChannelOptions = {
   onPoll?: () => void;
   /** Downloads a file Telegram holds, by its `file_path`; replaceable in tests. */
   downloadFile?: (filePath: string) => Promise<string>;
+  /** The same, as bytes: for photos. */
+  downloadBinary?: (filePath: string) => Promise<Uint8Array>;
 };
 
 /** Logs a failed update with the error's name and description only, never user content. */
@@ -52,20 +69,21 @@ export class TelegramChannel implements Channel {
   readonly bot: Bot;
   private readonly logger: Logger;
   private readonly downloadFile: (filePath: string) => Promise<string>;
+  private readonly downloadBinary: (filePath: string) => Promise<Uint8Array>;
   private installed = false;
 
-  constructor({ token, allowedUserId, logger, botConfig, onPoll, downloadFile }: TelegramChannelOptions) {
+  constructor({ token, allowedUserId, logger, botConfig, onPoll, downloadFile, downloadBinary }: TelegramChannelOptions) {
     this.logger = logger;
     this.bot = new Bot(token, botConfig);
-    this.downloadFile =
-      downloadFile ??
-      (async (filePath) => {
-        const response = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, {
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!response.ok) throw new Error(`Descarga fallida (${response.status})`);
-        return response.text();
+    const download = async (filePath: string) => {
+      const response = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, {
+        signal: AbortSignal.timeout(15_000),
       });
+      if (!response.ok) throw new Error(`Descarga fallida (${response.status})`);
+      return response;
+    };
+    this.downloadFile = downloadFile ?? (async (filePath) => (await download(filePath)).text());
+    this.downloadBinary = downloadBinary ?? (async (filePath) => new Uint8Array(await (await download(filePath)).arrayBuffer()));
 
     if (onPoll) {
       this.bot.api.config.use(async (prev, method, payload, signal) => {
@@ -165,6 +183,24 @@ export class TelegramChannel implements Channel {
         return;
       }
       await run(ctx, { ...base(ctx), text: "", attachment: { kind: "file", name: doc.file_name ?? "archivo.txt", content } });
+    });
+
+    // A photo goes to the handler in memory, with its caption as text; it is never written to disk.
+    this.bot.on("message:photo", async (ctx) => {
+      const size = pickPhotoSize(ctx.message.photo);
+      let data: Uint8Array;
+      try {
+        if (size === undefined) throw new Error("Sin tamaños");
+        const file = await ctx.api.getFile(size.file_id);
+        if (file.file_path === undefined) throw new Error("Sin file_path");
+        data = await this.downloadBinary(file.file_path);
+      } catch (error) {
+        this.logger.error("photo_download_failed", { error: error instanceof Error ? error.name : typeof error });
+        await ctx.reply(PHOTO_DOWNLOAD_FAILED_REPLY);
+        return;
+      }
+      // Telegram re-encodes every photo it receives as JPEG.
+      await run(ctx, { ...base(ctx), text: ctx.message.caption ?? "", image: { data, mediaType: "image/jpeg" } });
     });
 
     this.bot.on("message", (ctx) => ctx.reply(NON_TEXT_REPLY));
