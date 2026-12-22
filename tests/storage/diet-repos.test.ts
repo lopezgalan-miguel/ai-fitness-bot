@@ -36,6 +36,25 @@ describe("FoodsRepo", () => {
     expect(repo.getByRef("off:3017624010701")).toMatchObject({ source: "off", quantityG: 400 });
   });
 
+  it("keeps the weight of one piece: from the seed, from the user and from USDA once checked", () => {
+    const repo = new FoodsRepo(openDatabase(":memory:"), USER_ID);
+    repo.upsertSeed([{ name: "Huevo", aliases: [], per100g, unitWeightG: 55 }]);
+    expect(repo.findOwn("huevo")[0]?.unitWeightG).toBe(55);
+    repo.saveOwn({ name: "Plátano", per100g, origin: "user", unitWeightG: 120 });
+    expect(repo.findOwn("plátano")[0]?.unitWeightG).toBe(120);
+    repo.saveOwn({ name: "Arroz", per100g, origin: "user" });
+    expect(repo.findOwn("arroz")[0]?.unitWeightG).toBeNull();
+
+    repo.saveUsda([{ fdcId: 171287, name: "Egg, whole, raw, fresh", per100g }, { fdcId: 169756, name: "Rice, white", per100g }]);
+    expect(repo.usdaWithoutUnitCheck()).toEqual([169756, 171287]);
+    expect(repo.usdaWithoutUnitCheck([169756])).toEqual([169756]);
+    repo.saveUsdaUnitWeight(171287, 44);
+    repo.saveUsdaUnitWeight(169756, null);
+    expect(repo.usdaWithoutUnitCheck()).toEqual([]);
+    expect(repo.getByRef("usda:171287")?.unitWeightG).toBe(44);
+    expect(repo.getByRef("usda:169756")?.unitWeightG).toBeNull();
+  });
+
   it("keeps users apart", () => {
     const db = openDatabase(":memory:");
     new FoodsRepo(db, USER_ID).upsertSeed([{ name: "Arroz", aliases: [], per100g }]);

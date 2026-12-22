@@ -43,6 +43,8 @@
       "upperBodyIncrementKg": null,
       "_lowerBodyIncrementKg": "Un solo valor: kg que se suben en un ejercicio de tren inferior, cuyo grupo principal es glúteos, cuádriceps, isquiotibiales o gemelos (mayor que 0, hasta 40).",
       "lowerBodyIncrementKg": null,
+      "_dumbbellIncrementKg": "Opcional, un solo valor: kg que sube cada mancuerna en un ejercicio con mancuernas, el salto entre las mancuernas del gimnasio (mayor que 0, hasta 10). Sin él, un ejercicio con mancuernas sube como los demás de su tren. La carga sugerida cae siempre en un múltiplo del salto: con 2 kg, de 24 se pasa a 26, nunca a 26,5.",
+      "dumbbellIncrementKg": null,
       "_defaultRepRange": "Rango de repeticiones de un ejercicio que no está en la rutina activa: enteros entre 1 y 50, con min no mayor que max.",
       "defaultRepRange": { "min": null, "max": null }
     },

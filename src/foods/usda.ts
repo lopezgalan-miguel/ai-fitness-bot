@@ -25,8 +25,41 @@ const searchSchema = z.looseObject({
   ),
 });
 
+const FOOD_URL = "https://api.nal.usda.gov/fdc/v1/food";
+
+const portionSchema = z.looseObject({
+  amount: z.number().optional(),
+  modifier: z.string().optional(),
+  portionDescription: z.string().optional(),
+  gramWeight: z.number().optional(),
+});
+const foodSchema = z.looseObject({ foodPortions: z.array(portionSchema).default([]) });
+
 export type UsdaFood = { fdcId: number; name: string; per100g: Per100g };
-export type UsdaClient = { search(query: string): Promise<{ ok: true; foods: UsdaFood[] } | { ok: false; error: string }> };
+export type UsdaClient = {
+  search(query: string): Promise<{ ok: true; foods: UsdaFood[] } | { ok: false; error: string }>;
+  /** Grams of one piece of the food, from its portions; null when it is not counted by pieces. */
+  unitWeight(fdcId: number): Promise<{ ok: true; unitWeightG: number | null } | { ok: false; error: string }>;
+};
+
+// A piece is a portion of one sized unit ("medium", "croissant, large"), never a measure.
+const MEASURES = /\b(cups?|oz|ounces?|tbsp|tsp|tablespoons?|teaspoons?|servings?|slices?|fl|pats?|lb|grams?|g)\b/;
+const SIZES = ["medium", "large", "small"];
+
+/** The weight of one piece among a food's portions: a medium one if there is, else large, else small. */
+export function pieceWeight(portions: z.infer<typeof portionSchema>[]): number | null {
+  const pieces = portions.flatMap((portion) => {
+    const label = (portion.modifier ?? portion.portionDescription ?? "").toLowerCase();
+    const grams = portion.gramWeight;
+    if ((portion.amount ?? 1) !== 1 || grams === undefined || grams <= 0 || MEASURES.test(label)) return [];
+    return [{ label: label.replace(/\bextra[ -](small|large)\b/g, "extra"), grams }];
+  });
+  for (const size of SIZES) {
+    const found = pieces.find((piece) => new RegExp(`\\b${size}\\b`).test(piece.label));
+    if (found !== undefined) return found.grams;
+  }
+  return null;
+}
 
 function per100g(nutrients: z.infer<typeof nutrientSchema>[]): Per100g | null {
   const valueOf = (numbers: string[]) => {
@@ -65,6 +98,15 @@ export function createUsdaClient(opts: {
         return values === null ? [] : [{ fdcId: food.fdcId, name: food.description, per100g: values }];
       });
       return { ok: true, foods };
+    },
+    async unitWeight(fdcId) {
+      if (!limiter.tryTake()) return { ok: false, error: "USDA: alcanzado el límite de consultas por hora; prueba más tarde." };
+      const params = new URLSearchParams({ api_key: opts.apiKey });
+      const response = await getJson(fetch, `${FOOD_URL}/${fdcId}?${params}`, "USDA");
+      if (!response.ok) return response;
+      const parsed = foodSchema.safeParse(response.body);
+      if (!parsed.success) return { ok: false, error: "USDA devolvió una respuesta inesperada." };
+      return { ok: true, unitWeightG: pieceWeight(parsed.data.foodPortions) };
     },
   };
 }

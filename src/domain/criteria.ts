@@ -73,6 +73,8 @@ export const criteriaSchema = z.object({
         upperBodyIncrementKg: z.number().positive().max(20),
         /** Load added to a lower body exercise (glutes, quads, hamstrings, calves), in kg. */
         lowerBodyIncrementKg: z.number().positive().max(40),
+        /** Optional: load added to a dumbbell exercise, per dumbbell, in kg (the step of the dumbbell rack). */
+        dumbbellIncrementKg: z.number().positive().max(10).optional(),
         /** Rep range for an exercise that is not in the active routine. */
         defaultRepRange: z
           .object({ min: reps, max: reps })

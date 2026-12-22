@@ -1,5 +1,5 @@
 import type { StoredDietPlan } from "../../agents/dietitian/tools/index.ts";
-import { dailyTotals, itemTotals, type ShoppingSection, type Totals } from "../../domain/diet.ts";
+import { approxUnits, dailyTotals, itemTotals, type ShoppingSection, type Totals } from "../../domain/diet.ts";
 import type { Food } from "../../domain/foods.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { PlanShopping } from "../../foods/shopping.ts";
@@ -35,14 +35,17 @@ const grams = (value: number) => formatNumber(value, 1);
 const totalCells = (t: Totals) => [kcal(t.kcal), grams(t.proteinG), grams(t.carbsG), grams(t.fatG)];
 
 const MENU_COLUMNS: PdfColumn[] = [
-  { header: "Comida", width: 16 },
-  { header: "Alimento", width: 32 },
-  { header: "Cantidad", width: 12, align: "right" },
+  { header: "Comida", width: 14 },
+  { header: "Alimento", width: 30 },
+  { header: "Cantidad", width: 16, align: "right" },
   { header: "kcal", width: 10, align: "right" },
   { header: "Prot. (g)", width: 10, align: "right" },
   { header: "Hid. (g)", width: 10, align: "right" },
   { header: "Grasa (g)", width: 10, align: "right" },
 ];
+
+/** Grams with the pieces of a food sold by units next to them: «110 g (2 ud.)». */
+const withUnits = (grams: string, units: number | null) => (units === null ? grams : `${grams} (${units} ud.)`);
 
 function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null): PdfBlock[] {
   if (shopping === null || shopping.sections.length === 0) {
@@ -67,7 +70,7 @@ function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null)
     ...sections.map((section): PdfBlock => ({
       kind: "checklist",
       title: section.section,
-      items: section.items.map((item) => ({ label: item.name, detail: formatGrams(item.grams) })),
+      items: section.items.map((item) => ({ label: item.name, detail: withUnits(formatGrams(item.grams), item.units ?? null) })),
     })),
     ...costBlocks(sections, cost, budget),
   ];
@@ -109,7 +112,8 @@ export function buildDietDocument(data: DietPdfData): PdfDocumentModel {
         const food = foods.get(item.food);
         const name = food?.name ?? `${item.food} (desconocido)`;
         const values = food === undefined ? [DASH, DASH, DASH, DASH] : totalCells(itemTotals(food, item.grams));
-        return { cells: [j === 0 ? meal.name : "", name, formatGrams(item.grams), ...values] };
+        const grams = withUnits(formatGrams(item.grams), food === undefined ? null : approxUnits(item.grams, food.unitWeightG));
+        return { cells: [j === 0 ? meal.name : "", name, grams, ...values] };
       }),
     );
     const dayTotals = totals.days[i]!.totals;

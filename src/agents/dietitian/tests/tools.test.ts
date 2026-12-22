@@ -214,6 +214,12 @@ describe("plan tools", () => {
     expect(addFood(deps, { name: "x", per100g: { kcal: 5000, proteinG: 0, carbsG: 0, fatG: 0 }, origin: "user" })).toMatchObject({ ok: false });
   });
 
+  it("keeps the weight of one piece when the user gives it, so the menu and the list count pieces", () => {
+    const { deps } = dietFixture();
+    const added = addFood(deps, { name: "Huevo campero", per100g: { kcal: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5 }, unitWeightG: 60, origin: "user" });
+    expect(added).toMatchObject({ ok: true, food: { name: "Huevo campero", unitWeightG: 60 } });
+  });
+
   it("never lets a model estimate replace a food the author or the user gave", () => {
     const { deps } = dietFixture();
     const estimate = { name: "mezcla de prueba", per100g: { kcal: 999 / 2, proteinG: 1, carbsG: 1, fatG: 1 }, origin: "estimated" };

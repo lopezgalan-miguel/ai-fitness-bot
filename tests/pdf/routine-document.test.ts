@@ -71,6 +71,13 @@ describe("buildRoutineDocument", () => {
     expect(sets.rows.map((r) => r.cells)).toEqual([["Pecho", "4"], ["Hombros", "3"], ["Cuádriceps", "5"]]);
   });
 
+  it("puts the routine's general notes first, before the sessions, so they never trail alone on the last page", () => {
+    expect(build().sections.map((s) => s.title)).toEqual(["Notas", "Sesiones", "Progresión", "Series semanales por grupo muscular"]);
+    const plan = structuredClone(ROUTINE);
+    delete plan.notes;
+    expect(build({ plan: routineStoredPlan({ plan }) }).sections.map((s) => s.title)).not.toContain("Notas");
+  });
+
   it("a routine in rotation says so, with its sessions a week, and numbers its days", () => {
     const plan = { ...structuredClone(ROUTINE), sessionsPerWeek: 4 };
     for (const day of plan.days) delete day.weekday;

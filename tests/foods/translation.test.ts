@@ -40,6 +40,9 @@ let net: ReturnType<typeof fakeFetch>;
 let lines: string[];
 const entries = () => lines.map((l) => JSON.parse(l));
 
+// Searches only: reading the portions of a USDA food (its weight of one piece) is another request.
+const searchCalls = () => net.calls.filter((call) => !/\/fdc\/v1\/food\//.test(call.url));
+
 beforeEach(() => {
   foods = new FoodsRepo(openDatabase(":memory:"), USER_ID);
   net = fakeFetch([{ match: /nal\.usda\.gov/, body: usdaBody }]);
@@ -76,7 +79,7 @@ describe("USDA names in Spanish", () => {
     // A repeated lookup reads the cache: no API call, no model call.
     const again = await lookupWith(model).lookup({ name: "pechuga de pollo", englishQuery: "chicken breast raw" });
     expect(again).toMatchObject({ from: "cache", candidates: [{ name: "Pechuga de pollo cruda" }, { name: "Pechuga de pollo asada" }] });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
@@ -87,7 +90,7 @@ describe("USDA names in Spanish", () => {
     const model = scriptedModel([json({ names: [{ id: 1, name: "Pechuga de pollo cruda" }] })]);
     const result = await lookupWith(model).lookup({ name: "pollo", englishQuery: "chicken breast raw" });
     expect(result).toMatchObject({ from: "cache", candidates: [{ name: "Pechuga de pollo cruda" }] });
-    expect(net.calls).toHaveLength(0);
+    expect(searchCalls()).toHaveLength(0);
     // Also through the Spanish name remembered for the search.
     foods.saveUsda([{ fdcId: 171140, name: CHICKEN_COOKED, per100g }]);
     foods.saveNameRefs("pollo asado", ["usda:171140"]);
@@ -104,7 +107,7 @@ describe("USDA names in Spanish", () => {
     const model = scriptedModel([json({ names: [{ id: 1, name: "Pechuga de pollo cruda" }, { id: 2, name: "Pechuga de pollo asada" }] })]);
     const retried = await lookupWith(model).lookup({ name: "pechuga de pollo", englishQuery: "chicken breast raw" });
     expect(retried).toMatchObject({ from: "cache", candidates: [{ name: "Pechuga de pollo cruda" }, { name: "Pechuga de pollo asada" }] });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("an invalid answer or a missing name also falls back to English, and only what is missing is retried", async () => {

@@ -8,7 +8,8 @@
     "exchangeGroup": "Grupo de intercambio (opcional): solo los alimentos del mismo grupo se proponen como alternativa.",
     "shopSection": "Sección de la tienda para la lista de la compra (opcional).",
     "cookedFrom": "Solo para alimentos cocinados: { \"food\": nombre del alimento crudo de esta lista, \"yield\": gramos cocinados por gramo crudo }.",
-    "openPricesCategory": "Categoría de Open Prices para buscar precio si no pones pricePerKg, por ejemplo en:bananas (opcional)."
+    "openPricesCategory": "Categoría de Open Prices para buscar precio si no pones pricePerKg, por ejemplo en:bananas (opcional).",
+    "unitWeightG": "Gramos de una pieza, para un alimento que se cuenta por unidades: un huevo, una pieza de fruta (opcional). El menú y la lista de la compra muestran las unidades junto a los gramos."
   },
   "foods": []
 }

@@ -303,6 +303,8 @@ const addFoodSchema = z
     aliases: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
     per100g: per100gSchema,
     pricePerKg: z.number().positive().max(1000).optional(),
+    /** Grams of one piece, when the user gives it (an egg, a piece of fruit). */
+    unitWeightG: z.number().positive().max(2000).optional(),
     origin: z.enum(["user", "estimated"]),
   })
   .strict();
@@ -390,6 +392,7 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
         aliases: z.array(z.string()).optional(),
         per100g: z.object({ kcal: z.number(), proteinG: z.number(), carbsG: z.number(), fatG: z.number() }),
         pricePerKg: z.number().optional(),
+        unitWeightG: z.number().optional().describe("Gramos de una pieza, solo si el usuario lo dice (un huevo, una pieza de fruta)"),
         origin: z.string().describe("user o estimated"),
       }),
       execute: async (input) => addFood(deps, input),

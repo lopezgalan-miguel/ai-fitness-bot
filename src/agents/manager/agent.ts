@@ -274,13 +274,14 @@ export function createAgent(deps: AgentDeps): Agent {
 
       // If summarizing failed, the window still never exceeds the configured size.
       const history = startAtUserMessage(messages.unsummarized().slice(-historyMaxMessages));
+      const onboarding = onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null });
       const instructions = buildInstructions({
         knowledge,
         sections: [
           profileSection(profiles.get()),
           goalPhasesSection(goalPhases.get()),
           goalsSection(goals.listCurrent(), criteria !== null),
-          onboardingSection(onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null })),
+          onboardingSection(onboarding),
           planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
           ...(retired.length === 0
@@ -373,7 +374,10 @@ export function createAgent(deps: AgentDeps): Agent {
         .filter((r) => r.toolName === "activate_plan" && outputOf(r).ok === true)
         .map((r) => (r.output as { plan: { id: number } }).plan.id);
       // Without text from the manager, the reply is the specialist's own, so it keeps its label.
-      const speaker = only !== null && (reply === undefined || !managerActed) ? only.speaker : "manager";
+      // The injury questions are part of the interview: while it is pending, a reply the manager writes
+      // after asking the physio is the manager's (a generic diet or routine keeps its specialist's label).
+      const interviewing = !onboarding.complete && only?.speaker === "physio";
+      const speaker = only !== null && (reply === undefined || (!managerActed && !interviewing)) ? only.speaker : "manager";
       return {
         text: aboutInjury ? withProfessionalAdvice(final) : final,
         speaker,

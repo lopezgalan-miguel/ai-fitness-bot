@@ -14,9 +14,14 @@ const winAnsi = (byte: number) => (byte >= 0x80 && byte <= 0x9f ? WIN_ANSI_80[by
 export const compact = (text: string) => text.replace(/\s+/g, "");
 
 export function pdfText(pdf: Uint8Array): string {
+  return pdfPageTexts(pdf).join("\n");
+}
+
+/** The text of each content stream that draws text: with @react-pdf/renderer, one per page, in order. */
+export function pdfPageTexts(pdf: Uint8Array): string[] {
   const bytes = Buffer.from(pdf);
   const raw = bytes.toString("latin1");
-  const runs: string[] = [];
+  const pages: string[] = [];
   const streamStart = /stream\r?\n/g;
   for (let match = streamStart.exec(raw); match !== null; match = streamStart.exec(raw)) {
     const start = match.index + match[0].length;
@@ -27,10 +32,12 @@ export function pdfText(pdf: Uint8Array): string {
     } catch {
       continue;
     }
+    const runs: string[] = [];
     for (const tj of content.matchAll(/\[([^\]]*)\]\s*TJ/g)) {
       const hex = [...tj[1]!.matchAll(/<([0-9a-fA-F]*)>/g)].map((m) => m[1]).join("");
       runs.push([...Buffer.from(hex, "hex")].map(winAnsi).join(""));
     }
+    if (runs.length > 0) pages.push(runs.join("\n"));
   }
-  return runs.join("\n");
+  return pages;
 }

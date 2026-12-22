@@ -24,6 +24,9 @@ let foods: FoodsRepo;
 let net: ReturnType<typeof fakeFetch>;
 const logger = createLogger("error", () => {});
 
+// Searches only: reading the portions of a USDA food (its weight of one piece) is another request.
+const searchCalls = () => net.calls.filter((call) => !/\/fdc\/v1\/food\//.test(call.url));
+
 beforeEach(() => {
   foods = new FoodsRepo(openDatabase(":memory:"), USER_ID);
   net = fakeFetch([
@@ -45,7 +48,7 @@ describe("lookup_food order", () => {
     foods.upsertSeed([{ name: "Pechuga de pavo", aliases: ["pavo"], per100g: { kcal: 105, proteinG: 24, carbsG: 0, fatG: 1 } }]);
     const result = await lookupWith().lookup({ name: "pavo", englishQuery: "turkey breast raw" });
     expect(result).toMatchObject({ ok: true, from: "own", candidates: [{ name: "Pechuga de pavo" }] });
-    expect(net.calls).toHaveLength(0);
+    expect(searchCalls()).toHaveLength(0);
   });
 
   it("resolves a repeated food from the cache without calling the API again", async () => {
@@ -54,7 +57,7 @@ describe("lookup_food order", () => {
     const second = await lookup.lookup({ name: "pavo", englishQuery: "Turkey  breast raw" });
     expect(first).toMatchObject({ ok: true, from: "usda", candidates: [{ ref: "usda:42", per100g: { kcal: 114 } }] });
     expect(second).toMatchObject({ ok: true, from: "cache", candidates: [{ ref: "usda:42" }] });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("remembers the Spanish name: another English wording later does not call the API again", async () => {
@@ -62,21 +65,21 @@ describe("lookup_food order", () => {
     // After a restart, and with the model translating it differently.
     const again = await lookupWith().lookup({ name: "Pechuga de  PAVO", englishQuery: "raw turkey breast" });
     expect(again).toMatchObject({ ok: true, from: "cache", candidates: [{ ref: "usda:42", per100g: { kcal: 114 } }] });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("also remembers the Spanish name of a search already cached under its English wording", async () => {
     await lookupWith().lookup({ name: "pavo", englishQuery: "turkey breast raw" });
     await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "turkey breast raw" });
     expect(await lookupWith().lookup({ name: "pechuga de pavo", englishQuery: "breast of turkey" })).toMatchObject({ from: "cache" });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("does not remember a name that found nothing, so another wording can still find it", async () => {
     net = fakeFetch([{ match: /nal\.usda\.gov/, body: { foods: [] } }]);
     await lookupWith().lookup({ name: "pavo", englishQuery: "turky" });
     await lookupWith().lookup({ name: "pavo", englishQuery: "turkey breast raw" });
-    expect(net.calls).toHaveLength(2);
+    expect(searchCalls()).toHaveLength(2);
   });
 
   it("does not repeat a search that already found nothing", async () => {
@@ -84,7 +87,7 @@ describe("lookup_food order", () => {
     await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
     const again = await lookupWith().lookup({ name: "quinoa", englishQuery: "quinoa cooked" });
     expect(again).toMatchObject({ ok: true, candidates: [], note: expect.stringMatching(/add_food/) });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("a food the user dictates later wins over the remembered name", async () => {
@@ -101,7 +104,7 @@ describe("lookup_food order", () => {
       candidates: [{ ref: "off:8410000000001", name: "Yogur natural" }],
     });
     expect(await lookup.lookup({ name: "yogur", barcode: "8410000000001" })).toMatchObject({ from: "cache" });
-    expect(net.calls).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(1);
   });
 
   it("says what to do when nothing is found or a source is not configured", async () => {
