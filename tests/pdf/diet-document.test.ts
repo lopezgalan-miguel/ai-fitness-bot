@@ -49,7 +49,7 @@ describe("buildDietDocument", () => {
     // A fictitious 150 g chicken breast as one piece: 300 g a day are 2; 2100 g a week are 14.
     const foods = new Map(FOODS).set(chicken.ref, { ...chicken, unitWeightG: 150 });
     const sections = buildShoppingList(DIET, foods, (name) => [...foods.values()].find((f) => f.name === name) ?? null);
-    const doc = build({ foods, shopping: { sections, cost: estimateCost(sections, new Map()) } });
+    const doc = build({ foods, shopping: { sections, cost: estimateCost(sections, new Map()), webPrices: [] } });
     const monday = tables(section(doc, "Menú semanal").blocks)[0]!;
     expect(monday.rows[1]!.cells.slice(1, 3)).toEqual(["Pechuga de pollo", "300 g (2 ud.)"]);
     expect(monday.rows[0]!.cells[2]).toBe("250 g");
@@ -86,6 +86,18 @@ describe("buildDietDocument", () => {
     const lines = texts(section(build(), "Lista de la compra").blocks);
     expect(lines).toContain(`Coste aproximado de la semana: ${cost.totalEur.toFixed(2).replace(".", ",")} € (presupuesto: 60 €).`);
     expect(lines).toContain("Sin precio, fuera del coste: Aceite de oliva.");
+  });
+
+  it("names the foods whose price is an estimate from the web, with the site it comes from", () => {
+    const webPrices = [
+      { name: "Arroz blanco", url: "https://www.ejemplo.es/arroz?id=1" },
+      { name: "Aceite de oliva", url: "https://tienda.example.com/aceite" },
+    ];
+    const lines = (shopping: ReturnType<typeof dietShopping>) => texts(section(build({ shopping }), "Lista de la compra").blocks).join("\n");
+    expect(lines({ ...dietShopping(), webPrices })).toContain(
+      "Precios estimados de internet: Arroz blanco (ejemplo.es), Aceite de oliva (tienda.example.com).",
+    );
+    expect(lines(dietShopping())).not.toContain("internet");
   });
 
   it("does not state a cost of 0 € when no food has a price: it says the cost cannot be computed yet", () => {

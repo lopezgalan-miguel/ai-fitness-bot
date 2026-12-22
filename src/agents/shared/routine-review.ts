@@ -4,6 +4,7 @@ import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { PhysioReview } from "../physio/agent.ts";
 import type { TrainerAnswer } from "../trainer/agent.ts";
+import { mergeSources } from "./web-search.ts";
 import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
 
 /** At most three reviews of the physio, and so two corrections of the trainer. */
@@ -72,6 +73,8 @@ export async function askTrainerWithReview(
 
   const loop = [first.draftPlanId];
   let answer = first;
+  /** A correction changes only the flagged exercises: the pages of every answer stand behind the routine. */
+  let webSources = first.webSources;
   let draftId = first.draftPlanId;
   let concerns: RoutineConcern[] = [];
   let rounds = 0;
@@ -103,6 +106,7 @@ export async function askTrainerWithReview(
       if (corrected.draftPlanId === null || corrected.draftPlanId === draftId) break;
       loop.push(corrected.draftPlanId);
       answer = corrected;
+      webSources = mergeSources([webSources, corrected.webSources]);
       draftId = corrected.draftPlanId;
     }
     if (concerns.length > 0) {
@@ -125,7 +129,13 @@ export async function askTrainerWithReview(
   }
   for (const id of loop) if (id !== pending) deps.plans.archiveDraft(id);
   log(cautions.length > 0 ? "caution" : "ok");
-  return { ...answer, draftPlanId: pending, injuryRelated: true, review: { rounds, cautions } };
+  return {
+    ...answer,
+    draftPlanId: pending,
+    injuryRelated: true,
+    review: { rounds, cautions },
+    ...(webSources === undefined ? {} : { webSources }),
+  };
 }
 
 function contentOf(plans: PlansRepo, id: number): { content: StoredRoutinePlan; reason: string } {

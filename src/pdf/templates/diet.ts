@@ -47,6 +47,9 @@ const MENU_COLUMNS: PdfColumn[] = [
 /** Grams with the pieces of a food sold by units next to them: «110 g (2 ud.)». */
 const withUnits = (grams: string, units: number | null) => (units === null ? grams : `${grams} (${units} ud.)`);
 
+/** The site of a web price: the whole address, which the dietitian gives, does not fit in a line. */
+const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
+
 function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null): PdfBlock[] {
   if (shopping === null || shopping.sections.length === 0) {
     return [
@@ -59,7 +62,7 @@ function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null)
       },
     ];
   }
-  const { sections, cost } = shopping;
+  const { sections, cost, webPrices } = shopping;
   const budget = budgetEur === null ? "" : ` (presupuesto: ${formatEur(budgetEur)})`;
   return [
     {
@@ -73,6 +76,15 @@ function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null)
       items: section.items.map((item) => ({ label: item.name, detail: withUnits(formatGrams(item.grams), item.units ?? null) })),
     })),
     ...costBlocks(sections, cost, budget),
+    ...(webPrices.length === 0
+      ? []
+      : [
+          {
+            kind: "paragraph" as const,
+            style: "muted" as const,
+            text: `Precios estimados de internet: ${webPrices.map(({ name, url }) => `${name} (${siteOf(url)})`).join(", ")}.`,
+          },
+        ]),
   ];
 }
 

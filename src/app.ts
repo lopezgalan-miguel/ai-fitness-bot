@@ -13,6 +13,7 @@ import { loadFoodsSeed } from "./domain/foods.ts";
 import { loadExercisesSeed } from "./domain/training.ts";
 import { createLookup } from "./foods/lookup.ts";
 import { createOffClient } from "./foods/off.ts";
+import { createBraveSearchSource } from "./web/brave.ts";
 import { createOpenPricesSource, createPriceResolver } from "./foods/prices.ts";
 import { translateCachedUsdaFoods } from "./foods/translation.ts";
 import { fillCachedUsdaUnitWeights } from "./foods/units.ts";
@@ -23,6 +24,7 @@ import { createPdfService } from "./pdf/service.ts";
 import { DocumentsRepo } from "./storage/repos/documents-repo.ts";
 import { openDatabase } from "./storage/db.ts";
 import { ExercisesRepo } from "./storage/repos/exercises-repo.ts";
+import { FoodPricesRepo } from "./storage/repos/food-prices-repo.ts";
 import { FoodsRepo } from "./storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "./storage/repos/goals-repo.ts";
@@ -115,7 +117,11 @@ export function createCoach(opts: {
   const off = config.offUserAgent === null ? null : createOffClient({ userAgent: config.offUserAgent });
   const priceSource = config.offUserAgent === null ? null : createOpenPricesSource({ userAgent: config.offUserAgent });
   logger.info("food_sources", { usda: usda !== null, openFoodFacts: off !== null, openPrices: priceSource !== null });
-  const prices = createPriceResolver({ prices: new PricesRepo(db, userId), source: priceSource });
+  const foodPrices = new FoodPricesRepo(db, userId);
+  const prices = createPriceResolver({ prices: new PricesRepo(db, userId), saved: foodPrices, source: priceSource });
+  // Only the specialists search the web, and none of them without the key.
+  const webSearch = config.braveSearchApiKey === null ? null : createBraveSearchSource({ apiKey: config.braveSearchApiKey });
+  logger.info("web_search", { enabled: webSearch !== null });
   // USDA names are shown in Spanish. Cached foods without one are translated in the background:
   // the start does not wait for it, and a failure only leaves those names in English until next time.
   const translator = createTranslator({ model: resolveModel(config.models.translator), logger });
@@ -135,6 +141,8 @@ export function createCoach(opts: {
     meals,
     lookup: createLookup({ foods, usda, off, translator, logger }),
     prices,
+    foodPrices,
+    webSearch,
     criteria,
     logger,
     timezone: config.timezone,
@@ -152,6 +160,7 @@ export function createCoach(opts: {
     exercises,
     workouts,
     injuries,
+    webSearch,
     criteria,
     logger,
     timezone: config.timezone,
@@ -166,6 +175,7 @@ export function createCoach(opts: {
     plans,
     exercises,
     injuries,
+    webSearch,
     logger,
     timezone: config.timezone,
     now: () => new Date(),

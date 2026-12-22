@@ -41,6 +41,7 @@ import {
   type Suggestion,
 } from "../../../domain/training.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
+import type { WebSearchSource } from "../../../web/search.ts";
 import type { Logger } from "../../../logger.ts";
 import type { ExercisesRepo, StoredExercise } from "../../../storage/repos/exercises-repo.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
@@ -52,6 +53,8 @@ import type { SetInput, WorkoutsRepo } from "../../../storage/repos/workouts-rep
 import type { ToolResult } from "../../shared/types.ts";
 
 export type TrainerToolDeps = {
+  /** Web search, null without a key: required so that the app cannot forget to connect it. */
+  webSearch: WebSearchSource | null;
   profiles: ProfileRepo;
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;

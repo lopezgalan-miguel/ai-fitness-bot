@@ -11,11 +11,14 @@ import {
 } from "../../../domain/diet.ts";
 import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
 import { calculateRequirements, type NutritionChoice, type NutritionSettings } from "../../../domain/nutrition.ts";
+import { missingNutrition, missingPrice, toPer100g, toPricePerKg } from "../../../domain/web-facts.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
 import { planFoods, planShopping, type PlanShopping } from "../../../foods/shopping.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
+import type { WebSearchSource } from "../../../web/search.ts";
 import type { Logger } from "../../../logger.ts";
+import type { FoodPricesRepo } from "../../../storage/repos/food-prices-repo.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -23,9 +26,12 @@ import type { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
+import { webSearchTools, type WebSession } from "../../shared/web-search.ts";
 import { mealTools } from "./meals.ts";
 
 export type DietitianToolDeps = {
+  /** Web search, null without a key: required so that the app cannot forget to connect it. */
+  webSearch: WebSearchSource | null;
   profiles: ProfileRepo;
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
@@ -35,6 +41,10 @@ export type DietitianToolDeps = {
   meals: MealsRepo;
   lookup: FoodLookup;
   prices: PriceResolver;
+  /** Prices saved by chat: the user's, and estimates from the web. */
+  foodPrices: FoodPricesRepo;
+  /** The web search of the request in course; none without a search key. */
+  web?: WebSession | null;
   /** null while config/criteria.json is missing or invalid. */
   criteria: Criteria | null;
   logger: Logger;
@@ -139,7 +149,15 @@ const foodsOf = (deps: DietitianToolDeps, plan: DietPlan) => planFoods(deps.food
 const shoppingAndCost = (deps: DietitianToolDeps, plan: DietPlan, foods: Map<string, Food>) => planShopping(deps, plan, foods);
 
 export type SavePlanResult =
-  | { ok: true; planId: number; version: number; cost: PlanShopping["cost"]; budgetEur: number | null; generic: boolean }
+  | {
+      ok: true;
+      planId: number;
+      version: number;
+      cost: PlanShopping["cost"];
+      webPrices: PlanShopping["webPrices"];
+      budgetEur: number | null;
+      generic: boolean;
+    }
   | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; cost?: PlanShopping["cost"] };
 
 /**
@@ -201,7 +219,7 @@ export async function savePlan(
         "tolerance",
       );
     }
-    const { cost } = await shoppingAndCost(deps, plan, foods);
+    const { cost, webPrices } = await shoppingAndCost(deps, plan, foods);
     const budgetEur = deps.profiles.get()?.weeklyFoodBudgetEur ?? null;
     if (budgetEur !== null && cost.totalEur > budgetEur) {
       return log(
@@ -229,7 +247,7 @@ export async function savePlan(
     };
     const { id, version } = deps.plans.saveDraft("diet", content, reason, deps.now());
     onDraftSaved?.(id);
-    return log({ ok: true, planId: id, version, cost, budgetEur, generic });
+    return log({ ok: true, planId: id, version, cost, webPrices, budgetEur, generic });
   } catch (error) {
     return failed(deps, "save_plan", error, "No se pudo guardar el plan.");
   }
@@ -262,8 +280,8 @@ export async function buildShoppingListTool(deps: DietitianToolDeps, input: { pl
     const stored = pickPlan(deps, input.planId);
     if (stored === null) return logged(deps, "build_shopping_list", { ok: false, error: "No hay ningún plan de dieta." });
     const { plan } = stored.content as StoredDietPlan;
-    const { sections, cost } = await shoppingAndCost(deps, plan, foodsOf(deps, plan));
-    return logged(deps, "build_shopping_list", { ok: true as const, planId: stored.id, sections, cost, approximate: true as const });
+    const { sections, cost, webPrices } = await shoppingAndCost(deps, plan, foodsOf(deps, plan));
+    return logged(deps, "build_shopping_list", { ok: true as const, planId: stored.id, sections, cost, webPrices, approximate: true as const });
   } catch (error) {
     return failed(deps, "build_shopping_list", error, "No se pudo preparar la lista de la compra.");
   }
@@ -293,7 +311,11 @@ export async function findAlternativesTool(deps: DietitianToolDeps, input: { foo
     for (const alternative of alternatives) {
       const food = deps.foods.getByRef(alternative.ref);
       const price = food === null ? null : await deps.prices.priceOf(food);
-      withPrices.push({ ...alternative, pricePerKg: price?.pricePerKg ?? null });
+      withPrices.push({
+        ...alternative,
+        pricePerKg: price?.pricePerKg ?? null,
+        ...(price?.sourceUrl === undefined ? {} : { priceSourceUrl: price.sourceUrl }),
+      });
     }
     return logged(deps, "find_alternatives", { ok: true as const, alternatives: withPrices });
   } catch (error) {
@@ -301,35 +323,158 @@ export async function findAlternativesTool(deps: DietitianToolDeps, input: { foo
   }
 }
 
+const webNutritionSchema = z
+  .object({
+    sourceUrl: z.string(),
+    grams: z.number().positive().max(5000),
+    kcal: z.number().min(0),
+    proteinG: z.number().min(0),
+    carbsG: z.number().min(0),
+    fatG: z.number().min(0),
+  })
+  .strict();
+
 const addFoodSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     aliases: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
-    per100g: per100gSchema,
+    per100g: per100gSchema.optional(),
+    /** The figures as a page of search_web gives them: checked against its text and converted by code. */
+    web: webNutritionSchema.optional(),
     pricePerKg: z.number().positive().max(1000).optional(),
     /** Grams of one piece, when the user gives it (an egg, a piece of fruit). */
     unitWeightG: z.number().positive().max(2000).optional(),
     origin: z.enum(["user", "estimated"]),
   })
-  .strict();
+  .strict()
+  .refine((food) => (food.per100g === undefined) !== (food.web === undefined), "Indica per100g o web, uno de los dos")
+  .refine((food) => food.web === undefined || food.origin === "estimated", "Un dato de la web es siempre origin estimated")
+  .refine(
+    (food) => food.pricePerKg === undefined || food.origin === "user",
+    "pricePerKg solo si el precio lo da el usuario; uno de la web se guarda con save_price",
+  );
+
+/** The page of search_web a figure comes from: it must be a result of this request and contain every figure. */
+function webEvidence(deps: DietitianToolDeps, url: string, missingIn: (text: string) => string[]): { error: string } | null {
+  const page = deps.web?.find(url) ?? null;
+  if (page === null) return { error: "Esa URL no está entre los resultados de search_web de este encargo: usa la URL exacta de un resultado." };
+  const missing = missingIn(`${page.title} … ${page.snippet}`);
+  if (missing.length === 0) return null;
+  return {
+    error:
+      `El extracto de esa página no contiene: ${missing.join(", ")}. Copia las cifras tal como aparecen; si el extracto no ` +
+      "las trae, dilo y pide el dato al usuario.",
+  };
+}
+
+/** Refuses to save as the user's, after a search, figures that the user has not given. */
+function notFromUser(deps: DietitianToolDeps, figures: Record<string, number>): { error: string } | null {
+  const missing = deps.web?.notFromUser(figures) ?? [];
+  if (missing.length === 0) return null;
+  return {
+    error:
+      `La petición no trae: ${missing.join(", ")}. Solo es un dato del usuario si lo ha dado él; si lo has leído en ` +
+      "internet, guárdalo con su URL o pide el dato al usuario.",
+  };
+}
+
+/** The food whose price counts: a cooked food is bought as its raw food. */
+function boughtFood(deps: DietitianToolDeps, food: Food): Food {
+  return (food.rawFood === null ? undefined : deps.foods.findOwn(food.rawFood.name, 1)[0]) ?? food;
+}
 
 export function addFood(deps: DietitianToolDeps, input: unknown) {
   const parsed = addFoodSchema.safeParse(input);
   if (!parsed.success) return logged(deps, "add_food", { ok: false, error: `Alimento no válido. ${issuesOf(parsed.error)}` });
   try {
+    const { web, per100g: given, ...data } = parsed.data;
     // A model estimate fills a gap; it never replaces values the author or the user gave.
-    const key = foodKey(parsed.data.name);
-    const existing = deps.foods.findOwn(parsed.data.name).find((food) => foodKey(food.name) === key);
-    if (parsed.data.origin === "estimated" && existing !== undefined && existing.origin !== "estimated") {
+    const key = foodKey(data.name);
+    const existing = deps.foods.findOwn(data.name).find((food) => foodKey(food.name) === key);
+    if (data.origin === "estimated" && existing !== undefined && existing.origin !== "estimated") {
       return logged(deps, "add_food", {
         ok: false,
         error: `Ya existe «${existing.name}» con valores del autor o del usuario (${existing.ref}); usa esos.`,
       });
     }
-    const food = deps.foods.saveOwn(parsed.data, deps.now());
-    return logged(deps, "add_food", { ok: true as const, food }, { origin: parsed.data.origin });
+    if (data.origin === "estimated" && web === undefined && existing != null && existing.sourceUrl !== null) {
+      return logged(deps, "add_food", {
+        ok: false,
+        error: `Ya existe «${existing.name}» con valores de ${existing.sourceUrl} (${existing.ref}); usa esos.`,
+      });
+    }
+    const evidence =
+      web !== undefined
+        ? webEvidence(deps, web.sourceUrl, (text) => missingNutrition(text, web))
+        : data.origin === "user" && given !== undefined
+          ? notFromUser(deps, {
+              kcal: given.kcal,
+              proteínas: given.proteinG,
+              hidratos: given.carbsG,
+              grasas: given.fatG,
+              ...(data.pricePerKg === undefined ? {} : { precio: data.pricePerKg }),
+            })
+          : null;
+    if (evidence !== null) return logged(deps, "add_food", { ok: false, ...evidence });
+    const per100g = per100gSchema.safeParse(web === undefined ? given : toPer100g(web));
+    if (!per100g.success) return logged(deps, "add_food", { ok: false, error: `Valores por 100 g imposibles. ${issuesOf(per100g.error)}` });
+    const food = deps.foods.saveOwn(
+      { ...data, per100g: per100g.data, ...(web === undefined ? {} : { sourceUrl: web.sourceUrl }) },
+      deps.now(),
+    );
+    if (web !== undefined) deps.web?.markSaved(web.sourceUrl);
+    // The user's last price wins, whichever tool saved it.
+    if (data.pricePerKg !== undefined) deps.foodPrices.saveUser(boughtFood(deps, food).ref, data.pricePerKg, deps.now());
+    return logged(deps, "add_food", { ok: true as const, food }, { origin: data.origin, web: web !== undefined });
   } catch (error) {
     return failed(deps, "add_food", error, "No se pudo guardar el alimento.");
+  }
+}
+
+const savePriceSchema = z
+  .object({
+    food: z.string(),
+    priceEur: z.number().positive().max(1000),
+    amount: z.number().positive().max(50_000),
+    unit: z.enum(["g", "kg"]),
+    sourceUrl: z.string().optional(),
+  })
+  .strict();
+
+/** Saves what a food costs: the user's price or, with the page it was read on, an estimate from the web. */
+export function savePrice(deps: DietitianToolDeps, input: unknown) {
+  const parsed = savePriceSchema.safeParse(input);
+  if (!parsed.success) return logged(deps, "save_price", { ok: false, error: `Precio no válido. ${issuesOf(parsed.error)}` });
+  try {
+    const { food: ref, sourceUrl, ...price } = parsed.data;
+    const named = deps.foods.getByRef(ref);
+    if (named === null) return logged(deps, "save_price", { ok: false, error: `No conozco ${ref}: búscalo antes con lookup_food.` });
+    const food = boughtFood(deps, named);
+    const pricePerKg = toPricePerKg(price);
+    if (pricePerKg <= 0 || pricePerKg > 1000) {
+      return logged(deps, "save_price", { ok: false, error: `${pricePerKg} € por kilo no es un precio posible: revisa la cantidad.` });
+    }
+    if (sourceUrl === undefined) {
+      const unbacked = notFromUser(deps, { precio: price.priceEur });
+      if (unbacked !== null) return logged(deps, "save_price", { ok: false, ...unbacked });
+      deps.foodPrices.saveUser(food.ref, pricePerKg, deps.now());
+    } else {
+      const evidence = webEvidence(deps, sourceUrl, (text) => missingPrice(text, price));
+      if (evidence !== null) return logged(deps, "save_price", { ok: false, ...evidence });
+      if (!deps.foodPrices.saveWeb(food.ref, pricePerKg, sourceUrl, deps.now())) {
+        return logged(deps, "save_price", { ok: false, error: `«${food.name}» ya tiene un precio dado por el usuario: usa ese.` });
+      }
+      deps.web?.markSaved(sourceUrl);
+    }
+    const origin = sourceUrl === undefined ? ("user" as const) : ("web" as const);
+    return logged(
+      deps,
+      "save_price",
+      { ok: true as const, food: food.ref, name: food.name, pricePerKg, origin, sourceUrl: sourceUrl ?? null },
+      { origin },
+    );
+  } catch (error) {
+    return failed(deps, "save_price", error, "No se pudo guardar el precio.");
   }
 }
 
@@ -390,16 +535,42 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
     add_food: tool({
       description:
         "Guarda un alimento propio con sus valores por 100 g. origin 'user' si el dato lo da el usuario; 'estimated' " +
-        "solo como último recurso, cuando no hay otra fuente, y díselo al usuario.",
+        "solo como último recurso, cuando no hay otra fuente, y díselo al usuario. Si el dato sale de search_web, pasa web " +
+        "en lugar de per100g, con las cifras tal como aparecen en el extracto: el código las comprueba y las convierte a 100 g.",
       inputSchema: z.object({
         name: z.string(),
         aliases: z.array(z.string()).optional(),
-        per100g: z.object({ kcal: z.number(), proteinG: z.number(), carbsG: z.number(), fatG: z.number() }),
-        pricePerKg: z.number().optional(),
+        per100g: z.object({ kcal: z.number(), proteinG: z.number(), carbsG: z.number(), fatG: z.number() }).optional(),
+        web: z
+          .object({
+            sourceUrl: z.string().describe("URL exacta del resultado de search_web"),
+            grams: z.number().describe("Gramos a los que se refieren las cifras: 100, o los de la ración"),
+            kcal: z.number(),
+            proteinG: z.number(),
+            carbsG: z.number(),
+            fatG: z.number(),
+          })
+          .optional()
+          .describe("Solo para un dato de search_web, con origin estimated"),
+        pricePerKg: z.number().optional().describe("Solo si el precio lo da el usuario"),
         unitWeightG: z.number().optional().describe("Gramos de una pieza, solo si el usuario lo dice (un huevo, una pieza de fruta)"),
         origin: z.string().describe("user o estimated"),
       }),
       execute: async (input) => addFood(deps, input),
+    }),
+    save_price: tool({
+      description:
+        "Guarda lo que cuesta un alimento; el código calcula el precio por kilo. Sin sourceUrl, es un precio que da el " +
+        "usuario y manda sobre cualquier otro. Con sourceUrl, es un precio de search_web: se guarda como estimado, solo " +
+        "si el extracto contiene el precio en euros y la cantidad.",
+      inputSchema: z.object({
+        food: z.string().describe("Referencia de lookup_food, como own:12"),
+        priceEur: z.number().describe("Precio en euros de esa cantidad"),
+        amount: z.number().describe("Cantidad que se compra por ese precio; 1 con unit kg si es un precio por kilo"),
+        unit: z.string().describe("g o kg"),
+        sourceUrl: z.string().optional().describe("URL exacta del resultado de search_web, si el precio sale de ahí"),
+      }),
+      execute: async (input) => savePrice(deps, input),
     }),
     save_plan: tool({
       description:
@@ -426,11 +597,13 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
       execute: async () => getActivePlan(deps),
     }),
     estimate_plan_cost: tool({
-      description: "Coste semanal aproximado de un plan (por defecto, el borrador o el activo) y los alimentos sin precio.",
+      description: 
+        "Coste semanal aproximado de un plan (por defecto, el borrador o el activo), los alimentos sin precio y los que " +
+        "llevan un precio estimado de internet, con su URL (webPrices).",
       inputSchema: z.object({ planId: z.number().optional() }),
       execute: async (input) => {
         const result = await buildShoppingListTool(deps, input);
-        return result.ok ? { ok: true, planId: result.planId, cost: result.cost, approximate: true } : result;
+        return result.ok ? { ok: true, planId: result.planId, cost: result.cost, webPrices: result.webPrices, approximate: true } : result;
       },
     }),
     find_alternatives: tool({
@@ -446,5 +619,6 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
       execute: async (input) => buildShoppingListTool(deps, input),
     }),
     ...mealTools(deps),
+    ...webSearchTools(deps.web),
   };
 }

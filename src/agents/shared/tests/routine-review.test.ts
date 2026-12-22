@@ -241,3 +241,24 @@ describe("routine review between the trainer and the physio, coordinated by code
     expect((error as Error).message).toBe("boom");
   });
 });
+
+it.each([
+  ["brings none", undefined, ["https://ejemplo.es/hombro"]],
+  ["brings its own", ["https://ejemplo.es/otra"], ["https://ejemplo.es/hombro", "https://ejemplo.es/otra"]],
+])("keeps the web sources of the first answer when a correction %s", async (_name, corrected, expected) => {
+  injuries.record(SHOULDER, NOW);
+  const webSources = { kind: "consulted" as const, urls: ["https://ejemplo.es/hombro"] };
+  trainerScript = [routine(), routine("Press con mancuernas")];
+  physioScript = [[benchConcern], []];
+  const base = deps();
+  let first = true;
+  const trainer = {
+    ask: async (request: string, options: { generic?: boolean }) => {
+      const answer = await base.trainer.ask(request, options);
+      if (!first) return corrected === undefined ? answer : { ...answer, webSources: { kind: "consulted" as const, urls: corrected } };
+      first = false;
+      return { ...answer, webSources };
+    },
+  };
+  expect((await askTrainerWithReview({ ...base, trainer }, "Rutina", {})).webSources).toEqual({ kind: "consulted", urls: expected });
+});

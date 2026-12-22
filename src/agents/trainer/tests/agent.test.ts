@@ -1,3 +1,4 @@
+import type { WebSearchSource } from "../../../web/search.ts";
 import { describe, expect, it } from "vitest";
 import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { createTrainer, loadTrainerKnowledge } from "../agent.ts";
@@ -236,5 +237,40 @@ describe("trainer agent", () => {
     expect(prompt).toMatch(/sessionsPerWeek/);
     expect(prompt).toMatch(/striking/);
     expect(prompt).toMatch(/get_workout_history/);
+  });
+});
+
+const webSource = (url = "https://ejemplo.es/a") => {
+  const queries: string[] = [];
+  const source: WebSearchSource = {
+    async search(query) {
+      queries.push(query);
+      return { ok: true, results: [{ title: "Página", snippet: "Texto", url }] };
+    },
+  };
+  return { source, queries };
+};
+const toolNames = (model: ReturnType<typeof scriptedModel>) => (model.doGenerateCalls[0]?.tools ?? []).map((t) => t.name);
+
+describe("trainer web search", () => {
+  it("has search_web only with a source", async () => {
+    const { deps } = trainerFixture();
+    const without = scriptedModel([textResult("ok")]);
+    await createTrainer({ ...deps, model: without, knowledge, maxSteps: 10 }).ask("hola");
+    expect(toolNames(without)).not.toContain("search_web");
+    const withSource = scriptedModel([textResult("ok")]);
+    const answer = await createTrainer({ ...deps, webSearch: webSource().source, model: withSource, knowledge, maxSteps: 10 }).ask("hola");
+    expect(toolNames(withSource)).toContain("search_web");
+    expect(answer.webSources).toBeUndefined();
+  });
+
+  it("searches at most three times per request and cites what it consulted", async () => {
+    const { deps } = trainerFixture();
+    const { source, queries } = webSource();
+    const model = scriptedModel([..."abcd"].map((query) => toolCallResult("search_web", { query })).concat(textResult("Sí, se puede.")));
+    const answer = await createTrainer({ ...deps, webSearch: source, model, knowledge, maxSteps: 10 }).ask("¿Se puede?");
+    expect(queries).toEqual(["a", "b", "c"]);
+    expect(answer.reply).toBe("Sí, se puede.\n\nResultados consultados:\nhttps://ejemplo.es/a");
+    expect(answer.webSources).toEqual({ kind: "consulted", urls: ["https://ejemplo.es/a"] });
   });
 });

@@ -24,6 +24,7 @@ import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
+import { withSources, type WebSources } from "../shared/web-search.ts";
 import { createTools } from "./tools/index.ts";
 import { fileURLToPath } from "node:url";
 import {
@@ -388,6 +389,10 @@ export function createAgent(deps: AgentDeps): Agent {
         toolResults.some(
           (r) => (r.toolName === "ask_trainer" || r.toolName === "activate_plan") && outputOf(r).injuryRelated === true,
         );
+      // Safety net of the citations: the web pages behind the specialists' answers reach the user.
+      const webSources = toolResults
+        .filter((r) => r.toolName in SPECIALIST_TOOLS && outputOf(r).ok === true)
+        .flatMap((r) => (r.output as { webSources?: WebSources }).webSources ?? []);
       const activatedPlanIds = toolResults
         .filter((r) => r.toolName === "activate_plan" && outputOf(r).ok === true)
         .map((r) => (r.output as { plan: { id: number } }).plan.id);
@@ -397,7 +402,7 @@ export function createAgent(deps: AgentDeps): Agent {
       const interviewing = !onboarding.complete && only?.speaker === "physio";
       const speaker = only !== null && (reply === undefined || (!managerActed && !interviewing)) ? only.speaker : "manager";
       return {
-        text: aboutInjury ? withProfessionalAdvice(final) : final,
+        text: webSources.reduce(withSources, aboutInjury ? withProfessionalAdvice(final) : final),
         speaker,
         ...(activatedPlanIds.length === 0 ? {} : { activatedPlanIds }),
       };

@@ -1,3 +1,4 @@
+import type { WebSearchSource } from "../../../web/search.ts";
 import { describe, expect, it } from "vitest";
 import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { createDietitian, loadDietitianKnowledge } from "../agent.ts";
@@ -105,5 +106,40 @@ describe("dietitian agent", () => {
     // USDA names arrive translated: the dietitian names foods in Spanish and keeps the English one for citing.
     expect(loaded.prompt).toMatch(/`name`[^\n]*español/);
     expect(loaded.prompt).toMatch(/`sourceName`[^\n]*citar la fuente/);
+  });
+});
+
+const webSource = (url = "https://ejemplo.es/a") => {
+  const queries: string[] = [];
+  const source: WebSearchSource = {
+    async search(query) {
+      queries.push(query);
+      return { ok: true, results: [{ title: "Página", snippet: "Texto", url }] };
+    },
+  };
+  return { source, queries };
+};
+const toolNames = (model: ReturnType<typeof scriptedModel>) => (model.doGenerateCalls[0]?.tools ?? []).map((t) => t.name);
+
+describe("dietitian web search", () => {
+  it("has search_web only with a source", async () => {
+    const { deps } = dietFixture();
+    const without = scriptedModel([textResult("ok")]);
+    await createDietitian({ ...deps, model: without, knowledge, maxSteps: 10 }).ask("hola");
+    expect(toolNames(without)).not.toContain("search_web");
+    const withSource = scriptedModel([textResult("ok")]);
+    const answer = await createDietitian({ ...deps, webSearch: webSource().source, model: withSource, knowledge, maxSteps: 10 }).ask("hola");
+    expect(toolNames(withSource)).toContain("search_web");
+    expect(answer.webSources).toBeUndefined();
+  });
+
+  it("searches at most three times per request and cites what it consulted", async () => {
+    const { deps } = dietFixture();
+    const { source, queries } = webSource();
+    const model = scriptedModel([..."abcd"].map((query) => toolCallResult("search_web", { query })).concat(textResult("Sí, se puede.")));
+    const answer = await createDietitian({ ...deps, webSearch: source, model, knowledge, maxSteps: 10 }).ask("¿Se puede?");
+    expect(queries).toEqual(["a", "b", "c"]);
+    expect(answer.reply).toBe("Sí, se puede.\n\nResultados consultados:\nhttps://ejemplo.es/a");
+    expect(answer.webSources).toEqual({ kind: "consulted", urls: ["https://ejemplo.es/a"] });
   });
 });

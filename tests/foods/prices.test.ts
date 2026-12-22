@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Food } from "../../src/domain/foods.ts";
 import { createOpenPricesSource, createPriceResolver } from "../../src/foods/prices.ts";
 import { openDatabase } from "../../src/storage/db.ts";
+import { FoodPricesRepo } from "../../src/storage/repos/food-prices-repo.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { fakeFetch } from "../helpers/fake-fetch.ts";
 import { SlidingWindowLimiter } from "../../src/foods/rate-limit.ts";
@@ -21,6 +22,7 @@ const base: Food = {
   barcode: null,
   quantityG: null,
   sourceName: null,
+  sourceUrl: null,
   unitWeightG: null,
 };
 
@@ -73,6 +75,7 @@ describe("price resolver", () => {
     const { fetch, calls } = fakeFetch([{ match: /prices/, body: categoryPrices }]);
     const resolver = createPriceResolver({
       prices: new PricesRepo(openDatabase(":memory:"), 111111111),
+      saved: null,
       source: createOpenPricesSource({ userAgent: "T/1", fetch }),
     });
     expect(await resolver.priceOf({ ...base, pricePerKg: 2.5 })).toEqual({ pricePerKg: 2.5, from: "own" });
@@ -85,7 +88,7 @@ describe("price resolver", () => {
     const repo = new PricesRepo(openDatabase(":memory:"), 111111111);
     let net = fakeFetch([{ match: /prices/, status: 503, body: {} }]);
     let source = createOpenPricesSource({ userAgent: "T/1", fetch: (...a) => net.fetch(...a) });
-    const resolver = createPriceResolver({ prices: repo, source });
+    const resolver = createPriceResolver({ prices: repo, saved: null, source });
     expect(await resolver.priceOf(base)).toBeNull();
     net = fakeFetch([{ match: /prices/, body: categoryPrices }]);
     expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "open-prices" });
@@ -93,6 +96,7 @@ describe("price resolver", () => {
     const limitedRepo = new PricesRepo(openDatabase(":memory:"), 111111111);
     const limited = createPriceResolver({
       prices: limitedRepo,
+      saved: null,
       source: createOpenPricesSource({ userAgent: "T/1", fetch: fakeFetch([{ match: /prices/, body: categoryPrices }]).fetch, limiter: new SlidingWindowLimiter(0, 60_000) }),
     });
     expect(await limited.priceOf(base)).toBeNull();
@@ -100,12 +104,30 @@ describe("price resolver", () => {
 
     const emptyRepo = new PricesRepo(openDatabase(":memory:"), 111111111);
     source = createOpenPricesSource({ userAgent: "T/1", fetch: fakeFetch([{ match: /prices/, body: { items: [] } }]).fetch });
-    await createPriceResolver({ prices: emptyRepo, source }).priceOf(base);
+    await createPriceResolver({ prices: emptyRepo, saved: null, source }).priceOf(base);
     expect(emptyRepo.get("category:en:bananas", 30)).toEqual({ pricePerKg: null, samples: 0 });
   });
 
+  it("puts the price the user corrected first and the web price last, also when Open Prices fails", async () => {
+    const db = openDatabase(":memory:");
+    const saved = new FoodPricesRepo(db, 111111111);
+    let net = fakeFetch([{ match: /prices/, status: 503, body: {} }]);
+    const source = createOpenPricesSource({ userAgent: "T/1", fetch: (...a) => net.fetch(...a) });
+    const resolver = createPriceResolver({ prices: new PricesRepo(db, 111111111), saved, source });
+    const web = { pricePerKg: 3.9, from: "web", sourceUrl: "https://ejemplo.es/platano" };
+    saved.saveWeb(base.ref, 3.9, web.sourceUrl);
+
+    expect(await resolver.priceOf(base)).toEqual(web);
+    expect(await resolver.priceOf({ ...base, openPricesCategory: null })).toEqual(web);
+    expect(await resolver.priceOf({ ...base, pricePerKg: 2.5 })).toEqual({ pricePerKg: 2.5, from: "own" });
+    net = fakeFetch([{ match: /prices/, body: categoryPrices }]);
+    expect(await resolver.priceOf(base)).toEqual({ pricePerKg: 1.8, from: "open-prices" });
+    saved.saveUser(base.ref, 2.1);
+    expect(await resolver.priceOf({ ...base, pricePerKg: 2.5 })).toEqual({ pricePerKg: 2.1, from: "user" });
+  });
+
   it("answers null without a source", async () => {
-    const resolver = createPriceResolver({ prices: new PricesRepo(openDatabase(":memory:"), 111111111), source: null });
+    const resolver = createPriceResolver({ prices: new PricesRepo(openDatabase(":memory:"), 111111111), saved: null, source: null });
     expect(await resolver.priceOf(base)).toBeNull();
   });
 });

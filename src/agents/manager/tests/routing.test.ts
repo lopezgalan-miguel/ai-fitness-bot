@@ -480,3 +480,24 @@ describe("routing to the trainer and the physio", () => {
     expect(reply.text).toBe(`No puedo activarla.\n\n${PROFESSIONAL_ADVICE}`);
   });
 });
+
+describe("web sources in the manager's reply", () => {
+  const url = "https://ejemplo.es/avena";
+  const dietitian = { ask: async () => ({ reply: `370 kcal (${url})`, draftPlanId: null, webSources: { kind: "saved" as const, urls: [url] } }) };
+  const run = (text: string) =>
+    createAgent({ ...base, dietitian, model: scriptedModel([toolCallResult("ask_dietitian", { request: "Avena" }), textResult(text)]) }).runTurn("¿Avena?");
+
+  it("keeps the source the manager leaves out, with the specialist's label", async () => {
+    expect(await run("La avena tiene 370 kcal.")).toEqual({ text: `La avena tiene 370 kcal.\n\nFuentes:\n${url}`, speaker: "dietitian" });
+  });
+
+  it("does not repeat a source already cited", async () => {
+    expect((await run(`370 kcal, según ${url}.`)).text).toBe(`370 kcal, según ${url}.`);
+  });
+
+  it("never offers the search to the manager", async () => {
+    const model = scriptedModel([textResult("Hola")]);
+    await createAgent({ ...base, model }).runTurn("Hola");
+    expect((model.doGenerateCalls[0]?.tools ?? []).map((t) => t.name)).not.toContain("search_web");
+  });
+});

@@ -32,6 +32,7 @@ const empty = {
   quantityG: null,
   sourceName: null,
   unitWeightG: null,
+  sourceUrl: null,
 } as const;
 
 function ownFood(row: Row): Food {
@@ -51,6 +52,7 @@ function ownFood(row: Row): Food {
     origin: String(row.origin) as FoodOrigin,
     unitWeightG: nullableNumber(row.unit_weight_g),
     sourceName: nullableText(row.source_name),
+    sourceUrl: nullableText(row.source_url),
   };
 }
 
@@ -86,6 +88,8 @@ export type OwnFoodInput = {
   shopSection?: string;
   unitWeightG?: number;
   origin: "user" | "estimated";
+  /** The page the values were read on, for an estimate from the web. */
+  sourceUrl?: string;
 };
 
 export class FoodsRepo {
@@ -149,8 +153,8 @@ export class FoodsRepo {
     this.db
       .prepare(
         `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
-           exchange_group, shop_section, unit_weight_g, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           exchange_group, shop_section, unit_weight_g, source_url, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, name_key) DO UPDATE SET
            aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
            carbs_g = excluded.carbs_g, fat_g = excluded.fat_g,
@@ -158,7 +162,7 @@ export class FoodsRepo {
            exchange_group = COALESCE(excluded.exchange_group, foods_own.exchange_group),
            shop_section = COALESCE(excluded.shop_section, foods_own.shop_section),
            unit_weight_g = COALESCE(excluded.unit_weight_g, foods_own.unit_weight_g),
-           source_ref = NULL, source_name = NULL,
+           source_ref = NULL, source_name = NULL, source_url = excluded.source_url,
            origin = excluded.origin, updated_at = excluded.updated_at`,
       )
       .run(
@@ -174,6 +178,7 @@ export class FoodsRepo {
         food.exchangeGroup ?? null,
         food.shopSection ?? null,
         food.unitWeightG ?? null,
+        food.sourceUrl ?? null,
         food.origin,
         now.toISOString(),
       );

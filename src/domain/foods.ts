@@ -49,6 +49,8 @@ export type Food = {
   quantityG: number | null;
   /** Grams of one piece, for a food counted by units (an egg, a banana): shown next to the grams. */
   unitWeightG: number | null;
+  /** The page an own food's estimated values were read on; null for any other origin. */
+  sourceUrl: string | null;
 };
 
 const text = z.string().trim().min(1).max(80);

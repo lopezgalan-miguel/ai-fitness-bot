@@ -162,6 +162,7 @@ describe("plan tools", () => {
       planId: 1,
       sections: [{ section: "Despensa", items: [{ ref: mixRef, name: "Mezcla de prueba", grams: 7000 }] }],
       cost: { totalEur: 14, partial: false, unpriced: [] },
+      webPrices: [],
       approximate: true,
     });
   });

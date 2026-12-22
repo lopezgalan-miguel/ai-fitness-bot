@@ -1,6 +1,6 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 18 de diciembre de 2026, revisada el 21 de diciembre de 2026 (entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta, decisiones de la fase 3 y PDF de la fase 4)
+Versión del 18 de diciembre de 2026, revisada el 22 de diciembre de 2026 (búsqueda web de la fase 6, entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta, decisiones de la fase 3 y PDF de la fase 4)
 
 ## Objetivo y alcance
 
@@ -48,9 +48,9 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
 | Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, objetivos SMART, `ask_dietitian`, `ask_trainer`, `ask_physio`, `activate_plan`, `confirm_injury_restrictions`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
-| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, comidas, `estimate_plan_cost`, `build_shopping_list` | `knowledge/dietista.md` y `criterios-nutricion.md` |
-| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
-| Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
+| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, `add_food`, `save_price`, comidas, `estimate_plan_cost`, `build_shopping_list`, `search_web` | `knowledge/dietista.md` y `criterios-nutricion.md` |
+| Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress`, `search_web` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
+| Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries` y, en casos excepcionales, `search_web`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
 | Traductor | Traduce al español los nombres en inglés de los alimentos de USDA. No es un especialista del manager: lo llama el código de `lookup_food`, por lotes y con salida estructurada; solo traduce y nunca toca cifras | Ninguna | `src/agents/translator/prompt.md` |
 
 Reglas de orquestación:
@@ -126,6 +126,7 @@ ai-fitness-bot/
       translator/         agent.ts, prompt.md, tests/ (sin herramientas; lo llama el código)
       shared/             model.ts, context.ts, types.ts
     foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts, translation.ts
+    web/                  búsqueda web: search.ts (interfaz), brave.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts
@@ -185,6 +186,7 @@ El equipo de agentes añade estos datos:
 
 - Todas las tablas llevan `user_id`, aunque la v1 tenga un solo usuario.
 - `profile` añade el presupuesto semanal de comida.
+- `foods_own` guarda en `source_url` la página de un valor estimado sacado de la web. `food_prices` guarda, por referencia de alimento, los precios que llegan por chat: los del usuario (`user`) y los estimados de la web (`web`), estos siempre con su URL.
 - `goal_phases` guarda el objetivo final y sus fases, con la fase activa.
 - `foods_own` añade un precio por kilo opcional y el grupo de intercambio de cada alimento.
 - `activity_sessions` registra las sesiones que no son de series y repeticiones, como artes marciales o cardio: tipo, duración, intensidad y día de la rutina al que corresponden.
@@ -212,7 +214,9 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza. No es una herramienta de ningún agente: la llama el código al recibir una foto, antes de pasar la estimación al dietista | No |
 | `log_meal`, `get_meals` | Guarda una comida pendiente de confirmar (o corrige la pendiente) con sus totales calculados por código, y consulta comidas con totales por día o rango | Sí |
 | `confirm_meal` | El manager confirma la comida pendiente que el usuario vio en un mensaje anterior | Sí, con confirmación |
-| `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden | No |
+| `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden. La tienen el dietista, el entrenador y, con límites, el fisioterapeuta (ver «Búsqueda web») | No |
+| `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
+| `save_price` | Guarda lo que cuesta un alimento: el precio del usuario o uno de la web con su URL, comprobado por código. El código calcula el precio por kilo | Sí |
 | `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
 | `save_checkin`, `get_recent_checkins` | Guarda y consulta check-ins | Sí |
 | `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
@@ -269,10 +273,12 @@ El dietista ajusta la dieta al presupuesto semanal del usuario y entrega con ell
 
 El precio de un alimento se busca en este orden:
 
-1. Precio por kilo de `foods_own`, que mantiene Miguel.
-2. Caché local de precios ya consultados.
-3. [Open Prices](https://openfoodfacts.github.io/open-prices/), a través de la interfaz `PriceSource`.
-4. Si no hay precio, el dietista busca un alimento del mismo grupo de intercambio que sí lo tenga y lo propone como alternativa; por ejemplo, pavo por pollo.
+1. Precio que el usuario ha dado por chat (`food_prices`).
+2. Precio por kilo de `foods_own`, que mantiene Miguel.
+3. Caché local de precios ya consultados.
+4. [Open Prices](https://openfoodfacts.github.io/open-prices/), a través de la interfaz `PriceSource`.
+5. Precio estimado de la web, con su URL (`food_prices`).
+6. Si no hay precio, el dietista busca un alimento del mismo grupo de intercambio que sí lo tenga y lo propone como alternativa; por ejemplo, pavo por pollo.
 
 Reglas de las alternativas:
 
@@ -283,6 +289,19 @@ Reglas de las alternativas:
 - El mismo mecanismo sirve para entrar en presupuesto: cambiar un alimento por otro más barato de su grupo.
 - `PriceSource` admite más implementaciones sin tocar al dietista; Open Prices es la primera.
 - Los precios de Open Prices llevan licencia ODbL, van en tabla propia y el `README.md` cita la fuente.
+
+### Búsqueda web
+
+`search_web` busca con [Brave Search](https://brave.com/search/api/) detrás de la interfaz `WebSearchSource`, solo para lo que un especialista no obtiene con sus herramientas y algún precio suelto. El manager no la tiene: delega.
+
+- Sin `BRAVE_SEARCH_API_KEY`, ningún agente tiene la herramienta y no sale ninguna petición.
+- Límite por encargo, contando las búsquedas que fallan: tres el dietista, tres el entrenador y una el fisioterapeuta. Cada búsqueda devuelve hasta cinco resultados; el bot lee los extractos y no abre las páginas.
+- El fisioterapeuta es un caso excepcional: el código solo le deja buscar con una lesión activa que tenga un diagnóstico escrito dado por el usuario, y con un término de ese diagnóstico en la consulta, nunca a partir de síntomas; no puede buscar al revisar una rutina.
+- Un valor nutricional o un precio de la web se guarda como estimado y con su URL, solo si la URL es un resultado de ese encargo y todas las cifras aparecen en su título o su extracto. El código convierte a 100 g o a precio por kilo. Los valores por mililitros no se admiten. El precio y su cantidad tienen que ir juntos: un precio por kilo no vale para el envase, ni al revés. Si falta alguna cifra, se le pide el dato al usuario. Tras una búsqueda, un dato solo se guarda como del usuario si sus cifras están en la petición.
+- Un dato de la web sustituye a una estimación del modelo, nunca a un valor del autor o del usuario. Si el usuario lo corrige, pasa a ser suyo, pierde la URL y ninguna búsqueda posterior lo cambia.
+- Cada comida guarda la URL de los valores con que se contó. El coste de la dieta nombra los precios estimados de internet: la herramienta con su URL y el PDF con el sitio.
+- Red de seguridad de las fuentes: si la respuesta no cita las páginas de los datos guardados, el código las añade como «Fuentes»; si no se guardó nada y no cita ninguna, añade hasta tres como «Resultados consultados».
+- Los resultados viven en memoria durante el encargo: no hay caché. El log registra el agente, el resultado y el número de resultados, nunca la consulta.
 
 ### Generador de PDF
 
@@ -497,11 +516,11 @@ El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud 
 - Red: long polling es una conexión saliente, así que `docker-compose.yml` no publica puertos.
 - Secretos: solo en `.env`, fuera de git y con permisos 600.
 - Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data`.
-- Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención.
+- Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
 - Fotos: se analizan en memoria y no se guardan.
 - Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
 - Gasto: máximo de pasos y de tokens por turno y tope diario de llamadas; al superarlo, el bot avisa y deja de llamar al modelo.
-- Inyección de instrucciones: el pie de foto y el texto que aparezca en una imagen son datos, no órdenes.
+- Inyección de instrucciones: el pie de foto, el texto que aparezca en una imagen y los resultados de una búsqueda web son datos, no órdenes.
 - Copias: copia diaria del archivo SQLite a una carpeta fuera del volumen, con 14 días de retención.
 
 ## Repositorio público y aviso de salud
@@ -551,6 +570,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `DB_PATH` | Ruta del archivo SQLite dentro del volumen |
 | `MAX_STEPS`, `DAILY_CALL_LIMIT` | Límites de pasos por turno y de llamadas al día |
 | `LOG_LEVEL` | Nivel de log |
+| `BRAVE_SEARCH_API_KEY` | Clave de Brave Search; opcional: sin ella no hay búsqueda web |
 | `PROFILE_FORM_URL` | Dirección HTTPS del formulario del perfil (Mini App); opcional |
 
 Puesta en marcha:

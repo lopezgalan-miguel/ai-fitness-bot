@@ -27,6 +27,7 @@ const food = (ref: string, name: string, per100g: Food["per100g"], extra: Partia
   barcode: null,
   quantityG: null,
   sourceName: null,
+  sourceUrl: null,
   unitWeightG: null,
   ...extra,
 });
