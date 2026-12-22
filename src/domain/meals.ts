@@ -8,9 +8,10 @@ export type MealConfidence = "high" | "medium" | "low";
 
 /**
  * One food of a meal, with the values per 100 g it was counted with: a later correction of the
- * food does not change a meal already logged. `estimated`: the values are the model's last resort.
+ * food does not change a meal already logged. `estimated`: the values are the model's last resort
+ * or were read on the web (`sourceUrl`, their page).
  */
-export type MealItem = { food: FoodRef; name: string; grams: number; per100g: Per100g; estimated: boolean };
+export type MealItem = { food: FoodRef; name: string; grams: number; per100g: Per100g; estimated: boolean; sourceUrl?: string };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
 const ZERO: Totals = { kcal: 0, proteinG: 0, carbsG: 0, fatG: 0 };

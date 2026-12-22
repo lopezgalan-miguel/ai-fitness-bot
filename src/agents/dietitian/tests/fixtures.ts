@@ -3,6 +3,7 @@ import { createLookup } from "../../../foods/lookup.ts";
 import { createPriceResolver } from "../../../foods/prices.ts";
 import { createLogger } from "../../../logger.ts";
 import { openDatabase } from "../../../storage/db.ts";
+import { FoodPricesRepo } from "../../../storage/repos/food-prices-repo.ts";
 import { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
@@ -69,6 +70,7 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     { name: "Mezcla de cerdo", aliases: [], per100g: { kcal: 230, proteinG: 13, carbsG: 25, fatG: 8 }, exchangeGroup: "mezclas" },
   ]);
   const logger = createLogger("info", (line) => lines.push(line));
+  const foodPrices = new FoodPricesRepo(db, USER_ID);
   const deps: DietitianToolDeps = {
     profiles,
     goalPhases,
@@ -77,7 +79,8 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     plans: new PlansRepo(db, USER_ID),
     meals: new MealsRepo(db, USER_ID),
     lookup: createLookup({ foods, usda: null, off: null, logger }),
-    prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), source: null }),
+    prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), saved: foodPrices, source: null }),
+    foodPrices,
     criteria: TEST_CRITERIA,
     logger,
     timezone: "Europe/Madrid",

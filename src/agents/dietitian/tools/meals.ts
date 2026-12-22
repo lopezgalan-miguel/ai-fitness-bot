@@ -35,7 +35,13 @@ const mealView = (meal: StoredMeal) => ({
   origin: meal.origin,
   confidence: meal.confidence,
   totals: meal.totals,
-  items: meal.items.map((item) => ({ name: item.name, grams: item.grams, estimated: item.estimated, ...mealTotals([item]) })),
+  items: meal.items.map((item) => ({
+    name: item.name,
+    grams: item.grams,
+    estimated: item.estimated,
+    ...(item.sourceUrl === undefined ? {} : { sourceUrl: item.sourceUrl }),
+    ...mealTotals([item]),
+  })),
 });
 
 function confirmedTotalsOn(deps: DietitianToolDeps, date: string) {
@@ -71,7 +77,14 @@ export function logMeal(deps: DietitianToolDeps, input: unknown) {
   for (const { food: ref, grams } of items) {
     const food = deps.foods.getByRef(ref);
     if (food === null) return log(deps, "log_meal", { ok: false, error: `No conozco ${ref}: búscalo antes con lookup_food.` });
-    resolved.push({ food: food.ref, name: food.name, grams, per100g: food.per100g, estimated: food.origin === "estimated" });
+    resolved.push({
+      food: food.ref,
+      name: food.name,
+      grams,
+      per100g: food.per100g,
+      estimated: food.origin === "estimated",
+      ...(food.sourceUrl === null ? {} : { sourceUrl: food.sourceUrl }),
+    });
   }
   // Told in words with its grams, a meal is as sure as the user; a photo always says how sure it is.
   const confidence = parsed.data.confidence ?? (origin === "text" ? "high" : "medium");

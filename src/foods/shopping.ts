@@ -4,7 +4,12 @@ import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
 import type { PriceResolver } from "./prices.ts";
 
 export type ShoppingDeps = { foods: FoodsRepo; prices: PriceResolver };
-export type PlanShopping = { sections: ShoppingSection[]; cost: ReturnType<typeof estimateCost> };
+export type PlanShopping = {
+  sections: ShoppingSection[];
+  cost: ReturnType<typeof estimateCost>;
+  /** The foods whose price is an estimate read on the web, with its page. */
+  webPrices: { name: string; url: string }[];
+};
 
 /** The foods of a diet plan that the data knows, by reference. */
 export function planFoods(foods: FoodsRepo, plan: DietPlan): Map<string, Food> {
@@ -24,9 +29,12 @@ export async function planShopping(deps: ShoppingDeps, plan: DietPlan, foods: Ma
   const rawFoodOf = (name: string) => deps.foods.findOwn(name, 1)[0] ?? null;
   const sections = buildShoppingList(plan, foods, rawFoodOf);
   const prices = new Map<string, number | null>();
+  const webPrices: PlanShopping["webPrices"] = [];
   for (const item of sections.flatMap((s) => s.items)) {
     const food = deps.foods.getByRef(item.ref);
-    prices.set(item.ref, food === null ? null : ((await deps.prices.priceOf(food))?.pricePerKg ?? null));
+    const quote = food === null ? null : await deps.prices.priceOf(food);
+    prices.set(item.ref, quote?.pricePerKg ?? null);
+    if (quote?.sourceUrl !== undefined) webPrices.push({ name: item.name, url: quote.sourceUrl });
   }
-  return { sections, cost: estimateCost(sections, prices) };
+  return { sections, cost: estimateCost(sections, prices), webPrices };
 }
