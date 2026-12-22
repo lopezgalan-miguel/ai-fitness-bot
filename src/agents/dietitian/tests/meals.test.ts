@@ -35,6 +35,17 @@ describe("log_meal", () => {
     });
   });
 
+  it("keeps the time the meal was eaten when a correction does not give one", () => {
+    let clock = TODAY;
+    const { deps } = dietFixture();
+    const timed = { ...deps, now: () => clock };
+    const first = logMeal(timed, { description: "Mezcla", items: [{ food: mixRef, grams: 250 }], origin: "photo", eatenAt: "2026-01-15T08:30:00Z" });
+    const id = first.ok ? first.meal.id : -1;
+    clock = new Date(TODAY.getTime() + 2 * 3600_000);
+    logMeal(timed, { mealId: id, description: "Mezcla", items: [{ food: mixRef, grams: 100 }], origin: "photo" });
+    expect(deps.meals.get(id)?.eatenAt).toBe("2026-01-15T08:30:00.000Z");
+  });
+
   it("refuses a food it does not know, impossible grams and a meal in the future", () => {
     const { deps } = dietFixture();
     const base = { description: "Algo", origin: "text" };

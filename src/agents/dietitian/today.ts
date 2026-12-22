@@ -21,12 +21,15 @@ function amounts(totals: Totals, keys: readonly (keyof Totals)[] = ["kcal", "pro
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} y ${parts.at(-1)}`;
 }
 
-/** What is left to the target and what already goes over it, each with the keys it applies to. */
-function remainderLines(remaining: Totals): string[] {
+/**
+ * What is left to the target and what already goes over it, each with the keys it applies to. From
+ * the rounded figures shown, so that the total and what is left add up to the target on screen.
+ */
+function remainderLines(eaten: Totals, target: Totals): string[] {
   const keys = ["kcal", "proteinG", "carbsG", "fatG"] as const;
-  // Under half a unit either way it shows as 0: neither left nor over.
-  const left = keys.filter((key) => Math.round(remaining[key]) > 0);
-  const over = keys.filter((key) => Math.round(remaining[key]) < 0);
+  const remaining = Object.fromEntries(keys.map((key) => [key, Math.round(target[key]) - Math.round(eaten[key])])) as Totals;
+  const left = keys.filter((key) => remaining[key] > 0);
+  const over = keys.filter((key) => remaining[key] < 0);
   const lines: string[] = [];
   if (left.length > 0) lines.push(`Te quedan ${amounts(remaining, left)}.`);
   if (over.length > 0) {
@@ -53,10 +56,10 @@ export function todayMeals({ meals, plans, timezone, now }: TodayMealsDeps): str
     lines.push(...eaten.map((meal) => `- ${time.format(new Date(meal.eatenAt))} ${meal.description}: ${kcal(meal.totals.kcal)}`));
     lines.push(`Total: ${amounts(progress.eaten)}.`);
   }
-  if (progress.target === null || progress.remaining === null) lines.push("No tienes una dieta activa con la que compararlo.");
+  if (progress.target === null) lines.push("No tienes una dieta activa con la que compararlo.");
   else {
     lines.push(`Objetivo de tu dieta: ${amounts(progress.target)}.`);
-    if (eaten.length > 0) lines.push(...remainderLines(progress.remaining));
+    if (eaten.length > 0) lines.push(...remainderLines(progress.eaten, progress.target));
   }
   const pending = meals.latestPending();
   if (pending !== null) {

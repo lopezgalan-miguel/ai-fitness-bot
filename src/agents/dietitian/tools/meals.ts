@@ -56,7 +56,14 @@ export function logMeal(deps: DietitianToolDeps, input: unknown) {
   if (!parsed.success) return log(deps, "log_meal", { ok: false, error: issuesOf(parsed.error) });
   const { mealId, description, items, origin } = parsed.data;
   const now = deps.now();
-  const eatenAt = parsed.data.eatenAt === undefined ? now : new Date(parsed.data.eatenAt);
+  // A correction without a time keeps the one of the meal it corrects.
+  const correcting = mealId === undefined ? null : deps.meals.get(mealId);
+  const eatenAt =
+    parsed.data.eatenAt !== undefined
+      ? new Date(parsed.data.eatenAt)
+      : correcting?.status === "pending"
+        ? new Date(correcting.eatenAt)
+        : now;
   if (eatenAt.getTime() > now.getTime() + FUTURE_MARGIN_MS) {
     return log(deps, "log_meal", { ok: false, error: "La comida no puede ser de más adelante que ahora." });
   }

@@ -42,6 +42,17 @@ describe("todayMeals (/hoy)", () => {
     );
   });
 
+  it("shows what is left as the rounded target minus the rounded total, so the lines add up", async () => {
+    const { deps } = dietFixture();
+    const diet = await savePlan(deps, { plan: weekOf(1000), reason: "Primera dieta" });
+    deps.plans.activate(diet.ok ? diet.planId : -1);
+    confirmed(deps, 150, "Cuenco", "2026-01-15T09:00:00Z");
+    // 150 g: 42.45 → 42.5 g carbs, shown as 43; 283 − 43 = 240 (not round(240.5) = 241).
+    const reply = todayMeals({ meals: deps.meals, plans: deps.plans, timezone: deps.timezone, now: TODAY });
+    expect(reply).toContain("Total: 324 kcal, 18 g de proteínas, 43 g de hidratos y 9 g de grasas.");
+    expect(reply).toContain("Te quedan 1838 kcal, 104 g de proteínas, 240 g de hidratos y 51 g de grasas.");
+  });
+
   it("marks the macros eaten beyond the target", async () => {
     const { deps } = dietFixture();
     const diet = await savePlan(deps, { plan: weekOf(1000), reason: "Primera dieta" });
