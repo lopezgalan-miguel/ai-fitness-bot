@@ -11,13 +11,17 @@ const PROTEIN = "203";
 const FAT = "204";
 const CARBS = "205";
 
-// The live API has used nutrientNumber/value; its OpenAPI spec says number/amount. Accept both.
+// The live search has used nutrientNumber/value; its OpenAPI spec says number/amount. Accept both.
+// The food endpoint nests the number and unit: { nutrient: { number, unitName }, amount }.
 const nutrientSchema = z.looseObject({
   nutrientNumber: z.union([z.string(), z.number()]).optional(),
   number: z.union([z.string(), z.number()]).optional(),
   value: z.number().optional(),
   amount: z.number().optional(),
   unitName: z.string().optional(),
+  nutrient: z
+    .looseObject({ number: z.union([z.string(), z.number()]).optional(), unitName: z.string().optional() })
+    .optional(),
 });
 const searchSchema = z.looseObject({
   foods: z.array(
@@ -33,13 +37,20 @@ const portionSchema = z.looseObject({
   portionDescription: z.string().optional(),
   gramWeight: z.number().optional(),
 });
-const foodSchema = z.looseObject({ foodPortions: z.array(portionSchema).default([]) });
+const foodSchema = z.looseObject({
+  description: z.string().optional(),
+  foodNutrients: z.array(nutrientSchema).default([]),
+  foodPortions: z.array(portionSchema).default([]),
+});
 
 export type UsdaFood = { fdcId: number; name: string; per100g: Per100g };
+export type UsdaFoodDetail = UsdaFood & { unitWeightG: number | null };
 export type UsdaClient = {
   search(query: string): Promise<{ ok: true; foods: UsdaFood[] } | { ok: false; error: string }>;
   /** Grams of one piece of the food, from its portions; null when it is not counted by pieces. */
   unitWeight(fdcId: number): Promise<{ ok: true; unitWeightG: number | null } | { ok: false; error: string }>;
+  /** One food by id, with its values per 100 g and the weight of one piece, in a single request. */
+  food(fdcId: number): Promise<{ ok: true; food: UsdaFoodDetail } | { ok: false; error: string }>;
 };
 
 // A piece is a portion of one sized unit ("medium", "croissant, large"), never a measure.
@@ -64,9 +75,10 @@ export function pieceWeight(portions: z.infer<typeof portionSchema>[]): number |
 function per100g(nutrients: z.infer<typeof nutrientSchema>[]): Per100g | null {
   const valueOf = (numbers: string[]) => {
     for (const number of numbers) {
-      const found = nutrients.find((n) => String(n.nutrientNumber ?? n.number) === number);
+      const found = nutrients.find((n) => String(n.nutrientNumber ?? n.number ?? n.nutrient?.number) === number);
       const value = found?.value ?? found?.amount;
-      if (value !== undefined && (number !== "208" || found?.unitName?.toUpperCase() !== "KJ")) return value;
+      const unit = found?.unitName ?? found?.nutrient?.unitName;
+      if (value !== undefined && (number !== "208" || unit?.toUpperCase() !== "KJ")) return value;
     }
     return undefined;
   };
@@ -107,6 +119,20 @@ export function createUsdaClient(opts: {
       const parsed = foodSchema.safeParse(response.body);
       if (!parsed.success) return { ok: false, error: "USDA devolvió una respuesta inesperada." };
       return { ok: true, unitWeightG: pieceWeight(parsed.data.foodPortions) };
+    },
+    async food(fdcId) {
+      if (!limiter.tryTake()) return { ok: false, error: "USDA: alcanzado el límite de consultas por hora; prueba más tarde." };
+      const params = new URLSearchParams({ api_key: opts.apiKey });
+      const response = await getJson(fetch, `${FOOD_URL}/${fdcId}?${params}`, "USDA");
+      if (!response.ok) return response;
+      const parsed = foodSchema.safeParse(response.body);
+      if (!parsed.success) return { ok: false, error: "USDA devolvió una respuesta inesperada." };
+      const values = per100g(parsed.data.foodNutrients);
+      if (values === null || parsed.data.description === undefined) {
+        return { ok: false, error: `USDA: el alimento ${fdcId} no trae su energía ni su descripción.` };
+      }
+      const unitWeightG = pieceWeight(parsed.data.foodPortions);
+      return { ok: true, food: { fdcId, name: parsed.data.description, per100g: values, unitWeightG } };
     },
   };
 }
