@@ -125,7 +125,15 @@ export async function askTrainerWithReview(
   }
   for (const id of loop) if (id !== pending) deps.plans.archiveDraft(id);
   log(cautions.length > 0 ? "caution" : "ok");
-  return { ...answer, draftPlanId: pending, injuryRelated: true, review: { rounds, cautions } };
+  // A correction that did not search still rests on the pages of the first answer.
+  const webSources = answer.webSources ?? first.webSources;
+  return {
+    ...answer,
+    draftPlanId: pending,
+    injuryRelated: true,
+    review: { rounds, cautions },
+    ...(webSources === undefined ? {} : { webSources }),
+  };
 }
 
 function contentOf(plans: PlansRepo, id: number): { content: StoredRoutinePlan; reason: string } {

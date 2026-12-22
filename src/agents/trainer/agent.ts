@@ -7,6 +7,8 @@ import { DAY_ES } from "../../domain/profile-form.ts";
 import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
+import type { WebSearchSource } from "../../web/search.ts";
+import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the trainer's own prompt.md. */
@@ -117,13 +119,16 @@ export type TrainerDeps = TrainerToolDeps & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
+  /** Web search; without a source (no key), the agent has no search_web. */
+  webSearch?: WebSearchSource | null;
 };
 
 /**
  * What the manager gets back: the trainer's answer and, from code, the routine draft it saved and
- * whether the answer touched an injury (a warning or a rejection because of one).
+ * whether the answer touched an injury (a warning or a rejection because of one), and
+ * the web pages behind it.
  */
-export type TrainerAnswer = { reply: string; draftPlanId: number | null; injuryRelated: boolean };
+export type TrainerAnswer = { reply: string; draftPlanId: number | null; injuryRelated: boolean; webSources?: WebSources };
 
 /**
  * The trainer is a tool of the manager: it gets one request, reads what it needs with its tools
@@ -135,6 +140,9 @@ export function createTrainer(deps: TrainerDeps) {
       const startedAt = deps.now();
       let draftPlanId: number | null = null;
       let injuryRelated = false;
+      const web = deps.webSearch
+        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "trainer", logger: deps.logger })
+        : null;
       const tools = createTrainerTools(
         { ...deps, generic: options.generic === true },
         {
@@ -161,7 +169,7 @@ export function createTrainer(deps: TrainerDeps) {
       const agent = new ToolLoopAgent({
         model: deps.model,
         instructions: systemMessages(instructions),
-        tools,
+        tools: { ...tools, ...webSearchTools(web) },
         stopWhen: isStepCount(deps.maxSteps),
       });
       let result;
@@ -185,10 +193,12 @@ export function createTrainer(deps: TrainerDeps) {
         stoppedBy: result.stoppedBy,
       });
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((text) => text !== "");
+      const sources = web?.sources() ?? null;
       return {
-        reply: reply ?? "El entrenador no ha llegado a una respuesta; prueba a concretar la petición.",
+        reply: withSources(reply ?? "El entrenador no ha llegado a una respuesta; prueba a concretar la petición.", sources),
         draftPlanId,
         injuryRelated,
+        ...(sources === null ? {} : { webSources: sources }),
       };
     },
   };

@@ -1,3 +1,4 @@
+import type { WebSearchSource } from "../../../web/search.ts";
 import { describe, expect, it } from "vitest";
 import { scriptedModel, systemMessagesOf, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { createPhysio, loadPhysioKnowledge, PROFESSIONAL_ADVICE } from "../agent.ts";
@@ -248,5 +249,54 @@ describe("physio review of a routine draft", () => {
     expect(prompt).toMatch(/por ejercicio/);
     expect(prompt).toMatch(/lista vacía/);
     expect(prompt).toMatch(/no diagnostiques/i);
+  });
+});
+
+const webSource = (url = "https://ejemplo.es/a") => {
+  const queries: string[] = [];
+  const source: WebSearchSource = {
+    async search(query) {
+      queries.push(query);
+      return { ok: true, results: [{ title: "Página", snippet: "Texto", url }] };
+    },
+  };
+  return { source, queries };
+};
+const toolNames = (model: ReturnType<typeof scriptedModel>) => (model.doGenerateCalls[0]?.tools ?? []).map((t) => t.name);
+
+describe("physio web search", () => {
+  const ask = async (injury: Parameters<ReturnType<typeof physioFixture>["deps"]["injuries"]["record"]>[0] | null) => {
+    const { deps } = physioFixture();
+    if (injury !== null) deps.injuries.record(injury, deps.now());
+    const { source, queries } = webSource();
+    const model = scriptedModel([
+      toolCallResult("search_web", { query: "condromalacia rotuliana" }),
+      toolCallResult("search_web", { query: "otra" }),
+      textResult("Consulta a un profesional sanitario."),
+    ]);
+    const answer = await createPhysio({ ...deps, webSearch: source, model, knowledge, maxSteps: 10 }).ask("¿Qué es?");
+    return { queries, answer };
+  };
+
+  it("does not search without an active injury that a professional has named", async () => {
+    expect((await ask(null)).queries).toEqual([]);
+    expect((await ask(knee)).queries).toEqual([]);
+    expect((await ask({ ...knee, diagnosed: true })).queries).toEqual([]);
+  });
+
+  it("searches once with a written diagnosis, and cites it after the health notice", async () => {
+    const { queries, answer } = await ask({ ...knee, diagnosed: true, diagnosis: "Condromalacia rotuliana" });
+    expect(queries).toEqual(["condromalacia rotuliana"]);
+    expect(answer.reply).toBe("Consulta a un profesional sanitario.\n\nResultados consultados:\nhttps://ejemplo.es/a");
+  });
+
+  it("does not have search_web without a source, nor in the review of a routine", async () => {
+    const { deps } = physioFixture();
+    const model = scriptedModel([textResult("Consulta a un profesional.")]);
+    await createPhysio({ ...deps, model, knowledge, maxSteps: 10 }).ask("hola");
+    expect(toolNames(model)).not.toContain("search_web");
+    const review = scriptedModel([textResult(JSON.stringify({ concerns: [] }))]);
+    await createPhysio({ ...deps, webSearch: webSource().source, model: review, knowledge, maxSteps: 10 }).review(routine());
+    expect(toolNames(review)).toEqual([]);
   });
 });

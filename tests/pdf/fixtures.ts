@@ -1,3 +1,4 @@
+import type { PlanShopping } from "../../src/foods/shopping.ts";
 import { buildShoppingList, DAYS, estimateCost, type DietPlan } from "../../src/domain/diet.ts";
 import type { Food } from "../../src/domain/foods.ts";
 import type { RoutinePlan } from "../../src/domain/training.ts";
@@ -70,7 +71,7 @@ export const dietStoredPlan = (content: Partial<StoredDietPlan> = {}): StoredPla
 });
 
 /** The shopping list and cost of DIET, from the domain functions, with the fixture's prices. */
-export function dietShopping() {
+export function dietShopping(): PlanShopping {
   const sections = buildShoppingList(DIET, FOODS, (name) => [...FOODS.values()].find((f) => f.name === name) ?? null);
   const prices = new Map([...FOODS.values()].map((f) => [f.ref, f.pricePerKg]));
   return { sections, cost: estimateCost(sections, prices), webPrices: [] };

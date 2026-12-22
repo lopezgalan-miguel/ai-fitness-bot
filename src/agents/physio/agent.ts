@@ -16,6 +16,8 @@ import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
 import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
+import type { WebSearchSource } from "../../web/search.ts";
+import { createWebSession, PHYSIO_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { withProfessionalAdvice } from "./advice.ts";
 import { createPhysioTools, type PhysioToolDeps } from "./tools/index.ts";
 
@@ -140,10 +142,17 @@ export type PhysioDeps = PhysioToolDeps & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
+  /** Web search; without a source (no key), the agent has no search_web. */
+  webSearch?: WebSearchSource | null;
 };
 
-/** What the manager gets back: the physio's answer and, from code, the injuries recorded or changed. */
-export type PhysioAnswer = { reply: string; injuryIds: number[] };
+/** The physio searches only about an injury already named by a professional: never from symptoms. */
+const NO_DIAGNOSIS =
+  "Solo puedes buscar en internet si hay una lesión activa con un diagnóstico escrito que haya dado el usuario. " +
+  "Responde sin buscar.";
+
+/** What the manager gets back: the physio's answer and, from code, the injuries recorded or changed and the web pages behind it. */
+export type PhysioAnswer = { reply: string; injuryIds: number[]; webSources?: WebSources };
 
 /**
  * The physio is a tool of the manager: it gets one request, reads what it needs with its tools
@@ -154,6 +163,15 @@ export function createPhysio(deps: PhysioDeps) {
     async ask(request: string): Promise<PhysioAnswer> {
       const injuryIds = new Set<number>();
       const tools = createPhysioTools(deps, (id) => injuryIds.add(id));
+      const web = deps.webSearch
+        ? createWebSession({
+            source: deps.webSearch,
+            maxSearches: PHYSIO_WEB_SEARCHES,
+            agent: "physio",
+            logger: deps.logger,
+            blocked: () => (deps.injuries.listActive().some((i) => i.diagnosed && i.diagnosis !== null) ? null : NO_DIAGNOSIS),
+          })
+        : null;
       const now = deps.now();
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
@@ -168,7 +186,7 @@ export function createPhysio(deps: PhysioDeps) {
       const agent = new ToolLoopAgent({
         model: deps.model,
         instructions: systemMessages(instructions),
-        tools,
+        tools: { ...tools, ...webSearchTools(web) },
         stopWhen: isStepCount(deps.maxSteps),
       });
       // An injury recorded before a failure stays: its restrictions protect from the start.
@@ -184,9 +202,14 @@ export function createPhysio(deps: PhysioDeps) {
         stoppedBy: result.stoppedBy,
       });
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((text) => text !== "");
+      const sources = web?.sources() ?? null;
       return {
-        reply: withProfessionalAdvice(reply ?? "El fisioterapeuta no ha llegado a una respuesta; prueba a concretar la petición."),
+        reply: withSources(
+          withProfessionalAdvice(reply ?? "El fisioterapeuta no ha llegado a una respuesta; prueba a concretar la petición."),
+          sources,
+        ),
         injuryIds: [...injuryIds],
+        ...(sources === null ? {} : { webSources: sources }),
       };
     },
 

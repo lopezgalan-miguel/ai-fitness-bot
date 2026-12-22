@@ -7,6 +7,8 @@ import { weeklyPace, type Goal } from "../../domain/goals.ts";
 import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import type { WebSearchSource } from "../../web/search.ts";
+import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources } from "../shared/web-search.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the dietitian's own prompt.md. */
@@ -75,14 +77,16 @@ function dietSection(plans: PlansRepo): Section {
   return { title: "Dieta", body: lines.join("\n") };
 }
 
-export type DietitianDeps = DietitianToolDeps & {
+export type DietitianDeps = Omit<DietitianToolDeps, "web"> & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
+  /** Web search; without a source (no key), the agent has no search_web. */
+  webSearch?: WebSearchSource | null;
 };
 
-/** What the manager gets back: the dietitian's answer and, from code, the draft it saved. */
-export type DietitianAnswer = { reply: string; draftPlanId: number | null };
+/** What the manager gets back: the dietitian's answer and, from code, the draft it saved and the web pages behind it. */
+export type DietitianAnswer = { reply: string; draftPlanId: number | null; webSources?: WebSources };
 
 /**
  * The dietitian is a tool of the manager: it gets one request, reads what it needs with its tools
@@ -92,7 +96,10 @@ export function createDietitian(deps: DietitianDeps) {
   return {
     async ask(request: string, options: { generic?: boolean } = {}): Promise<DietitianAnswer> {
       let draftPlanId: number | null = null;
-      const tools = createDietitianTools({ ...deps, generic: options.generic === true }, (id) => {
+      const web = deps.webSearch
+        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "dietitian", logger: deps.logger })
+        : null;
+      const tools = createDietitianTools({ ...deps, web, generic: options.generic === true }, (id) => {
         draftPlanId = id;
       });
       const instructions = buildInstructions({
@@ -131,7 +138,12 @@ export function createDietitian(deps: DietitianDeps) {
         stoppedBy: result.stoppedBy,
       });
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((text) => text !== "");
-      return { reply: reply ?? "El dietista no ha llegado a una respuesta; prueba a concretar la petición.", draftPlanId };
+      const sources = web?.sources() ?? null;
+      return {
+        reply: withSources(reply ?? "El dietista no ha llegado a una respuesta; prueba a concretar la petición.", sources),
+        draftPlanId,
+        ...(sources === null ? {} : { webSources: sources }),
+      };
     },
   };
 }
