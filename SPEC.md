@@ -69,7 +69,7 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 
 - Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
-- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. `/entreno` ni siquiera llama al modelo: el código muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador, y la guarda en el historial para que el manager la vea. Con el perfil incompleto, el formulario sigue teniendo prioridad.
+- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. Ninguno llama al modelo: `/entreno` muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador; `/hoy`, las comidas confirmadas de hoy frente a la dieta activa, la comida pendiente y el entreno del día, con la etiqueta del dietista. El código guarda la respuesta en el historial para que el manager la vea, igual que el intercambio de una foto. Con el perfil incompleto, el formulario sigue teniendo prioridad.
 - Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos. Si en un turno responde con éxito exactamente un especialista y el manager no cambia nada por su cuenta, la respuesta lleva la etiqueta del especialista y se escribe en su primera persona («te sugiero», nunca «el entrenador sugiere»). Lleva la del manager si no responde ninguno, si responden varios o si el manager, además, conduce el turno con una herramienta propia que cambia algo con éxito (guardar las fases, proponer o confirmar un objetivo, confirmar unas restricciones, activar un plan…); las que solo leen (`get_profile`, `get_goal_phases`, `get_goals`) no cuentan. Las preguntas sobre lesiones forman parte del alta: mientras la entrevista tenga pendientes, la respuesta que escribe el manager tras consultar al fisioterapeuta lleva la etiqueta del manager, que conduce la entrevista. Así, un mensaje del alta que resume el perfil, traslada lo del fisioterapeuta y adelanta las fases no va firmado por el fisioterapeuta. Una dieta o una rutina genérica pedida durante el alta conserva la etiqueta de su especialista.
 - Red de seguridad del aviso sanitario: si la respuesta de un turno sobre una lesión no recomienda acudir a un profesional, el código añade la recomendación. Cuenta como recomendación, en cualquier redacción, un verbo de acudir, ir, consultar, ver, valorar o pedir cita seguido, en la misma frase y a pocas palabras, de un profesional (profesional sanitario, fisioterapeuta, fisio, médico o traumatólogo), salvo que la frase lo niegue («no hace falta que lo vea un médico»). Una simple mención («no sustituyo a un profesional», «el fisio la ha revisado») no cuenta. Un turno es sobre una lesión si se ha llamado al fisioterapeuta (con cualquier resultado), si el entrenador ha tocado una lesión (un aviso al registrar un entreno o una actividad, una rutina rechazada por chocar con una lesión o una rutina revisada por el fisioterapeuta, con cualquier resultado), o si `activate_plan` ha rechazado una rutina por una lesión. Lo mismo en la respuesta del fisioterapeuta al manager.
 
@@ -209,8 +209,9 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `log_activity` | Guarda una sesión de otra modalidad: tipo, duración, intensidad, día de la rutina y patrones de movimiento; avisa si choca con una lesión activa | Sí |
 | `record_injury`, `update_injury`, `list_injuries` | Registra una lesión con sus restricciones, la cambia o la da por resuelta, y las lista | Sí |
 | `get_workout_history`, `get_exercise_progress` | Consulta sesiones, con totales calculados por código (series y volumen de cada sesión; series por grupo muscular y número de sesiones y de actividades del periodo), y la evolución de un ejercicio | No |
-| `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza | No |
-| `log_meal`, `get_meals` | Guarda una comida y consulta comidas con totales por día o rango | Sí |
+| `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza. No es una herramienta de ningún agente: la llama el código al recibir una foto, antes de pasar la estimación al dietista | No |
+| `log_meal`, `get_meals` | Guarda una comida pendiente de confirmar (o corrige la pendiente) con sus totales calculados por código, y consulta comidas con totales por día o rango | Sí |
+| `confirm_meal` | El manager confirma la comida pendiente que el usuario vio en un mensaje anterior | Sí, con confirmación |
 | `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden | No |
 | `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
 | `save_checkin`, `get_recent_checkins` | Guarda y consulta check-ins | Sí |
@@ -395,12 +396,13 @@ El entrenador diseña la rutina teniendo ya en cuenta cada lesión activa (zona,
 
 ### Comida por foto
 
-1. El usuario envía una foto, con pie opcional.
-2. `analyze_meal_photo` identifica los alimentos y estima los gramos; lookup\_food aporta las kcal y los macros de cada uno.
-3. El agente muestra la estimación y pide confirmación o corrección, por ejemplo «eran 150 g de arroz».
-4. Al confirmar, `log_meal`; la respuesta incluye el acumulado del día frente al objetivo.
+1. El usuario envía una foto, con pie opcional. La foto se procesa en memoria y no se guarda nunca.
+2. `analyze_meal_photo` identifica los alimentos y estima los gramos; `lookup_food` aporta las kcal y los macros de cada uno.
+3. El dietista guarda la comida con `log_meal` como pendiente, con sus totales calculados por código, y muestra la estimación con el acumulado del día si se confirma. Pide confirmación o corrección, por ejemplo «eran 150 g de arroz».
+4. Una corrección llega al manager, que la pasa al dietista con el id de la comida: `log_meal` corrige la pendiente y conserva su hora.
+5. Al confirmar, en un mensaje posterior, el manager llama a `confirm_meal`; la respuesta incluye el acumulado del día frente al objetivo. Hasta entonces la comida no cuenta en los totales.
 
-Una comida descrita por texto sigue el mismo flujo sin el paso de visión. La estimación por foto es aproximada: se guarda siempre con su confianza y su origen.
+Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el manager la pasa al dietista con `ask_dietitian`. La estimación por foto es aproximada: se guarda siempre con su confianza y su origen. Si un turno falla, la comida que dejó pendiente se descarta.
 
 ### Check-in semanal
 

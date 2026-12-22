@@ -6,7 +6,14 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 4 (PDF): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2 y del entrenador y el fisioterapeuta de la fase 3, el bot entrega la dieta y la rutina en PDF.
+Fase 5 (comidas por foto): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2, del entrenador y el fisioterapeuta de la fase 3 y de los PDF de la fase 4, el bot registra lo que comes.
+
+- Envía una foto del plato, con un pie si quieres («después del entreno»). Un modelo de visión reconoce los alimentos y estima los gramos; el dietista busca cada alimento y calcula las kcal y los macros por código, nunca el modelo. Te muestra la estimación con lo que te quedaría del día y espera: la corriges («eran 150 g de arroz») o la confirmas, y solo cuenta cuando dices que sí. También puedes contar una comida por texto. Cada comida se guarda con su origen (foto o texto) y su confianza; la foto no se guarda nunca.
+- La foto de una etiqueta nutricional guarda el producto en tus alimentos, con sus valores por 100 g. Cualquier otra imagen pasa al manager, que solo recibe una descripción.
+- `/hoy` muestra, sin llamar al modelo, las comidas confirmadas de hoy, su total, lo que te queda frente a la dieta activa (o lo que va por encima), la comida pendiente si la hay y el entreno del día.
+- Si un turno falla, la comida que quedó pendiente se descarta.
+
+En la fase 4 llegaron los PDF:
 
 - Al activar un plan, el bot te envía su PDF junto a la respuesta, y `/pdf` te reenvía los de la dieta y la rutina activas. Los genera el código a partir del plan guardado, sin llamar al modelo. El de la dieta trae el menú semanal con los gramos y los valores de cada alimento, los totales de cada día frente al objetivo y, en una página aparte para imprimirla sola, la lista de la compra de la semana por secciones de la tienda, con una casilla junto a cada producto y el coste aproximado. El de la rutina trae cada día con sus ejercicios (series × repeticiones, RIR y notas) o su actividad, la progresión, la duración y las series semanales por grupo muscular; los ejercicios con un reparo del fisioterapeuta van con «*» y «Cuidado: …», y con lesiones activas recomienda consultar a un profesional. Cada PDF lleva la versión del plan, la fecha y un aviso de salud al pie. Si el PDF falla, el plan se activa igual y el bot te dice que lo pidas con `/pdf`.
 
@@ -120,9 +127,12 @@ npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos
 npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
 npm run chat            # habla con el equipo desde la terminal, sin Telegram
+npm run bench:vision    # compara modelos de visión con platos pesados (datos en data/vision-bench/)
 ```
 
-`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
+`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Una foto se envía con `/foto <ruta> [pie]`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
+
+`npm run bench:vision` decide qué modelo lee mejor las fotos de comida. Pon en `data/vision-bench/` (fuera de git) las fotos de 10 a 15 platos que hayas pesado y un `dishes.json` con lo que dijo la báscula, alimento a alimento, con el nombre que tiene en tu lista de alimentos (el formato está al principio de `src/bench-vision.ts`). El script pasa cada foto por cada modelo (por defecto Claude Sonnet 5.5 y Claude Opus 5.5; otros, como argumentos en formato `proveedor:modelo`), busca los alimentos de la báscula y los de la estimación con la misma búsqueda que el dietista, y escribe en `data/vision-bench/` el error medio y el sesgo de cada modelo en gramos y en kcal, plato a plato. Necesita la clave de cada proveedor y, para los alimentos que no estén en tu lista, `USDA_API_KEY`. Cada ejecución cuesta las llamadas al modelo de visión.
 
 El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) sobre los cambios preparados: usa el binario si está instalado (`brew install gitleaks`) y, si no, su imagen de Docker. La integración continua repite el escaneo sobre todo el historial, además de los tipos, los tests y la imagen de Docker.
 
