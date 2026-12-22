@@ -49,7 +49,7 @@ rollback() {
     docker compose logs --tail 40 coach
     docker compose stop coach
   fi
-  git reset --quiet --hard "$old"
+  (umask 022; git reset --quiet --hard "$old")
   docker tag "$IMAGE:previous" "$IMAGE:latest"
   if [[ $stopped == yes ]]; then
     if [[ -f $backup/complete ]]; then
