@@ -211,6 +211,7 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `get_workout_history`, `get_exercise_progress` | Consulta sesiones, con totales calculados por código (series y volumen de cada sesión; series por grupo muscular y número de sesiones y de actividades del periodo), y la evolución de un ejercicio | No |
 | `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza | No |
 | `log_meal`, `get_meals` | Guarda una comida y consulta comidas con totales por día o rango | Sí |
+| `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden | No |
 | `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
 | `save_checkin`, `get_recent_checkins` | Guarda y consulta check-ins | Sí |
 | `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
@@ -553,7 +554,7 @@ Para actualizar basta `git pull` y repetir el paso 5. El `README.md` recoge esto
 
 ## Fases de implementación
 
-La implementación va en ocho fases, de la 0 a la 7, y deja la 8 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
+La implementación va en nueve fases, de la 0 a la 8, y deja la 9 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
 
 | Fase | Entrega | Criterio de aceptación |
 | --- | --- | --- |
@@ -563,9 +564,10 @@ La implementación va en ocho fases, de la 0 a la 7, y deja la 8 para más adela
 | 3. Entrenador y fisioterapeuta | Especialista de entrenamiento, rutina, registro de entrenos y de otras actividades, catálogo de ejercicios y progresión; fisioterapeuta con registro de lesiones y restricciones | «Press banca 4x8 con 80» crea una sesión con 4 series; una sesión de artes marciales queda registrada; la respuesta compara con la sesión anterior; una rutina que incumple una restricción activa se rechaza; toda respuesta sobre una lesión recomienda acudir a un profesional; los tests de enrutado pasan |
 | 4. PDF | Generador común con las plantillas de dieta y de rutina | Activar un plan envía su PDF por Telegram; el contenido del PDF coincide con el plan guardado |
 | 5. Comidas por foto | Visión con salida estructurada, confirmación y totales del día; prueba comparativa de Sonnet 5.5 y Opus 5.5 con 10 a 15 platos pesados por Miguel | Foto, estimación, corrección y registro funcionan de extremo a extremo; `/hoy` suma bien; el error en gramos y kcal de cada modelo queda documentado y decide el valor de `LLM_VISION_MODEL` |
-| 6. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
-| 7. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
-| 8. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
+| 6. Búsqueda web | Herramienta `search_web` con la API de Brave Search detrás de una interfaz `WebSearchSource`, para lo que el bot no obtiene con sus herramientas y algún precio suelto | Una búsqueda devuelve resultados con su fuente citada; un valor nutricional o un precio sacado de la web se guarda como estimado y con su URL; ninguna búsqueda sale sin `BRAVE_SEARCH_API_KEY`; los tests no llaman a la API |
+| 7. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
+| 8. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
+| 9. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
 
 Reglas de trabajo para Claude Code:
 
@@ -587,8 +589,9 @@ Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 - [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3.
 - [x] Presupuesto semanal de comida. Antes de la fase 2. Resuelto: es un dato del perfil (`weeklyFoodBudgetEur`) que el usuario da en el formulario.
 - [x] Diseño y cabecera de los PDF. Antes de la fase 4. Resuelto: en esta versión, sin marca (solo el título del documento), con el estilo de los informes de Corparex (banda de color con el título, Helvetica y tablas con encabezados de color) sobre una paleta neutra; nombre, subtítulo, logotipo y colores, opcionales, en `config/pdf.json` (ver «Generador de PDF»).
-- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 6.
-- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 8.
+- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 7.
+- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 9.
+- [x] Búsqueda en internet. Resuelto: fase propia después de la 5, con una API de búsqueda propia (Brave Search) detrás de una interfaz, para que funcione con cualquier modelo; solo para lo que el bot no obtiene con sus herramientas y algún precio suelto.
 
 ## Fuentes
 
