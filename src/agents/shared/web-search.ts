@@ -1,5 +1,6 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { missingFigures } from "../../domain/web-facts.ts";
 import type { Logger } from "../../logger.ts";
 import type { WebResult, WebSearchSource } from "../../web/search.ts";
 import type { ToolResult } from "./types.ts";
@@ -9,7 +10,7 @@ export const SPECIALIST_WEB_SEARCHES = 3;
 export const PHYSIO_WEB_SEARCHES = 1;
 const MAX_CITED = 3;
 
-/** The pages behind an answer: those of the data it saved or, if it saved none, some it consulted. */
+/** The pages behind an answer: those of the data it saved or, if it saved none, all it consulted. */
 export type WebSources = { kind: "saved" | "consulted"; urls: string[] };
 
 export type WebSession = {
@@ -17,6 +18,11 @@ export type WebSession = {
   /** A result of this request, by its exact address: the only pages data can be saved from. */
   find(url: string): WebResult | null;
   markSaved(url: string): void;
+  /**
+   * Of some figures to be saved as the user's, those missing from the request. Only once the web has
+   * been searched: a figure read there must not pass for the user's by leaving out its page.
+   */
+  notFromUser(figures: Record<string, number>): string[];
   sources(): WebSources | null;
 };
 
@@ -33,9 +39,11 @@ export function createWebSession(opts: {
   source: WebSearchSource;
   maxSearches: number;
   agent: string;
+  /** What the specialist was asked: the only place the user's figures can come from. */
+  request: string;
   logger: Logger;
-  /** Why this request cannot search now, or null. */
-  blocked?: () => string | null;
+  /** Why this query cannot go out now, or null. */
+  blocked?: (query: string) => string | null;
 }): WebSession {
   const found = new Map<string, WebResult>();
   const saved = new Set<string>();
@@ -48,7 +56,7 @@ export function createWebSession(opts: {
     async search(input) {
       const parsed = querySchema.safeParse(input);
       if (!parsed.success) return log({ ok: false, error: "Escribe una consulta de 1 a 200 caracteres." });
-      const reason = opts.blocked?.() ?? null;
+      const reason = opts.blocked?.(parsed.data.query) ?? null;
       if (reason !== null) return log({ ok: false, error: reason }, { reason: "blocked" });
       if (searches >= opts.maxSearches) {
         return log(
@@ -69,9 +77,10 @@ export function createWebSession(opts: {
     },
     find: (url) => found.get(url) ?? null,
     markSaved: (url) => void saved.add(url),
+    notFromUser: (figures) => (searches === 0 ? [] : missingFigures(opts.request, figures)),
     sources() {
       if (saved.size > 0) return { kind: "saved", urls: [...saved] };
-      return found.size === 0 ? null : { kind: "consulted", urls: [...found.keys()].slice(0, MAX_CITED) };
+      return found.size === 0 ? null : { kind: "consulted", urls: [...found.keys()] };
     },
   };
 }
@@ -92,6 +101,14 @@ export function webSearchTools(session: WebSession | null | undefined): ToolSet 
   };
 }
 
+/** The pages behind several answers, without repeating: those of saved data, if any, over the consulted ones. */
+export function mergeSources(all: (WebSources | undefined)[]): WebSources | undefined {
+  const known = all.filter((sources) => sources !== undefined);
+  const kind = known.some((sources) => sources.kind === "saved") ? "saved" : "consulted";
+  const urls = [...new Set(known.filter((sources) => sources.kind === kind).flatMap((sources) => sources.urls))];
+  return urls.length === 0 ? undefined : { kind, urls };
+}
+
 /** Whether the text has this address, and not a longer one that starts like it. */
 function cites(text: string, url: string): boolean {
   for (let at = text.indexOf(url); at !== -1; at = text.indexOf(url, at + 1)) {
@@ -105,5 +122,8 @@ export function withSources(text: string, sources: WebSources | null | undefined
   if (!sources) return text;
   const missing = sources.urls.filter((url) => !cites(text, url));
   if (missing.length === 0 || (sources.kind === "consulted" && missing.length < sources.urls.length)) return text;
-  return `${text}\n\n${sources.kind === "saved" ? "Fuentes" : "Resultados consultados"}:\n${missing.join("\n")}`;
+  // Every saved page is a source; of those only consulted, a few are enough.
+  return sources.kind === "saved"
+    ? `${text}\n\nFuentes:\n${missing.join("\n")}`
+    : `${text}\n\nResultados consultados:\n${missing.slice(0, MAX_CITED).join("\n")}`;
 }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../../../logger.ts";
 import type { WebSearchSource } from "../../../web/search.ts";
-import { createWebSession, withSources } from "../web-search.ts";
+import { createWebSession, mergeSources, withSources } from "../web-search.ts";
 
 const result = (n: number) => ({ title: `R${n}`, snippet: `Texto ${n}`, url: `https://ejemplo.es/${n}` });
 
-function session(opts: { results?: number[]; error?: string; maxSearches?: number; blocked?: () => string | null } = {}) {
+function session(opts: { results?: number[]; error?: string; maxSearches?: number; blocked?: (query: string) => string | null; request?: string } = {}) {
   const queries: string[] = [];
   const lines: string[] = [];
   const source: WebSearchSource = {
@@ -18,6 +18,7 @@ function session(opts: { results?: number[]; error?: string; maxSearches?: numbe
     source,
     maxSearches: opts.maxSearches ?? 2,
     agent: "dietitian",
+    request: opts.request ?? "",
     logger: createLogger("debug", (line) => lines.push(line)),
     ...(opts.blocked === undefined ? {} : { blocked: opts.blocked }),
   });
@@ -62,14 +63,35 @@ describe("web search of one request", () => {
     expect(lines.join("\n")).not.toContain("rotuliana");
   });
 
-  it("reports the pages of the saved data or, without any, the first three consulted", async () => {
+  it("reports the pages of the saved data or, without any, all the consulted ones", async () => {
     const { web } = session();
     expect(web.sources()).toBeNull();
     await web.search({ query: "a" });
-    expect(web.sources()).toEqual({ kind: "consulted", urls: [1, 2, 3].map((n) => result(n).url) });
+    expect(web.sources()).toEqual({ kind: "consulted", urls: [1, 2, 3, 4].map((n) => result(n).url) });
     web.markSaved(result(4).url);
     web.markSaved(result(4).url);
     expect(web.sources()).toEqual({ kind: "saved", urls: [result(4).url] });
+  });
+});
+
+describe("figures given by the user, once the web has been searched", () => {
+  const figures = { precio: 6, kcal: 366.5, grasas: 0 };
+
+  it("must be in the request, whatever their format; without a search nothing is checked", async () => {
+    const { web } = session({ request: "La harina cuesta 6 €/kg y tiene 366,5 kcal" });
+    expect(web.notFromUser({ precio: 7 })).toEqual([]);
+    await web.search({ query: "a" });
+    expect(web.notFromUser(figures)).toEqual([]);
+    expect(web.notFromUser({ ...figures, precio: 7 })).toEqual(["precio"]);
+  });
+});
+
+describe("sources of several answers", () => {
+  it("joins them without repeating, with those of saved data first", () => {
+    const consulted = (urls: string[]) => ({ kind: "consulted" as const, urls });
+    expect(mergeSources([undefined, undefined])).toBeUndefined();
+    expect(mergeSources([consulted(["a"]), undefined, consulted(["a", "b"])])).toEqual(consulted(["a", "b"]));
+    expect(mergeSources([consulted(["a"]), { kind: "saved", urls: ["c"] }])).toEqual({ kind: "saved", urls: ["c"] });
   });
 });
 
@@ -84,6 +106,12 @@ describe("sources in a reply", () => {
   it("adds the consulted pages only if the text cites none", () => {
     expect(withSources("Sí.", { kind: "consulted", urls: [a, b] })).toBe(`Sí.\n\nResultados consultados:\n${a}\n${b}`);
     expect(withSources(`Según ${b}`, { kind: "consulted", urls: [a, b] })).toBe(`Según ${b}`);
+  });
+
+  it("adds at most three consulted pages, and none if the text cites any of the rest", () => {
+    const urls = [1, 2, 3, 4, 5].map((n) => result(n).url);
+    expect(withSources("Sí.", { kind: "consulted", urls })).toBe(`Sí.\n\nResultados consultados:\n${urls.slice(0, 3).join("\n")}`);
+    expect(withSources(`Según ${urls[4]}, sí.`, { kind: "consulted", urls })).toBe(`Según ${urls[4]}, sí.`);
   });
 
   it("does not take a longer address for a cited one", () => {

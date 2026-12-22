@@ -86,7 +86,8 @@ export type PriceQuote = {
  */
 export function createPriceResolver(deps: {
   prices: PricesRepo;
-  saved?: FoodPricesRepo;
+  /** Prices saved by chat; null where there are none to look at. */
+  saved: FoodPricesRepo | null;
   source: PriceSource | null;
   now?: () => Date;
 }) {

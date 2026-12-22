@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { generateText, isStepCount, Output, ToolLoopAgent, type LanguageModel } from "ai";
 import { z } from "zod";
 import { localIsoDate } from "../../domain/dates.ts";
+import { foodKey } from "../../domain/foods.ts";
 import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import {
@@ -16,7 +17,6 @@ import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
 import type { StoredRoutinePlan } from "../trainer/tools/index.ts";
-import type { WebSearchSource } from "../../web/search.ts";
 import { createWebSession, PHYSIO_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { withProfessionalAdvice } from "./advice.ts";
 import { createPhysioTools, type PhysioToolDeps } from "./tools/index.ts";
@@ -142,14 +142,23 @@ export type PhysioDeps = PhysioToolDeps & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
-  /** Web search; without a source (no key), the agent has no search_web. */
-  webSearch?: WebSearchSource | null;
 };
 
 /** The physio searches only about an injury already named by a professional: never from symptoms. */
 const NO_DIAGNOSIS =
-  "Solo puedes buscar en internet si hay una lesión activa con un diagnóstico escrito que haya dado el usuario. " +
-  "Responde sin buscar.";
+  "Solo puedes buscar en internet si hay una lesión activa con un diagnóstico escrito que haya dado el usuario, y con " +
+  "un término de ese diagnóstico en la consulta. Nunca por síntomas. Si no es el caso, responde sin buscar.";
+
+const words = (text: string) => foodKey(text).match(/[\p{L}\d]{3,}/gu) ?? [];
+const COMMON_WORDS = new Set(words("del las los con por una sin dolor molestia lesion derecho derecha izquierdo izquierda grado"));
+
+/** Whether a query has a word of the written diagnosis of an active injury. */
+function namesDiagnosis(query: string, active: Injury[]): boolean {
+  const asked = new Set(words(query));
+  return active.some(
+    (i) => i.diagnosed && i.diagnosis !== null && words(i.diagnosis).some((word) => !COMMON_WORDS.has(word) && asked.has(word)),
+  );
+}
 
 /** What the manager gets back: the physio's answer and, from code, the injuries recorded or changed and the web pages behind it. */
 export type PhysioAnswer = { reply: string; injuryIds: number[]; webSources?: WebSources };
@@ -168,8 +177,9 @@ export function createPhysio(deps: PhysioDeps) {
             source: deps.webSearch,
             maxSearches: PHYSIO_WEB_SEARCHES,
             agent: "physio",
+            request,
             logger: deps.logger,
-            blocked: () => (deps.injuries.listActive().some((i) => i.diagnosed && i.diagnosis !== null) ? null : NO_DIAGNOSIS),
+            blocked: (query) => (namesDiagnosis(query, deps.injuries.listActive()) ? null : NO_DIAGNOSIS),
           })
         : null;
       const now = deps.now();

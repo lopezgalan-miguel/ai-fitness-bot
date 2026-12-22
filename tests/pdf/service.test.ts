@@ -26,7 +26,7 @@ function setup(extra: Partial<PdfServiceDeps> = {}) {
   const deps: PdfServiceDeps = {
     plans: new PlansRepo(db, USER_ID),
     foods,
-    prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), source: null }),
+    prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), saved: null, source: null }),
     profiles: new ProfileRepo(db, USER_ID),
     injuries: new InjuriesRepo(db, USER_ID),
     documents: new DocumentsRepo(db, USER_ID),

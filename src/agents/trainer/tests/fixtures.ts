@@ -66,6 +66,7 @@ export function trainerFixture(opts: { smartGoal?: boolean; phases?: boolean; no
   exercises.upsertSeed(CATALOG, now);
   const logger = createLogger("info", (line) => lines.push(line));
   const deps: TrainerToolDeps = {
+    webSearch: null,
     profiles,
     goalPhases,
     goals,

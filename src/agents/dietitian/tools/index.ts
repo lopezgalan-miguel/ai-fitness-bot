@@ -16,6 +16,7 @@ import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { FoodLookup } from "../../../foods/lookup.ts";
 import { planFoods, planShopping, type PlanShopping } from "../../../foods/shopping.ts";
 import type { PriceResolver } from "../../../foods/prices.ts";
+import type { WebSearchSource } from "../../../web/search.ts";
 import type { Logger } from "../../../logger.ts";
 import type { FoodPricesRepo } from "../../../storage/repos/food-prices-repo.ts";
 import type { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
@@ -29,6 +30,8 @@ import { webSearchTools, type WebSession } from "../../shared/web-search.ts";
 import { mealTools } from "./meals.ts";
 
 export type DietitianToolDeps = {
+  /** Web search, null without a key: required so that the app cannot forget to connect it. */
+  webSearch: WebSearchSource | null;
   profiles: ProfileRepo;
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
@@ -364,6 +367,17 @@ function webEvidence(deps: DietitianToolDeps, url: string, missingIn: (text: str
   };
 }
 
+/** Refuses to save as the user's, after a search, figures that the user has not given. */
+function notFromUser(deps: DietitianToolDeps, figures: Record<string, number>): { error: string } | null {
+  const missing = deps.web?.notFromUser(figures) ?? [];
+  if (missing.length === 0) return null;
+  return {
+    error:
+      `La petición no trae: ${missing.join(", ")}. Solo es un dato del usuario si lo ha dado él; si lo has leído en ` +
+      "internet, guárdalo con su URL o pide el dato al usuario.",
+  };
+}
+
 /** The food whose price counts: a cooked food is bought as its raw food. */
 function boughtFood(deps: DietitianToolDeps, food: Food): Food {
   return (food.rawFood === null ? undefined : deps.foods.findOwn(food.rawFood.name, 1)[0]) ?? food;
@@ -389,7 +403,18 @@ export function addFood(deps: DietitianToolDeps, input: unknown) {
         error: `Ya existe «${existing.name}» con valores de ${existing.sourceUrl} (${existing.ref}); usa esos.`,
       });
     }
-    const evidence = web === undefined ? null : webEvidence(deps, web.sourceUrl, (text) => missingNutrition(text, web));
+    const evidence =
+      web !== undefined
+        ? webEvidence(deps, web.sourceUrl, (text) => missingNutrition(text, web))
+        : data.origin === "user" && given !== undefined
+          ? notFromUser(deps, {
+              kcal: given.kcal,
+              proteínas: given.proteinG,
+              hidratos: given.carbsG,
+              grasas: given.fatG,
+              ...(data.pricePerKg === undefined ? {} : { precio: data.pricePerKg }),
+            })
+          : null;
     if (evidence !== null) return logged(deps, "add_food", { ok: false, ...evidence });
     const per100g = per100gSchema.safeParse(web === undefined ? given : toPer100g(web));
     if (!per100g.success) return logged(deps, "add_food", { ok: false, error: `Valores por 100 g imposibles. ${issuesOf(per100g.error)}` });
@@ -429,8 +454,11 @@ export function savePrice(deps: DietitianToolDeps, input: unknown) {
     if (pricePerKg <= 0 || pricePerKg > 1000) {
       return logged(deps, "save_price", { ok: false, error: `${pricePerKg} € por kilo no es un precio posible: revisa la cantidad.` });
     }
-    if (sourceUrl === undefined) deps.foodPrices.saveUser(food.ref, pricePerKg, deps.now());
-    else {
+    if (sourceUrl === undefined) {
+      const unbacked = notFromUser(deps, { precio: price.priceEur });
+      if (unbacked !== null) return logged(deps, "save_price", { ok: false, ...unbacked });
+      deps.foodPrices.saveUser(food.ref, pricePerKg, deps.now());
+    } else {
       const evidence = webEvidence(deps, sourceUrl, (text) => missingPrice(text, price));
       if (evidence !== null) return logged(deps, "save_price", { ok: false, ...evidence });
       if (!deps.foodPrices.saveWeb(food.ref, pricePerKg, sourceUrl, deps.now())) {

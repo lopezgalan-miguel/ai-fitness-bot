@@ -7,7 +7,6 @@ import { weeklyPace, type Goal } from "../../domain/goals.ts";
 import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
-import type { WebSearchSource } from "../../web/search.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources } from "../shared/web-search.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
 
@@ -81,8 +80,6 @@ export type DietitianDeps = Omit<DietitianToolDeps, "web"> & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
-  /** Web search; without a source (no key), the agent has no search_web. */
-  webSearch?: WebSearchSource | null;
 };
 
 /** What the manager gets back: the dietitian's answer and, from code, the draft it saved and the web pages behind it. */
@@ -97,7 +94,7 @@ export function createDietitian(deps: DietitianDeps) {
     async ask(request: string, options: { generic?: boolean } = {}): Promise<DietitianAnswer> {
       let draftPlanId: number | null = null;
       const web = deps.webSearch
-        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "dietitian", logger: deps.logger })
+        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "dietitian", request, logger: deps.logger })
         : null;
       const tools = createDietitianTools({ ...deps, web, generic: options.generic === true }, (id) => {
         draftPlanId = id;

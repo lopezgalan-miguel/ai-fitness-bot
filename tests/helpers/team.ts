@@ -34,7 +34,7 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
   return createPdfService({
     plans: new PlansRepo(db, userId),
     foods: new FoodsRepo(db, userId),
-    prices: createPriceResolver({ prices: new PricesRepo(db, userId), source: null }),
+    prices: createPriceResolver({ prices: new PricesRepo(db, userId), saved: null, source: null }),
     profiles: new ProfileRepo(db, userId),
     injuries: new InjuriesRepo(db, userId),
     documents: new DocumentsRepo(db, userId),

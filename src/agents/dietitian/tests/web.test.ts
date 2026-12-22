@@ -14,9 +14,12 @@ const nutrition = { sourceUrl: OATS.url, grams: 100, kcal: 370, proteinG: 13, ca
 const oatsFromWeb = { name: "Avena", origin: "estimated", web: nutrition };
 const userValues = { kcal: 365, proteinG: 12, carbsG: 60, fatG: 6.5 };
 
+/** What the user said, as the manager passes it on: it backs the user's own figures in these tests. */
+const REQUEST = "Avena: 365 kcal, 12 g de proteína, 60 de hidratos y 6,5 de grasa. Me cuesta 2 €; otra, 5 €/kg";
+
 async function webFixture(results: WebResult[] = [OATS]) {
   const fixture = dietFixture();
-  const web = createWebSession({ source: { search: async () => ({ ok: true, results }) }, maxSearches: 3, agent: "dietitian", logger: fixture.deps.logger });
+  const web = createWebSession({ source: { search: async () => ({ ok: true, results }) }, maxSearches: 3, agent: "dietitian", request: REQUEST, logger: fixture.deps.logger });
   await web.search({ query: "avena" });
   const deps = { ...fixture.deps, web };
   return { ...fixture, deps, web };
@@ -107,6 +110,16 @@ describe("prices by chat", () => {
     expect((await deps.prices.priceOf(deps.foods.getByRef(mixRef)!))?.pricePerKg).toBe(5);
   });
 
+  it("does not save as the user's a figure the user did not give, after a search", async () => {
+    const { deps } = await webFixture();
+    expect(savePrice(deps, { ...price, priceEur: 9.99, sourceUrl: OATS.url })).toMatchObject({ ok: false });
+    expect(savePrice(deps, { ...price, priceEur: 9.99 })).toMatchObject({ ok: false, error: expect.stringMatching(/usuario/) });
+    expect(addFood(deps, { name: "Avena", origin: "user", per100g: { ...userValues, kcal: 380 } })).toMatchObject({ ok: false, error: expect.stringMatching(/kcal/) });
+    expect(addFood(deps, { name: "Avena", origin: "user", per100g: userValues, pricePerKg: 9.99 })).toMatchObject({ ok: false });
+    expect(deps.foodPrices.get(mixRef)).toBeNull();
+    expect(savePrice(deps, { ...price, sourceUrl: OATS.url })).toMatchObject({ ok: true });
+  });
+
   it("only takes a price in add_food from the user", async () => {
     const { deps } = await webFixture();
     expect(addFood(deps, { ...oatsFromWeb, pricePerKg: 3 })).toMatchObject({ ok: false, error: expect.stringMatching(/save_price/) });
@@ -120,7 +133,9 @@ describe("prices by chat", () => {
     ]);
     const raw = deps.foods.findOwn("Arroz")[0]!;
     const cooked = deps.foods.findOwn("Arroz cocido")[0]!;
-    expect(savePrice(deps, { ...price, food: cooked.ref })).toMatchObject({ ok: true, food: raw.ref, name: "Arroz" });
+    expect(savePrice(deps, { ...price, priceEur: 2, food: cooked.ref })).toMatchObject({ ok: true, food: raw.ref, name: "Arroz" });
+    addFood(deps, { name: "Arroz cocido", origin: "user", per100g: userValues, pricePerKg: 5 });
+    expect(deps.foodPrices.get(raw.ref)?.pricePerKg).toBe(5);
     expect(deps.foodPrices.get(cooked.ref)).toBeNull();
   });
 

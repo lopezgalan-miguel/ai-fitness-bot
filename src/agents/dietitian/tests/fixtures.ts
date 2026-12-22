@@ -72,6 +72,7 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
   const logger = createLogger("info", (line) => lines.push(line));
   const foodPrices = new FoodPricesRepo(db, USER_ID);
   const deps: DietitianToolDeps = {
+    webSearch: null,
     profiles,
     goalPhases,
     goals,

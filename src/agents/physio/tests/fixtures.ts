@@ -70,6 +70,7 @@ export function physioFixture(opts: { routine?: boolean; now?: Date } = {}) {
     plans.activate(id, now);
   }
   const deps: PhysioToolDeps = {
+    webSearch: null,
     profiles,
     plans,
     exercises,

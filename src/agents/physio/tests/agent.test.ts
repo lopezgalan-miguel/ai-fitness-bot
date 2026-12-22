@@ -290,6 +290,19 @@ describe("physio web search", () => {
     expect(answer.reply).toBe("Consulta a un profesional sanitario.\n\nResultados consultados:\nhttps://ejemplo.es/a");
   });
 
+  it("does not search for symptoms, although there is a diagnosis", async () => {
+    const { deps } = physioFixture();
+    deps.injuries.record({ ...knee, diagnosed: true, diagnosis: "Condromalacia rotuliana" }, deps.now());
+    const { source, queries } = webSource();
+    const model = scriptedModel([
+      toolCallResult("search_web", { query: "dolor de hombro al levantar el brazo causas" }),
+      toolCallResult("search_web", { query: "CONDROMALACIA qué es" }),
+      textResult("Consulta a un profesional sanitario."),
+    ]);
+    await createPhysio({ ...deps, webSearch: source, model, knowledge, maxSteps: 10 }).ask("Me duele el hombro");
+    expect(queries).toEqual(["CONDROMALACIA qué es"]);
+  });
+
   it("does not have search_web without a source, nor in the review of a routine", async () => {
     const { deps } = physioFixture();
     const model = scriptedModel([textResult("Consulta a un profesional.")]);

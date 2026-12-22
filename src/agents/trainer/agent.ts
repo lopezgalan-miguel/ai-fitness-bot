@@ -7,7 +7,6 @@ import { DAY_ES } from "../../domain/profile-form.ts";
 import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
-import type { WebSearchSource } from "../../web/search.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
 
@@ -119,8 +118,6 @@ export type TrainerDeps = TrainerToolDeps & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
-  /** Web search; without a source (no key), the agent has no search_web. */
-  webSearch?: WebSearchSource | null;
 };
 
 /**
@@ -141,7 +138,7 @@ export function createTrainer(deps: TrainerDeps) {
       let draftPlanId: number | null = null;
       let injuryRelated = false;
       const web = deps.webSearch
-        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "trainer", logger: deps.logger })
+        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "trainer", request, logger: deps.logger })
         : null;
       const tools = createTrainerTools(
         { ...deps, generic: options.generic === true },

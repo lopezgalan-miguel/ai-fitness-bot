@@ -11,6 +11,7 @@ import {
   type Exercise,
   type RoutineConflict,
 } from "../../../domain/training.ts";
+import type { WebSearchSource } from "../../../web/search.ts";
 import type { Logger } from "../../../logger.ts";
 import type { ExercisesRepo } from "../../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo, InjuryPatch } from "../../../storage/repos/injuries-repo.ts";
@@ -19,6 +20,8 @@ import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { StoredRoutinePlan } from "../../trainer/tools/index.ts";
 
 export type PhysioToolDeps = {
+  /** Web search, null without a key: required so that the app cannot forget to connect it. */
+  webSearch: WebSearchSource | null;
   profiles: ProfileRepo;
   plans: PlansRepo;
   exercises: ExercisesRepo;
