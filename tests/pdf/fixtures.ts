@@ -14,6 +14,7 @@ const food = (ref: string, name: string, per100g: Food["per100g"], extra: Partia
   source: "own",
   name,
   sourceName: null,
+  sourceUrl: null,
   unitWeightG: null,
   aliases: [],
   per100g,

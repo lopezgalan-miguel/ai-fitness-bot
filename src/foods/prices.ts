@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Food } from "../domain/foods.ts";
+import type { FoodPricesRepo } from "../storage/repos/food-prices-repo.ts";
 import type { PricesRepo } from "../storage/repos/prices-repo.ts";
 import { getJson, type Fetch } from "./http.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
@@ -72,24 +73,46 @@ export function createOpenPricesSource(opts: { userAgent: string; fetch?: Fetch;
   };
 }
 
-export type PriceQuote = { pricePerKg: number; from: "own" | "cache" | "open-prices" };
+export type PriceQuote = {
+  pricePerKg: number;
+  from: "user" | "own" | "cache" | "open-prices" | "web";
+  /** The page of a web price, always an estimate. */
+  sourceUrl?: string;
+};
 
-/** The price of a food: the author's own, then a cached quote, then the external source. */
-export function createPriceResolver(deps: { prices: PricesRepo; source: PriceSource | null; now?: () => Date }) {
+/**
+ * The price of a food: the one the user corrected by chat, the author's list, a cached quote, the
+ * external source and, last, an estimate read on the web.
+ */
+export function createPriceResolver(deps: {
+  prices: PricesRepo;
+  saved?: FoodPricesRepo;
+  source: PriceSource | null;
+  now?: () => Date;
+}) {
   const now = deps.now ?? (() => new Date());
+
+  async function openPrice(food: Food): Promise<PriceQuote | null> {
+    const key = priceKey(food);
+    if (key === null) return null;
+    const cached = deps.prices.get(key, CACHE_DAYS, now());
+    if (cached !== undefined) return cached.pricePerKg === null ? null : { pricePerKg: cached.pricePerKg, from: "cache" };
+    if (deps.source === null) return null;
+    const quote = await deps.source.pricePerKg(food);
+    // A failure or a local rate-limit refusal is not "no price": only a real answer is remembered.
+    if (quote === "unavailable") return null;
+    deps.prices.save(key, quote?.pricePerKg ?? null, quote?.samples ?? 0, now());
+    return quote === null ? null : { pricePerKg: quote.pricePerKg, from: "open-prices" };
+  }
+
   return {
     async priceOf(food: Food): Promise<PriceQuote | null> {
+      const saved = deps.saved?.get(food.ref) ?? null;
+      if (saved?.origin === "user") return { pricePerKg: saved.pricePerKg, from: "user" };
       if (food.pricePerKg !== null) return { pricePerKg: food.pricePerKg, from: "own" };
-      const key = priceKey(food);
-      if (key === null) return null;
-      const cached = deps.prices.get(key, CACHE_DAYS, now());
-      if (cached !== undefined) return cached.pricePerKg === null ? null : { pricePerKg: cached.pricePerKg, from: "cache" };
-      if (deps.source === null) return null;
-      const quote = await deps.source.pricePerKg(food);
-      // A failure or a local rate-limit refusal is not "no price": only a real answer is remembered.
-      if (quote === "unavailable") return null;
-      deps.prices.save(key, quote?.pricePerKg ?? null, quote?.samples ?? 0, now());
-      return quote === null ? null : { pricePerKg: quote.pricePerKg, from: "open-prices" };
+      const open = await openPrice(food);
+      if (open !== null || saved === null || saved.sourceUrl === null) return open;
+      return { pricePerKg: saved.pricePerKg, from: "web", sourceUrl: saved.sourceUrl };
     },
   };
 }
