@@ -73,7 +73,7 @@ export const dietStoredPlan = (content: Partial<StoredDietPlan> = {}): StoredPla
 export function dietShopping() {
   const sections = buildShoppingList(DIET, FOODS, (name) => [...FOODS.values()].find((f) => f.name === name) ?? null);
   const prices = new Map([...FOODS.values()].map((f) => [f.ref, f.pricePerKg]));
-  return { sections, cost: estimateCost(sections, prices) };
+  return { sections, cost: estimateCost(sections, prices), webPrices: [] };
 }
 
 /** Fictitious routine: two fixed days, one exercise with a caution of the physio, and a boxing day. */
