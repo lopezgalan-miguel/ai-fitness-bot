@@ -1,6 +1,6 @@
 # Diseño de la fase 6: búsqueda web
 
-Estado: pendiente de aprobación. Al implementarla se actualizan `SPEC.md`, `README.md` y `.env.example`.
+Estado: aprobado el 22 de diciembre de 2026. Al implementarla se actualizan `SPEC.md`, `README.md` y `.env.example`.
 
 ## Para qué
 
@@ -88,7 +88,3 @@ Con el modelo y `fetch` simulados, sin llamadas a Brave:
 ## A criterio de quien lo implemente
 
 Nombres internos, reparto en archivos y redacción de los mensajes de error, dentro de las convenciones de `AGENTS.md`.
-
-## Pendiente fuera de esta fase
-
-La prueba comparativa de visión de la fase 5, que decide `LLM_VISION_MODEL`.
