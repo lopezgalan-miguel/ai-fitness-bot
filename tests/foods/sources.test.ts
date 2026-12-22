@@ -49,9 +49,9 @@ describe("USDA client", () => {
   it("searches generic foods with the key and reads both nutrient formats per 100 g", async () => {
     const { fetch, calls } = fakeFetch([{ match: /foods\/search/, body: usdaBody }]);
     const usda = createUsdaClient({ apiKey: "test-key", fetch });
-    const result = await usda.search("chicken breast raw");
+    const result = await usda.search("chicken rice raw");
     expect(calls[0]?.url).toMatch(/^https:\/\/api\.nal\.usda\.gov\/fdc\/v1\/foods\/search\?/);
-    expect(calls[0]?.url).toContain("query=chicken+breast+raw");
+    expect(calls[0]?.url).toContain("query=chicken+rice+raw");
     expect(calls[0]?.url).toContain("api_key=test-key");
     expect(new URL(calls[0]!.url).searchParams.get("dataType")).toBe("Foundation,SR Legacy");
     expect(result).toEqual({
@@ -74,6 +74,45 @@ describe("USDA client", () => {
       limiter: new SlidingWindowLimiter(0, 1000),
     });
     expect(await limited.search("rice")).toMatchObject({ ok: false, error: expect.stringMatching(/límite/) });
+  });
+});
+
+describe("USDA search relevance", () => {
+  // USDA matches any word of the query, so "roasted cooked" alone fills the first page.
+  const named = (...names: string[]) => ({
+    foods: names.map((description, i) => ({ fdcId: i + 1, description, foodNutrients: [{ nutrientNumber: "208", unitName: "KCAL", value: 100 }] })),
+  });
+  const namesOf = async (query: string, routes: Parameters<typeof fakeFetch>[0]) => {
+    const net = fakeFetch(routes);
+    const result = await createUsdaClient({ apiKey: "k", fetch: net.fetch }).search(query);
+    return { names: result.ok ? result.foods.map((f) => f.name) : result.error, queries: net.calls.map((c) => new URL(c.url).searchParams.get("query")) };
+  };
+
+  it("never answers with foods that only share the cooking method: it searches again without it", async () => {
+    const found = await namesOf("potatoes roasted cooked", [
+      { match: /query=potatoes\+roasted\+cooked/, body: named("Chicken, roasting, meat and skin, cooked, roasted", "Mutton, cooked, roasted (Navajo)") },
+      { match: /query=potatoes\+cooked/, body: named("Potatoes, boiled, cooked in skin, flesh, without salt", "Rice, white, cooked") },
+    ]);
+    expect(found).toEqual({ names: ["Potatoes, boiled, cooked in skin, flesh, without salt"], queries: ["potatoes roasted cooked", "potatoes cooked"] });
+  });
+
+  it("puts first the foods that match more words of the food, and then those that are that food", async () => {
+    const soup = [{ match: /./, body: named("Soup, black bean, canned", "Olives, pickled, green", "Olives, black, ripe") }];
+    expect((await namesOf("olives black canned", soup)).names).toEqual(["Olives, black, ripe", "Olives, pickled, green", "Soup, black bean, canned"]);
+    // Cherries and tomatoes tie: both stay, for the dietitian to choose.
+    const cherry = [{ match: /./, body: named(...[1, 2, 3].map((n) => `Pie, cherry ${n}`), "Cherries, sweet, raw", "Tomatoes, grape, raw", "Tomatoes, red, raw") }];
+    expect((await namesOf("cherry tomatoes raw", cherry)).names.slice(0, 3)).toEqual(["Cherries, sweet, raw", "Tomatoes, grape, raw", "Tomatoes, red, raw"]);
+  });
+
+  it("matches singular and plural, and keeps USDA's order and five candidates at most", async () => {
+    const many = [{ match: /./, body: named("Strawberries, raw", ...[1, 2, 3, 4, 5].map((n) => `Strawberries, kind ${n}, raw`)) }];
+    const found = await namesOf("strawberry raw", many);
+    expect(found.names).toEqual(["Strawberries, raw", ...[1, 2, 3, 4].map((n) => `Strawberries, kind ${n}, raw`)]);
+    expect(found.queries).toHaveLength(1);
+  });
+
+  it("finds nothing rather than another food", async () => {
+    expect((await namesOf("potato raw", [{ match: /./, body: named("Asparagus, green, raw") }])).names).toEqual([]);
   });
 });
 

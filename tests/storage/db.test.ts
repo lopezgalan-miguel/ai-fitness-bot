@@ -18,7 +18,7 @@ describe("openDatabase", () => {
     const db = openDatabase(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }]);
+    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }]);
   });
 
   it("upgrades a USDA cache from before the translator: its foods keep their English name until translated", () => {
@@ -31,10 +31,25 @@ describe("openDatabase", () => {
     db.prepare(
       "INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(USER_ID, 171477, "Chicken, broiler, breast, raw", 120, 22.5, 0, 2.6, "2026-12-20T22:05:26.092Z");
-    expect(migrate(db)).toEqual([8, 9, 10, 11, 12, 13]);
+    expect(migrate(db)).toEqual([8, 9, 10, 11, 12, 13, 14]);
     const foods = new FoodsRepo(db, USER_ID);
     expect(foods.getByRef("usda:171477")).toMatchObject({ name: "Chicken, broiler, breast, raw", sourceName: "Chicken, broiler, breast, raw" });
     expect(foods.usdaWithoutSpanishName()).toEqual([{ fdcId: 171477, name: "Chicken, broiler, breast, raw" }]);
+  });
+
+  it("forgets the USDA searches made before the relevance fix, and keeps the foods", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.filter((m) => m.version < 14)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(m.version, "2026-12-22T01:00:00.000Z");
+    }
+    db.exec(`INSERT INTO food_search_cache VALUES (1, 'usda', 'potato roasted cooked', '["usda:7"]', 'x');
+      INSERT INTO food_name_cache (user_id, name_key, refs, saved_at) VALUES (1, 'patata asada', '["usda:7"]', 'x');
+      INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at) VALUES (1, 7, 'Chicken', 223, 1, 1, 1, 'x');`);
+    expect(migrate(db)).toEqual([14]);
+    const count = (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
+    expect([count("food_search_cache"), count("food_name_cache"), count("foods_usda")]).toEqual([0, 0, 1]);
   });
 
   it("upgrades a database that already applied the first training migration: activities gain their routine day", () => {
@@ -46,7 +61,7 @@ describe("openDatabase", () => {
     }
     const columns = () => db.prepare("PRAGMA table_info(activity_sessions)").all().map((c) => c.name);
     expect(columns()).not.toContain("routine_day");
-    expect(migrate(db)).toEqual([7, 8, 9, 10, 11, 12, 13]);
+    expect(migrate(db)).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
     expect(columns()).toContain("routine_day");
   });
 
