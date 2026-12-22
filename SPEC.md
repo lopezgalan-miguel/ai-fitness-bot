@@ -552,7 +552,7 @@ Puesta en marcha:
 5. Ejecutar `docker compose up -d --build`.
 6. Escribir `/start` al bot.
 
-Para actualizar basta `git pull` y repetir el paso 5. El `README.md` recoge estos mismos pasos.
+La actualización es automática: un temporizador del VPS (`deploy/`) despliega cada commit de `main` con la CI en verde, con copia previa de la base de datos y vuelta atrás si la versión nueva no arranca sana. A mano basta `git pull` y repetir el paso 5. El `README.md` recoge estos mismos pasos.
 
 ## Fases de implementación
 
