@@ -6,6 +6,7 @@ import { openDatabase } from "../../../storage/db.ts";
 import { FoodsRepo } from "../../../storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
+import { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import { PricesRepo } from "../../../storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
@@ -74,6 +75,7 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     goals,
     foods,
     plans: new PlansRepo(db, USER_ID),
+    meals: new MealsRepo(db, USER_ID),
     lookup: createLookup({ foods, usda: null, off: null, logger }),
     prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), source: null }),
     criteria: TEST_CRITERIA,
