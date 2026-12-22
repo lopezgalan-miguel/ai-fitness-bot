@@ -55,6 +55,17 @@ describe("FoodsRepo", () => {
     expect(repo.getByRef("usda:169756")?.unitWeightG).toBeNull();
   });
 
+  it("keeps the source of a seed food to cite it, without showing it as its name", () => {
+    const repo = new FoodsRepo(openDatabase(":memory:"), USER_ID);
+    const source = { usdaFdcId: 169760, name: "Rice, white, medium-grain, raw, unenriched" };
+    repo.upsertSeed([{ name: "Arroz blanco", aliases: [], per100g, source }, { name: "Sal", aliases: [], per100g }]);
+    expect(repo.findOwn("arroz blanco")[0]).toMatchObject({ name: "Arroz blanco", sourceName: source.name });
+    expect(repo.findOwn("sal")[0]?.sourceName).toBeNull();
+    // The user's correction is no longer USDA's value: it stops citing it.
+    repo.saveOwn({ name: "arroz blanco", per100g: { ...per100g, kcal: 340 }, origin: "user" });
+    expect(repo.findOwn("arroz blanco")[0]).toMatchObject({ origin: "user", sourceName: null });
+  });
+
   it("keeps users apart", () => {
     const db = openDatabase(":memory:");
     new FoodsRepo(db, USER_ID).upsertSeed([{ name: "Arroz", aliases: [], per100g }]);

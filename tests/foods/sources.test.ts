@@ -111,6 +111,51 @@ describe("USDA portions: the weight of one piece", () => {
   });
 });
 
+describe("USDA food by id: values, name and piece in one request", () => {
+  // The food endpoint nests the nutrient number: { nutrient: { number }, amount }.
+  const detail = (fdcId: number, description: string, nutrients: [string, number, string][], portions: unknown[] = []) => ({
+    fdcId,
+    description,
+    dataType: "SR Legacy",
+    foodNutrients: nutrients.map(([number, amount, unitName]) => ({ type: "FoodNutrient", nutrient: { number, unitName }, amount })),
+    foodPortions: portions,
+  });
+
+  it("reads the description, the values per 100 g and the weight of one piece", async () => {
+    const egg = detail(
+      171287,
+      "Egg, whole, raw, fresh",
+      [["208", 143, "kcal"], ["203", 12.6, "g"], ["204", 9.51, "g"], ["205", 0.72, "g"]],
+      [{ amount: 1, modifier: "large", gramWeight: 50 }, { amount: 1, modifier: "medium", gramWeight: 44 }],
+    );
+    const { fetch, calls } = fakeFetch([{ match: /\/food\/171287/, body: egg }]);
+    expect(await createUsdaClient({ apiKey: "test-key", fetch }).food(171287)).toEqual({
+      ok: true,
+      food: { fdcId: 171287, name: "Egg, whole, raw, fresh", per100g: { kcal: 143, proteinG: 12.6, carbsG: 0.72, fatG: 9.51 }, unitWeightG: 44 },
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("takes the Atwater energy of a Foundation food and skips energy in kJ", async () => {
+    const oats = detail(2346396, "Oats, whole grain, rolled, old fashioned", [
+      ["208", 1600, "kJ"],
+      ["957", 381.6, "kcal"],
+      ["203", 13.5, "g"],
+      ["204", 5.89, "g"],
+      ["205", 68.7, "g"],
+    ]);
+    const usda = createUsdaClient({ apiKey: "k", fetch: fakeFetch([{ match: /./, body: oats }]).fetch });
+    expect(await usda.food(2346396)).toMatchObject({ ok: true, food: { per100g: { kcal: 381.6 }, unitWeightG: null } });
+  });
+
+  it("turns a food without energy and HTTP errors into errors as data", async () => {
+    const empty = createUsdaClient({ apiKey: "k", fetch: fakeFetch([{ match: /./, body: detail(1, "No energy", []) }]).fetch });
+    expect(await empty.food(1)).toMatchObject({ ok: false, error: expect.stringMatching(/USDA/) });
+    const down = createUsdaClient({ apiKey: "k", fetch: fakeFetch([{ match: /./, status: 500, body: {} }]).fetch });
+    expect(await down.food(1)).toMatchObject({ ok: false, error: expect.stringMatching(/USDA/) });
+  });
+});
+
 describe("Open Food Facts client", () => {
   const product = {
     code: "3017624010701",
