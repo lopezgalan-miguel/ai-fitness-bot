@@ -20,6 +20,8 @@ export type CoreConfig = {
   historyMaxMessages: number;
   /** Optional: without it, USDA is skipped. */
   usdaApiKey: string | null;
+  /** Optional: without it, no agent can search the web. */
+  braveSearchApiKey: string | null;
   /** Optional: without it, Open Food Facts and Open Prices are skipped. */
   offUserAgent: string | null;
 };
@@ -75,6 +77,7 @@ const coreSchema = z.object({
   MAX_STEPS: positiveInt(1, 8),
   SPECIALIST_MAX_STEPS: positiveInt(4, 20),
   USDA_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  BRAVE_SEARCH_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   OFF_USER_AGENT: z.preprocess(emptyAsUnset, z.string().trim().regex(/^\S+\/\S+/, "Formato App/versión (contacto)").optional()),
   HISTORY_MAX_MESSAGES: positiveInt(10, 30),
 });
@@ -135,6 +138,7 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
     specialistMaxSteps: parsed.SPECIALIST_MAX_STEPS,
     historyMaxMessages: parsed.HISTORY_MAX_MESSAGES,
     usdaApiKey: parsed.USDA_API_KEY ?? null,
+    braveSearchApiKey: parsed.BRAVE_SEARCH_API_KEY ?? null,
     offUserAgent: parsed.OFF_USER_AGENT ?? null,
   };
 }

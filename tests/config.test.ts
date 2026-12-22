@@ -40,6 +40,7 @@ describe("loadConfig", () => {
       specialistMaxSteps: 20,
       historyMaxMessages: 30,
       usdaApiKey: null,
+      braveSearchApiKey: null,
       offUserAgent: null,
     });
   });
@@ -58,6 +59,11 @@ describe("loadConfig", () => {
     ]);
     expect(() => loadConfig({ ...validEnv, OFF_USER_AGENT: "sin formato" })).toThrow(/OFF_USER_AGENT/);
     expect(() => loadConfig({ ...validEnv, SPECIALIST_MAX_STEPS: "2" })).toThrow(/SPECIALIST_MAX_STEPS/);
+  });
+
+  it("reads the web search key (phase 6), and an empty one as unset", () => {
+    expect(loadConfig({ ...validEnv, BRAVE_SEARCH_API_KEY: "test-brave-key" }).braveSearchApiKey).toBe("test-brave-key");
+    expect(loadConfig({ ...validEnv, BRAVE_SEARCH_API_KEY: "" }).braveSearchApiKey).toBeNull();
   });
 
   it("treats empty optional variables as unset", () => {
