@@ -2,6 +2,7 @@ import { z } from "zod";
 import { per100gSchema, type Per100g } from "../domain/foods.ts";
 import { getJson, type Fetch } from "./http.ts";
 import { SlidingWindowLimiter } from "./rate-limit.ts";
+import { relevantFoods, simplerQuery } from "./relevance.ts";
 
 const SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search";
 
@@ -28,6 +29,10 @@ const searchSchema = z.looseObject({
     z.looseObject({ fdcId: z.number(), description: z.string(), foodNutrients: z.array(nutrientSchema).default([]) }),
   ),
 });
+
+/** Read per search, to filter by relevance; and given back as candidates. */
+const PAGE_SIZE = "25";
+const MAX_CANDIDATES = 5;
 
 const FOOD_URL = "https://api.nal.usda.gov/fdc/v1/food";
 
@@ -97,19 +102,25 @@ export function createUsdaClient(opts: {
 }): UsdaClient {
   const fetch = opts.fetch ?? globalThis.fetch;
   const limiter = opts.limiter ?? new SlidingWindowLimiter(900, 3_600_000);
+  const searchPage = async (query: string): Promise<{ ok: true; foods: UsdaFood[] } | { ok: false; error: string }> => {
+    if (!limiter.tryTake()) return { ok: false, error: "USDA: alcanzado el límite de consultas por hora; prueba más tarde." };
+    const params = new URLSearchParams({ query, dataType: "Foundation,SR Legacy", pageSize: PAGE_SIZE, api_key: opts.apiKey });
+    const response = await getJson(fetch, `${SEARCH_URL}?${params}`, "USDA");
+    if (!response.ok) return response;
+    const parsed = searchSchema.safeParse(response.body);
+    if (!parsed.success) return { ok: false, error: "USDA devolvió una respuesta inesperada." };
+    const foods = parsed.data.foods.flatMap((food) => {
+      const values = per100g(food.foodNutrients);
+      return values === null ? [] : [{ fdcId: food.fdcId, name: food.description, per100g: values }];
+    });
+    return { ok: true, foods: relevantFoods(query, foods).slice(0, MAX_CANDIDATES) };
+  };
   return {
     async search(query) {
-      if (!limiter.tryTake()) return { ok: false, error: "USDA: alcanzado el límite de consultas por hora; prueba más tarde." };
-      const params = new URLSearchParams({ query, dataType: "Foundation,SR Legacy", pageSize: "5", api_key: opts.apiKey });
-      const response = await getJson(fetch, `${SEARCH_URL}?${params}`, "USDA");
-      if (!response.ok) return response;
-      const parsed = searchSchema.safeParse(response.body);
-      if (!parsed.success) return { ok: false, error: "USDA devolvió una respuesta inesperada." };
-      const foods = parsed.data.foods.flatMap((food) => {
-        const values = per100g(food.foodNutrients);
-        return values === null ? [] : [{ fdcId: food.fdcId, name: food.description, per100g: values }];
-      });
-      return { ok: true, foods };
+      const result = await searchPage(query);
+      if (!result.ok || result.foods.length > 0) return result;
+      const simpler = simplerQuery(query);
+      return simpler === null ? result : searchPage(simpler);
     },
     async unitWeight(fdcId) {
       if (!limiter.tryTake()) return { ok: false, error: "USDA: alcanzado el límite de consultas por hora; prueba más tarde." };
