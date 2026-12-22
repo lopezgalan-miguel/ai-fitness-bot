@@ -6,7 +6,9 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 5 (comidas por foto): además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2, del entrenador y el fisioterapeuta de la fase 3 y de los PDF de la fase 4, el bot registra lo que comes.
+Fase 6 (búsqueda web): el dietista y el entrenador buscan en internet lo que no obtienen con sus herramientas, y algún precio suelto; el fisioterapeuta, solo sobre una lesión que un profesional ya haya diagnosticado. Citan siempre la fuente. Un valor o un precio de la web se guarda como estimado, con su URL y solo si el código encuentra las cifras en el extracto; si lo corriges, manda tu dato. Es opcional: sin clave de Brave Search no hay búsqueda.
+
+En la fase 5 llegaron las comidas por foto: además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2, del entrenador y el fisioterapeuta de la fase 3 y de los PDF de la fase 4, el bot registra lo que comes.
 
 - Envía una foto del plato, con un pie si quieres («después del entreno»). Un modelo de visión reconoce los alimentos y estima los gramos; el dietista busca cada alimento y calcula las kcal y los macros por código, nunca el modelo. Te muestra la estimación con lo que te quedaría del día y espera: la corriges («eran 150 g de arroz») o la confirmas, y solo cuenta cuando dices que sí. También puedes contar una comida por texto. Cada comida se guarda con su origen (foto o texto) y su confianza; la foto no se guarda nunca.
 - La foto de una etiqueta nutricional guarda el producto en tus alimentos, con sus valores por 100 g. Cualquier otra imagen pasa al manager, que solo recibe una descripción.
@@ -71,6 +73,10 @@ Requisitos: Docker con Docker Compose.
 
    - `USDA_API_KEY`: clave gratuita de [USDA FoodData Central](https://fdc.nal.usda.gov/api-key-signup). Sin ella, el bot no busca alimentos genéricos en USDA.
    - `OFF_USER_AGENT`: identificador propio para Open Food Facts y Open Prices, con el formato `NombreApp/versión (contacto)`. Sin él, no se consultan productos por código de barras ni precios.
+
+   Opcional, para buscar en internet:
+
+   - `BRAVE_SEARCH_API_KEY`: clave de [Brave Search](https://brave.com/search/api/). A diciembre de 2026 cuesta 5 $ por cada 1.000 búsquedas, con 5 $ de crédito gratuito al mes, y el alta pide una tarjeta. Sin ella, ningún agente busca. Las consultas llegan a Brave; los agentes tienen la instrucción de no incluir datos personales, pero la del fisioterapeuta lleva el término del diagnóstico.
 
    Opcional, para el formulario del perfil dentro de Telegram:
 
@@ -158,11 +164,12 @@ El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) so
 
 ## Fuentes de datos nutricionales y de precios
 
-Los valores nutricionales y los precios salen de datos, nunca del modelo de lenguaje:
+Los valores nutricionales y los precios salen de datos. Si ninguna fuente tiene un alimento, el modelo puede estimarlo como último recurso, y queda marcado como estimado:
 
 - [USDA FoodData Central](https://fdc.nal.usda.gov/), para alimentos genéricos. Dominio público (CC0). Fuente: U.S. Department of Agriculture, Agricultural Research Service. FoodData Central, 2019. fdc.nal.usda.gov.
 - [Open Food Facts](https://world.openfoodfacts.org/), para productos envasados por código de barras. Base de datos bajo licencia [ODbL](https://opendatacommons.org/licenses/odbl/1-0/); sus datos se guardan en una tabla propia.
 - [Open Prices](https://prices.openfoodfacts.org/), de Open Food Facts, para los precios que no están en tu lista de alimentos. Bajo licencia ODbL, en una tabla propia. El coste de la dieta es siempre aproximado.
+- [Brave Search](https://brave.com/search/api/), opcional, para un dato o un precio que no está en las anteriores. Se guarda como estimado, con la URL de su página.
 
 El IMC, la tasa metabólica basal y el gasto diario salen del paquete [corparex-formulas](https://github.com/lopezgalan-miguel/corparex-formulas), compartido con Corparex para que los dos den los mismos números.
 
