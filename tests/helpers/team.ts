@@ -46,9 +46,23 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
   });
 }
 
-/** What the channel handler needs for /entreno and /pdf, for tests that never use them. */
+/** What the channel handler needs for photos and /hoy, for tests that never send a photo. */
+export function idlePhotoChannel(db: DatabaseSync, userId: number) {
+  const unused = async (): Promise<never> => {
+    throw new Error("Este test no envía fotos");
+  };
+  return {
+    meals: new MealsRepo(db, userId),
+    foods: new FoodsRepo(db, userId),
+    photos: { analyze: unused },
+    dietitian: { ask: unused },
+  };
+}
+
+/** What the channel handler needs for /entreno, /pdf, /hoy and photos, for tests that never use them. */
 export function idleTrainingChannel(db: DatabaseSync, userId: number) {
   return {
+    ...idlePhotoChannel(db, userId),
     messages: new MessageRepo(db, userId),
     plans: new PlansRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),

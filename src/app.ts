@@ -30,6 +30,7 @@ import { InjuriesRepo } from "./storage/repos/injuries-repo.ts";
 import { MessageRepo } from "./storage/repos/message-repo.ts";
 import { PlansRepo } from "./storage/repos/plans-repo.ts";
 import { MealsRepo } from "./storage/repos/meals-repo.ts";
+import { analyzeMealPhoto } from "./agents/dietitian/vision.ts";
 import { PricesRepo } from "./storage/repos/prices-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
@@ -214,6 +215,11 @@ export function createCoach(opts: {
     plans,
     workouts,
     pdfs,
+    // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
+    photos: { analyze: (input) => analyzeMealPhoto({ model: resolveModel(config.models.vision), logger }, input) },
+    dietitian: { ask: (request) => dietitian.ask(request) },
+    foods,
+    meals,
     timezone: config.timezone,
     logger,
   });

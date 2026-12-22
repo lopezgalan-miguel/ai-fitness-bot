@@ -334,6 +334,23 @@ describe("routing to the trainer and the physio", () => {
     expect(base.meals.latestPending()?.id).toBe(earlier.id);
   });
 
+  it("shows the manager the pending meal with its id, so it can confirm it with the user's yes", async () => {
+    base.meals.savePending(
+      {
+        description: "Arroz con pollo",
+        eatenAt: clock,
+        items: [],
+        totals: { kcal: 540.5, proteinG: 30, carbsG: 70, fatG: 15 },
+        origin: "photo",
+        confidence: "medium",
+      },
+      new Date("2026-01-15T11:58:00Z"),
+    );
+    const model = scriptedModel([textResult("¿La registro?")]);
+    await createAgent({ ...base, model }).runTurn("¿Qué te parece?");
+    expect(systemPromptOf(model, 0)).toContain("Comida pendiente de confirmar: id 1, «Arroz con pollo», 541 kcal (estimada a partir de una foto).");
+  });
+
   it("only confirms injury restrictions in a later turn, after the user saw them", async () => {
     const first = scriptedModel([
       toolCallResult("ask_physio", { request: "Hombro" }),
