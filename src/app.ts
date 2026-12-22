@@ -15,6 +15,7 @@ import { createLookup } from "./foods/lookup.ts";
 import { createOffClient } from "./foods/off.ts";
 import { createOpenPricesSource, createPriceResolver } from "./foods/prices.ts";
 import { translateCachedUsdaFoods } from "./foods/translation.ts";
+import { fillCachedUsdaUnitWeights } from "./foods/units.ts";
 import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
 import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } from "./pdf/config.ts";
@@ -116,6 +117,8 @@ export function createCoach(opts: {
   // the start does not wait for it, and a failure only leaves those names in English until next time.
   const translator = createTranslator({ model: resolveModel(config.models.translator), logger });
   void translateCachedUsdaFoods({ foods, translator, logger });
+  // Cached USDA foods from before the units: their portions are read once, in the background.
+  if (usda !== null) void fillCachedUsdaUnitWeights({ foods, usda, logger });
 
   const dietitian = createDietitian({
     model: resolveModel(config.models.dietitian),

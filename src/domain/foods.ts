@@ -47,6 +47,8 @@ export type Food = {
   origin: FoodOrigin | null;
   barcode: string | null;
   quantityG: number | null;
+  /** Grams of one piece, for a food counted by units (an egg, a banana): shown next to the grams. */
+  unitWeightG: number | null;
 };
 
 const text = z.string().trim().min(1).max(80);
@@ -62,6 +64,8 @@ export const seedFoodSchema = z
     shopSection: text.optional(),
     cookedFrom: z.object({ food: text, yield: z.number().min(0.2).max(5) }).strict().optional(),
     openPricesCategory: z.string().regex(/^[a-z]{2}:[a-z0-9-]+$/, "Formato como en:bananas").optional(),
+    /** Grams of one piece, for a food counted by units (an egg, a piece of fruit). */
+    unitWeightG: z.number().positive().max(2000).optional(),
   })
   .strict();
 export type SeedFood = z.output<typeof seedFoodSchema>;

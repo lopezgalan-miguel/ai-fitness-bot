@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  approxUnits,
   buildShoppingList,
   dailyTotals,
   DAYS,
@@ -26,6 +27,7 @@ const food = (ref: string, name: string, per100g: Food["per100g"], extra: Partia
   barcode: null,
   quantityG: null,
   sourceName: null,
+  unitWeightG: null,
   ...extra,
 });
 
@@ -125,6 +127,24 @@ describe("buildShoppingList and estimateCost", () => {
     const list = buildShoppingList(cookedPlan, foods, rawFoodOf);
     const prices = new Map<string, number | null>([["own:1", 1.5], ["own:3", 7], ["own:4", null]]);
     expect(estimateCost(list, prices)).toEqual({ totalEur: 15.75, partial: true, unpriced: ["Aceite de oliva"] });
+  });
+});
+
+describe("units of a food sold by the piece", () => {
+  const egg = food("usda:171287", "Huevo entero crudo", { kcal: 143, proteinG: 12.6, carbsG: 0.7, fatG: 9.5 }, { unitWeightG: 50 });
+
+  it("shows the grams of a meal as whole pieces, roughly, and nothing when it is less than one or unknown", () => {
+    expect(approxUnits(100, 50)).toBe(2);
+    expect(approxUnits(120, 44)).toBe(3);
+    expect(approxUnits(110, 50)).toBe(2);
+    expect(approxUnits(30, 250)).toBeNull();
+    expect(approxUnits(100, null)).toBeNull();
+  });
+
+  it("buys whole pieces: the week's grams over the weight of one, rounded up", () => {
+    // 2 eggs (110 g) a day: 770 g a week → 15.4 → 16 eggs.
+    const list = buildShoppingList(week([{ food: "usda:171287", grams: 110 }]), new Map([[egg.ref, egg]]), () => null);
+    expect(list).toEqual([{ section: "Otros", items: [{ ref: "usda:171287", name: "Huevo entero crudo", grams: 770, units: 16 }] }]);
   });
 });
 
