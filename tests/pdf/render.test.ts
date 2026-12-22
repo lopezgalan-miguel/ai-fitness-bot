@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PDF_THEME } from "../../src/pdf/config.ts";
 import { PDF_HEALTH_NOTICE } from "../../src/pdf/document.ts";
 import { renderPdf } from "../../src/pdf/render.ts";
-import { compact, pdfText } from "../helpers/pdf-text.ts";
+import { compact, pdfPageTexts, pdfText } from "../helpers/pdf-text.ts";
 import { dietShopping, dietStoredPlan, FOODS, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
 
 const pdfStart = (pdf: Uint8Array) => Buffer.from(pdf.subarray(0, 5)).toString("latin1");
@@ -39,6 +39,14 @@ describe("renderPdf", () => {
     for (const phrase of ["Rutina", "Press banca", "*Press militar", "Cuidado: Rango corto, sin bloquear arriba", "4 × 6–8", "RIR"]) {
       expect(text).toContain(compact(phrase));
     }
+  });
+
+  it("never leaves a section's closing note alone on a page: it goes with the block it closes", async () => {
+    const pages = pdfPageTexts(await routine()).map(compact);
+    const note = compact("Calculadas por código: solo cuenta el grupo principal de cada ejercicio.");
+    const page = pages.find((p) => p.includes(note));
+    expect(page).toBeDefined();
+    expect(page).toContain(compact("Cuádriceps"));
   });
 
   it("uses the brand of the configuration when there is one, and none by default", async () => {
