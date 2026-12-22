@@ -107,6 +107,14 @@ describe("log_workout", () => {
     });
   });
 
+  it("raises a dumbbell exercise by the dumbbell step of the criteria, to a dumbbell that exists", () => {
+    const { deps } = trainerFixture();
+    const training = TEST_CRITERIA.training!;
+    const criteria = { ...TEST_CRITERIA, training: { ...training, progression: { ...training.progression, dumbbellIncrementKg: 2 } } };
+    const result = logWorkout({ ...deps, criteria }, { entries: [{ exercise: "Press inclinado con mancuernas", sets: 3, reps: 12, loadKg: 24 }] });
+    expect(result).toMatchObject({ ok: true, exercises: [{ suggestion: { loadKg: 26, targetReps: 8 } }] });
+  });
+
   it("bodyweight sets: only the reps progress", () => {
     const { deps } = trainerFixture();
     expect(logWorkout(deps, { entries: [{ exercise: "Dominadas", sets: 3, reps: 7 }] })).toMatchObject({

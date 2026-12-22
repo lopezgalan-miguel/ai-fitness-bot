@@ -345,6 +345,27 @@ describe("suggestNext", () => {
     expect(suggestNext({ sets: [{ reps: 14, loadKg: null }], repRange, lowerBody: false, increments })).toMatchObject({ loadKg: null, targetReps: 15 });
   });
 
+  it("raises a dumbbell exercise by the dumbbell step, to a dumbbell that exists", () => {
+    const sets = [{ reps: 12, loadKg: 24 }, { reps: 12, loadKg: 24 }];
+    const withDumbbells = { ...increments, dumbbellIncrementKg: 2 };
+    expect(suggestNext({ sets, repRange, lowerBody: false, dumbbell: true, increments: withDumbbells })).toMatchObject({ loadKg: 26 });
+    expect(suggestNext({ sets, repRange, lowerBody: true, dumbbell: true, increments: withDumbbells })).toMatchObject({ loadKg: 26 });
+    // A barbell exercise keeps its own step.
+    expect(suggestNext({ sets, repRange, lowerBody: false, dumbbell: false, increments: withDumbbells })).toMatchObject({ loadKg: 25 });
+  });
+
+  it("without a dumbbell step, a dumbbell exercise takes its body part's step", () => {
+    const sets = [{ reps: 12, loadKg: 24 }];
+    expect(suggestNext({ sets, repRange, lowerBody: false, dumbbell: true, increments })).toMatchObject({ loadKg: 25 });
+  });
+
+  it("lands the new load on a multiple of the step, never on an odd value like 26.5", () => {
+    const sets = [{ reps: 12, loadKg: 24 }];
+    expect(suggestNext({ sets, repRange, lowerBody: false, increments })).toMatchObject({ loadKg: 25 });
+    expect(suggestNext({ sets: [{ reps: 12, loadKg: 61 }], repRange, lowerBody: true, increments })).toMatchObject({ loadKg: 65 });
+    expect(suggestNext({ sets: [{ reps: 12, loadKg: 26 }], repRange, lowerBody: false, dumbbell: true, increments: { ...increments, dumbbellIncrementKg: 2 } })).toMatchObject({ loadKg: 28 });
+  });
+
   it("never asks for more than the top of the range while the load stays", () => {
     expect(suggestNext({ sets: [{ reps: 12, loadKg: 50 }, { reps: 11, loadKg: 50 }], repRange, lowerBody: false, increments })).toMatchObject({
       loadKg: 50,

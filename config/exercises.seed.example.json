@@ -5,7 +5,17 @@
     "aliases": "Otros nombres con los que lo escribes (opcional). Ni el nombre ni los alias pueden repetirse entre ejercicios.",
     "muscleGroup": "Grupo muscular principal, uno de _gruposMusculares. Es el único que cuenta para el volumen semanal.",
     "secondaryGroups": "Otros grupos que trabaja, de _gruposMusculares (opcional, hasta 5).",
-    "patterns": "Patrones de movimiento que implica, de _patrones (opcional, hasta 8)."
+    "patterns": "Patrones de movimiento que implica, de _patrones (opcional, hasta 8).",
+    "equipment": "Con qué se hace, uno de _material (opcional). Un ejercicio con mancuernas sube de carga con el salto de las mancuernas de criteria.json."
+  },
+  "_material": {
+    "barbell": "barra",
+    "dumbbell": "mancuernas",
+    "kettlebell": "kettlebell",
+    "machine": "máquina",
+    "cable": "polea",
+    "bodyweight": "peso corporal",
+    "other": "otro"
   },
   "_gruposMusculares": {
     "chest": "pecho",
