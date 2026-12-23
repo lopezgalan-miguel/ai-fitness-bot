@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FOOD_GROUPS } from "../domain/food-groups.ts";
 import { cookedYield, foodKey, type SeedFoodInput } from "../domain/foods.ts";
 import type { UsdaClient, UsdaFoodDetail } from "./usda.ts";
 
@@ -18,6 +19,8 @@ const sourceSchema = z
     cookedFrom: text.optional(),
     pricePerKg: z.number().positive().max(1000).optional(),
     exchangeGroup: text.optional(),
+    foodGroup: z.enum(FOOD_GROUPS).optional(),
+    foodFamily: text.optional(),
     shopSection: text.optional(),
     openPricesCategory: z.string().optional(),
     /** Overrides the piece USDA gives, or sets one it lacks. */
@@ -85,6 +88,8 @@ export function buildFoodsSeed(
       per100g,
       ...(source.pricePerKg !== undefined && { pricePerKg: source.pricePerKg }),
       ...(source.exchangeGroup !== undefined && { exchangeGroup: source.exchangeGroup }),
+      ...(source.foodGroup !== undefined && { foodGroup: source.foodGroup }),
+      ...(source.foodFamily !== undefined && { foodFamily: source.foodFamily }),
       ...(source.shopSection !== undefined && { shopSection: source.shopSection }),
       ...(cookedFrom !== undefined && { cookedFrom }),
       ...(source.openPricesCategory !== undefined && { openPricesCategory: source.openPricesCategory }),

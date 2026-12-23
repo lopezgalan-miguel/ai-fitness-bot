@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { FoodGroup } from "../../domain/food-groups.ts";
 import {
   foodKey,
   parseFoodRef,
@@ -24,6 +25,8 @@ const per100gOf = (row: Row): Per100g => ({
 const empty = {
   pricePerKg: null,
   exchangeGroup: null,
+  foodGroup: null,
+  foodFamily: null,
   shopSection: null,
   rawFood: null,
   openPricesCategory: null,
@@ -34,6 +37,11 @@ const empty = {
   unitWeightG: null,
   sourceUrl: null,
 } as const;
+
+const groupOf = (row: Row) => ({
+  foodGroup: nullableText(row.food_group) as FoodGroup | null,
+  foodFamily: nullableText(row.food_family),
+});
 
 function ownFood(row: Row): Food {
   const rawName = nullableText(row.raw_food_name);
@@ -53,6 +61,7 @@ function ownFood(row: Row): Food {
     unitWeightG: nullableNumber(row.unit_weight_g),
     sourceName: nullableText(row.source_name),
     sourceUrl: nullableText(row.source_url),
+    ...groupOf(row),
   };
 }
 
@@ -66,6 +75,7 @@ const usdaFood = (row: Row): Food => ({
   aliases: [],
   per100g: per100gOf(row),
   unitWeightG: nullableNumber(row.unit_weight_g),
+  ...groupOf(row),
 });
 
 const offFood = (row: Row): Food => ({
@@ -77,6 +87,7 @@ const offFood = (row: Row): Food => ({
   per100g: per100gOf(row),
   barcode: String(row.barcode),
   quantityG: nullableNumber(row.quantity_g),
+  ...groupOf(row),
 });
 
 export type OwnFoodInput = {
@@ -86,6 +97,8 @@ export type OwnFoodInput = {
   pricePerKg?: number;
   exchangeGroup?: string;
   shopSection?: string;
+  foodGroup?: FoodGroup;
+  foodFamily?: string;
   unitWeightG?: number;
   origin: "user" | "estimated";
   /** The page the values were read on, for an estimate from the web. */
@@ -106,14 +119,16 @@ export class FoodsRepo {
     const statement = this.db.prepare(
       `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
          exchange_group, shop_section, raw_food_name, cooked_yield, open_prices_category, unit_weight_g, source_ref, source_name,
-         origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+         food_group, food_family, origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
        ON CONFLICT (user_id, name_key) DO UPDATE SET
          name = excluded.name, aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
          carbs_g = excluded.carbs_g, fat_g = excluded.fat_g, price_per_kg = excluded.price_per_kg,
          exchange_group = excluded.exchange_group, shop_section = excluded.shop_section,
          raw_food_name = excluded.raw_food_name, cooked_yield = excluded.cooked_yield,
          open_prices_category = excluded.open_prices_category, unit_weight_g = excluded.unit_weight_g,
+         food_group = COALESCE(excluded.food_group, foods_own.food_group),
+         food_family = COALESCE(excluded.food_family, foods_own.food_family),
          source_ref = excluded.source_ref, source_name = excluded.source_name, updated_at = excluded.updated_at
        WHERE foods_own.origin = 'seed'`,
     );
@@ -138,6 +153,8 @@ export class FoodsRepo {
           food.unitWeightG ?? null,
           food.source === undefined ? null : `usda:${food.source.usdaFdcId}`,
           food.source?.name ?? null,
+          food.foodGroup ?? null,
+          food.foodFamily ?? null,
           now.toISOString(),
         );
       }
@@ -153,8 +170,8 @@ export class FoodsRepo {
     this.db
       .prepare(
         `INSERT INTO foods_own (user_id, name, name_key, aliases, kcal, protein_g, carbs_g, fat_g, price_per_kg,
-           exchange_group, shop_section, unit_weight_g, source_url, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           exchange_group, shop_section, unit_weight_g, source_url, food_group, food_family, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (user_id, name_key) DO UPDATE SET
            aliases = excluded.aliases, kcal = excluded.kcal, protein_g = excluded.protein_g,
            carbs_g = excluded.carbs_g, fat_g = excluded.fat_g,
@@ -162,6 +179,8 @@ export class FoodsRepo {
            exchange_group = COALESCE(excluded.exchange_group, foods_own.exchange_group),
            shop_section = COALESCE(excluded.shop_section, foods_own.shop_section),
            unit_weight_g = COALESCE(excluded.unit_weight_g, foods_own.unit_weight_g),
+           food_group = COALESCE(excluded.food_group, foods_own.food_group),
+           food_family = COALESCE(excluded.food_family, foods_own.food_family),
            source_ref = NULL, source_name = NULL, source_url = excluded.source_url,
            origin = excluded.origin, updated_at = excluded.updated_at`,
       )
@@ -179,6 +198,8 @@ export class FoodsRepo {
         food.shopSection ?? null,
         food.unitWeightG ?? null,
         food.sourceUrl ?? null,
+        food.foodGroup ?? null,
+        food.foodFamily ?? null,
         food.origin,
         now.toISOString(),
       );
@@ -196,6 +217,25 @@ export class FoodsRepo {
     const exact = all.filter((food) => keysOf(food).includes(key));
     if (exact.length > 0) return exact.slice(0, limit);
     return all.filter((food) => keysOf(food).some((k) => k.includes(key))).slice(0, limit);
+  }
+
+  /** Every own food, in the order it was added. */
+  listOwn(): Food[] {
+    return this.db.prepare("SELECT * FROM foods_own WHERE user_id = ? ORDER BY id").all(this.userId).map(ownFood);
+  }
+
+  /** Says what a food is. */
+  classify(ref: string, foodGroup: FoodGroup, foodFamily: string | null): void {
+    const parsed = parseFoodRef(ref);
+    if (parsed === null) return;
+    const [table, column] = {
+      own: ["foods_own", "id"],
+      usda: ["foods_usda", "fdc_id"],
+      off: ["foods_off", "barcode"],
+    }[parsed.source] as [string, string];
+    this.db
+      .prepare(`UPDATE ${table} SET food_group = ?, food_family = ? WHERE user_id = ? AND ${column} = ?`)
+      .run(foodGroup, foodFamily, this.userId, parsed.id);
   }
 
   ownInGroup(exchangeGroup: string): Food[] {

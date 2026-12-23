@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { FOOD_RULES } from "../../../domain/food-rules.ts";
 import {
   addFood,
   buildShoppingListTool,
   calculateRequirementsTool,
+  classifyFoods,
   findAlternativesTool,
   getActivePlan,
+  listFoods,
   savePlan,
 } from "../tools/index.ts";
 import { dietFixture, mixRef, weekOf } from "./fixtures.ts";
@@ -83,15 +86,65 @@ describe("save_plan", () => {
 
   it("rejects a plan outside tolerance and returns the deviation so the model can fix it", async () => {
     const { deps } = dietFixture();
-    // 900 g a day: 1945.8 kcal, −10 % on calories and every macro.
-    const result = await savePlan(deps, { plan: weekOf(900), reason: "x" });
+    // 500 g a day, stretched by the code to its limit of 800 g: 1729.6 kcal, −20 % on calories and every macro.
+    const result = await savePlan(deps, { plan: weekOf(500), reason: "x" });
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/tolerancia/) });
     expect(!result.ok && result.days?.[0]).toMatchObject({
       day: "mon",
-      totals: { kcal: 1945.8 },
-      deviationPct: { kcal: -10, proteinG: -10, carbsG: -10, fatG: -10 },
+      totals: { kcal: 1729.6 },
+      deviationPct: { kcal: -20, proteinG: -20, carbsG: -20, fatG: -20 },
     });
     expect(deps.plans.getLatestDraft("diet")).toBeNull();
+  });
+
+  it("moves the grams itself when the menu is close, stores the result and says so", async () => {
+    const { deps } = dietFixture();
+    const result = await savePlan(deps, { plan: weekOf(900), reason: "x" });
+    expect(result).toMatchObject({ ok: true, adjustedGrams: true });
+    // Close to 1000 g, not to the exact figure.
+    const stored = (deps.plans.get(1)?.content as { plan: ReturnType<typeof weekOf> }).plan.days[0]!.meals[0]!.items[0]!.grams;
+    expect(stored).toBeGreaterThanOrEqual(980);
+    expect(stored).toBeLessThan(1000);
+    expect(result.ok && result.days.every((d) => d.withinTolerance)).toBe(true);
+    expect(await savePlan(deps, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: true, adjustedGrams: false });
+  });
+
+  it("with the frequencies on, asks for the group of each food first and then lists everything that fails at once", async () => {
+    const { deps } = dietFixture();
+    const strict = { ...deps, foodRules: FOOD_RULES };
+    deps.profiles.save({ ...deps.profiles.get(), weeklyFoodBudgetEur: 10 });
+    expect(await savePlan(strict, { plan: weekOf(1000), reason: "x" })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Alimentos sin grupo: Mezcla de prueba \(own:1\).*classify_foods/),
+    });
+    classifyFoods(strict, { foods: [{ food: mixRef, group: "poultry" }] });
+    const result = await savePlan(strict, { plan: weekOf(1000), reason: "x" });
+    expect(result).toMatchObject({ ok: false, frequencies: expect.arrayContaining([expect.stringMatching(/^Ave y conejo: máximo 3/)]) });
+    expect(!result.ok && result.error).toMatch(/Verduras.*Legumbres.*presupuesto/s);
+    expect(deps.plans.getLatestDraft("diet")).toBeNull();
+  });
+
+  it("rejects a food the user does not eat, by its name or by its group", async () => {
+    const { deps } = dietFixture();
+    expect(await savePlan(deps, { plan: weekOf(1000, "own:3"), reason: "x" })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/El usuario no come: Mezcla de cerdo/),
+    });
+    classifyFoods(deps, { foods: [{ food: mixRef, group: "poultry" }] });
+    deps.profiles.save({ ...deps.profiles.get(), foodPreferences: ["vegetariana"] });
+    expect(await savePlan(deps, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/no come: Mezcla de prueba/) });
+    expect(JSON.stringify(await listFoods(deps))).not.toContain("Mezcla de prueba");
+  });
+
+  it("accepts protein powder only when the profile asks for it", async () => {
+    const { deps } = dietFixture();
+    const strict = { ...deps, foodRules: { ...FOOD_RULES, frequencies: [] } };
+    classifyFoods(strict, { foods: [{ food: mixRef, group: "protein_powder" }] });
+    expect(await savePlan(strict, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/Proteína en polvo/) });
+    deps.profiles.save({ ...deps.profiles.get(), foodPreferences: ["sin batidos de proteína"] });
+    expect(await savePlan(strict, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: false });
+    deps.profiles.save({ ...deps.profiles.get(), foodPreferences: ["un batido después de entrenar"] });
+    expect(await savePlan(strict, { plan: weekOf(1000), reason: "x" })).toMatchObject({ ok: true });
   });
 
   it("rejects a plan over the weekly budget", async () => {
@@ -112,7 +165,7 @@ describe("save_plan", () => {
 
   it("logs every call", async () => {
     const { deps, lines } = dietFixture();
-    await savePlan(deps, { plan: weekOf(900), reason: "x" });
+    await savePlan(deps, { plan: weekOf(500), reason: "x" });
     await savePlan(deps, { plan: weekOf(1000), reason: "x" });
     const calls = lines.map((l) => JSON.parse(l)).filter((e) => e.msg === "tool_called" && e.tool === "save_plan");
     expect(calls.map((c) => c.ok)).toEqual([false, true]);
@@ -199,6 +252,48 @@ describe("plan tools", () => {
     expect(getActivePlan(deps)).toEqual({ ok: true, active: null, draft: null });
     await savePlan(deps, { plan: weekOf(1000), reason: "x" });
     expect(getActivePlan(deps)).toMatchObject({ ok: true, active: null, draft: { id: 1, version: 1 } });
+  });
+
+  it("lists the whole catalogue by group, with the price per kilo as it is eaten and without the exclusions", async () => {
+    const { deps } = dietFixture();
+    deps.foods.upsertSeed([
+      { name: "Arroz integral", aliases: [], per100g: { kcal: 367, proteinG: 7.5, carbsG: 76, fatG: 3.2 }, pricePerKg: 1.65, foodGroup: "whole_grains" },
+      {
+        name: "Arroz integral cocido",
+        aliases: [],
+        per100g: { kcal: 123, proteinG: 2.7, carbsG: 25.6, fatG: 1 },
+        cookedFrom: { food: "Arroz integral", yield: 3 },
+        foodGroup: "whole_grains",
+      },
+    ]);
+    const result = await listFoods(deps);
+    // 1.65 €/kg raw / 3 = 0.55 €/kg cooked.
+    expect(result).toMatchObject({
+      ok: true,
+      groups: [
+        {
+          group: "cereales integrales",
+          carbs: "complejos, con fibra",
+          foods: ["own:4 Arroz integral | 367 kcal P7.5 H76 G3.2 | 1.65 €/kg", "own:5 Arroz integral cocido | 123 kcal P2.7 H25.6 G1 | 0.55 €/kg"],
+        },
+        { group: "sin clasificar" },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain("Mezcla de cerdo");
+  });
+
+  it("classifies a food once, and knows protein powder whatever group it is given", () => {
+    const { deps } = dietFixture();
+    deps.foods.saveUsda([{ fdcId: 7, name: "Whey protein powder isolate", per100g: { kcal: 359, proteinG: 58, carbsG: 29, fatG: 1 } }]);
+    const foods = [{ food: "usda:7", group: "dairy" }, { food: mixRef, group: "legumes", family: "mezcla" }, { food: "usda:9", group: "eggs" }];
+    expect(classifyFoods(deps, { foods })).toMatchObject({
+      ok: true,
+      classified: [{ food: "usda:7", group: "protein_powder" }, { food: mixRef, group: "legumes" }],
+      skipped: ["usda:9: no lo conozco"],
+    });
+    expect(deps.foods.getByRef(mixRef)).toMatchObject({ foodGroup: "legumes", foodFamily: "mezcla" });
+    expect(classifyFoods(deps, { foods: [{ food: mixRef, group: "nuts" }] })).toMatchObject({ ok: true, classified: [], skipped: [expect.stringMatching(/ya está/)] });
+    expect(classifyFoods(deps, { foods: [{ food: mixRef, group: "carne" }] })).toMatchObject({ ok: false });
   });
 
   it("proposes alternatives from the same exchange group, without the user's exclusions", async () => {

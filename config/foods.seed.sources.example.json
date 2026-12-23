@@ -7,6 +7,8 @@
     "cookedFrom": "Solo para alimentos cocinados: nombre del alimento crudo de esta lista. El rendimiento (gramos cocinados por gramo crudo) se calcula con el macro principal de los dos.",
     "pricePerKg": "Precio aproximado por kilo en euros (opcional).",
     "exchangeGroup": "Grupo de intercambio (opcional): solo los alimentos del mismo grupo se proponen como alternativa.",
+    "foodGroup": "Qué es, para las frecuencias semanales de la dieta (opcional; sin él, el dietista lo clasifica la primera vez que lo usa): poultry, red_meat, processed_meat, white_fish, oily_fish, seafood, eggs, legumes, vegetables, fruit, whole_grains, refined_grains, tubers, nuts, dairy, olive_oil, other_fats, sweets, protein_powder u other.",
+    "foodFamily": "Tipo de alimento para la variedad, como pasta o arroz (opcional; por defecto, la primera palabra del nombre).",
     "shopSection": "Sección de la tienda para la lista de la compra (opcional).",
     "openPricesCategory": "Categoría de Open Prices si no pones pricePerKg (opcional).",
     "unitWeightG": "Gramos de una pieza, si quieres otro que el de USDA o USDA no lo da (opcional).",

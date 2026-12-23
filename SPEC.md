@@ -47,7 +47,7 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
 | Manager | Conversa, enruta cada mensaje, mantiene el objetivo por fases y coordina el check-in | `get_profile`, `update_profile`, `set_goal_phases`, objetivos SMART, `ask_dietitian`, `ask_trainer`, `ask_physio`, `activate_plan`, `confirm_injury_restrictions`, recordatorios, check-ins, `get_progress` | `knowledge/persona.md`, `knowledge/manager.md` |
-| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `lookup_food`, `add_food`, `save_price`, comidas, `estimate_plan_cost`, `build_shopping_list`, `search_web` | `knowledge/dietista.md` y `criterios-nutricion.md` |
+| Dietista | Requerimientos, dieta, comidas, presupuesto y lista de la compra | `calculate_requirements`, planes de dieta, `list_foods`, `classify_foods`, `lookup_food`, `add_food`, `save_price`, comidas, `estimate_plan_cost`, `build_shopping_list`, `search_web` | `knowledge/dietista.md` y `criterios-nutricion.md` |
 | Entrenador | Rutina, registro de entrenos y progresión | Planes de rutina (`save_plan`, `get_active_plan`), catálogo (`find_exercise`, `add_exercise`), `log_workout`, `log_activity`, `get_workout_history`, `get_exercise_progress`, `search_web` | `knowledge/entrenador.md` y `criterios-entrenamiento.md` |
 | Fisioterapeuta | Lesiones y molestias: las registra, recomienda acudir a un profesional sanitario y fija las restricciones que respeta la rutina | `record_injury`, `update_injury`, `list_injuries` y, en casos excepcionales, `search_web`; el perfil y la rutina activa le llegan en el contexto | `knowledge/fisioterapeuta.md` y `criterios-fisioterapia.md` |
 | Traductor | Traduce al español los nombres en inglés de los alimentos de USDA. No es un especialista del manager: lo llama el código de `lookup_food`, por lotes y con salida estructurada; solo traduce y nunca toca cifras | Ninguna | `src/agents/translator/prompt.md` |
@@ -264,6 +264,7 @@ Reglas:
 - La lista inicial vive en `config/foods.seed.json`, con plantilla `.example` en el repositorio. Puede generarse con `npm run foods:seed` desde `config/foods.seed.sources.json`, también fuera de git: el nombre en español y el identificador de USDA de cada alimento se fijan a mano una vez; los valores por 100 g, el peso de una pieza y el rendimiento de los cocinados salen de USDA y del código, y cada alimento guarda el de USDA del que salen sus valores para citarlo.
 - Miguel puede corregir o añadir un alimento hablando con el bot; su valor pasa a alimentos propios y tiene prioridad.
 - Cada comida guarda de qué fuente salió cada valor.
+- Cada alimento tiene un grupo de una lista cerrada (`foodGroup`, en `src/domain/food-groups.ts`: ave, carne roja, pescado blanco, pescado azul, cereal integral, cereal refinado, tubérculo…) y una familia (`foodFamily`: pasta, arroz). Dice qué es el alimento y distingue los hidratos complejos, los refinados y los simples; el grupo de intercambio dice por cuál se puede cambiar. En la lista inicial los da la lista; los demás los clasifica el dietista con `classify_foods` antes de usarlos en una dieta, una sola vez.
 - La clave va en `USDA_API_KEY` y el identificador en `OFF_USER_AGENT`, ambos en `.env`. El `README.md` cita las dos fuentes.
 
 ### Presupuesto y lista de la compra
@@ -291,6 +292,7 @@ Reglas de las alternativas:
 - Una alternativa nunca sustituye sola: se propone y el usuario elige. Si prefiere el original, su coste cuenta como desconocido.
 - Las alternativas respetan las exclusiones y preferencias del perfil.
 - El mismo mecanismo sirve para entrar en presupuesto: cambiar un alimento por otro más barato de su grupo.
+- Los precios de la lista inicial toman Mercadona como única referencia. El bot no compara supermercados.
 - `PriceSource` admite más implementaciones sin tocar al dietista; Open Prices es la primera.
 - Los precios de Open Prices llevan licencia ODbL, van en tabla propia y el `README.md` cita la fuente.
 
@@ -360,8 +362,10 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 1. El manager delega en el dietista con `ask_dietitian`.
 2. `calculate_requirements` devuelve el objetivo calórico y de macros para la fase activa.
-3. El dietista propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
-4. `save_plan` valida el esquema, los totales diarios y el coste; si se desvían, el dietista corrige y reintenta.
+3. El dietista lee el catálogo completo con `list_foods` (cada alimento por grupo, con sus valores, su tipo de hidratos y su precio) y propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
+4. `save_plan` valida el esquema y ajusta los gramos por código hacia las calorías y los macros (`src/domain/diet-fit.ts`): cada ración entre el 60 % y el 160 % de la propuesta y dentro de lo que se come de una vez (`src/domain/portions.ts`), sin tocar verduras, fruta, huevos ni dulces. Después comprueba los totales diarios, las frecuencias semanales y el coste. Si algo no cumple, devuelve todo lo que falla a la vez; el dietista corrige y reintenta.
+   - Frecuencias (`src/domain/food-rules.ts`): mínimos de verdura, fruta, legumbres, pescado y frutos secos; máximos de ave, carne roja y procesada, pescado blanco y azul, huevos, lácteos y dulces; variedad de cereales, legumbres y queso; tamaño máximo de cada ración; tope diario de pan, claras y bebida de soja; y parte de los hidratos que puede ser refinada. Las cifras y sus fuentes están en `knowledge/criterios-nutricion.md`. Un alimento que el perfil excluye, por su nombre o por su grupo («carne», «lactosa», vegetariano), no aparece en `list_foods` y `save_plan` lo rechaza; tampoco se exige el mínimo de su grupo.
+   - La proteína en polvo solo se acepta si las preferencias o los otros datos del perfil la piden, y una toma al día como mucho.
 5. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
 6. El bot envía el PDF con la dieta y la lista de la compra (ver «Generador de PDF»).
 

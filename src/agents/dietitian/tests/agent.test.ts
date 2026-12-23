@@ -76,7 +76,7 @@ describe("dietitian agent", () => {
 
   it("reports no draft when it did not save one", async () => {
     const { deps } = dietFixture();
-    const model = scriptedModel([toolCallResult("save_plan", { plan: weekOf(900), reason: "x" }), textResult("No cuadra.")]);
+    const model = scriptedModel([toolCallResult("save_plan", { plan: weekOf(500), reason: "x" }), textResult("No cuadra.")]);
     expect(await createDietitian({ ...deps, model, knowledge, maxSteps: 10 }).ask("dieta")).toEqual({
       reply: "No cuadra.",
       draftPlanId: null,

@@ -15,6 +15,8 @@ const base: Food = {
   per100g: { kcal: 90, proteinG: 1, carbsG: 20, fatG: 0.3 },
   pricePerKg: null,
   exchangeGroup: "fruta",
+  foodGroup: null,
+  foodFamily: null,
   shopSection: "Frutería",
   rawFood: null,
   openPricesCategory: "en:bananas",

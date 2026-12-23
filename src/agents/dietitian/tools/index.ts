@@ -9,7 +9,10 @@ import {
   type DietPlan,
   type Targets,
 } from "../../../domain/diet.ts";
-import { foodKey, per100gSchema, type Food } from "../../../domain/foods.ts";
+import { fitPlan, gramChanges } from "../../../domain/diet-fit.ts";
+import { CARB_KIND, FOOD_GROUPS, GROUP_LABELS, type FoodGroup } from "../../../domain/food-groups.ts";
+import { checkFoodRules, mealsPerWeek, excludedGroups, looksLikeProteinPowder, unclassified, type FoodRules } from "../../../domain/food-rules.ts";
+import { foodKey, isExcludedFood, per100gSchema, type Food } from "../../../domain/foods.ts";
 import { calculateRequirements, type NutritionChoice, type NutritionSettings } from "../../../domain/nutrition.ts";
 import { missingNutrition, missingPrice, toPer100g, toPricePerKg } from "../../../domain/web-facts.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
@@ -50,6 +53,8 @@ export type DietitianToolDeps = {
   web?: WebSession | null;
   /** null while config/criteria.json is missing or invalid. */
   criteria: Criteria | null;
+  /** The weekly frequencies every diet must keep. Required, so that the app cannot forget them; null only in tests. */
+  foodRules: FoodRules | null;
   logger: Logger;
   timezone: string;
   now: () => Date;
@@ -151,6 +156,25 @@ export function calculateRequirementsTool(deps: DietitianToolDeps, input: { sett
 const foodsOf = (deps: DietitianToolDeps, plan: DietPlan) => planFoods(deps.foods, plan);
 const shoppingAndCost = (deps: DietitianToolDeps, plan: DietPlan, foods: Map<string, Food>) => planShopping(deps, plan, foods);
 
+/** A food the user does not eat, by its name or by its whole group («carne», «lactosa», vegetarian). */
+const isOffMenu = (food: Food, exclusions: string[], excluded: ReadonlySet<FoodGroup>) =>
+  isExcludedFood(food, exclusions) || (food.foodGroup !== null && excluded.has(food.foodGroup));
+
+/** What the profile changes in the frequencies: the groups the user does not eat and the protein powder they ask for. */
+function dietLimits(deps: DietitianToolDeps): { excluded: Set<FoodGroup>; allowProteinPowder: boolean } {
+  const profile = deps.profiles.get();
+  const wishes = [...(profile?.foodPreferences ?? []), profile?.otherNotes ?? ""].map(foodKey);
+  const asksPowder = wishes.some(
+    (wish) =>
+      /\b(batidos?|proteina en polvo|whey)\b/.test(wish) &&
+      !/\b(sin|no|ni|nada de|evitar?|odi[ao]|quitar?)\b[^.,;]*\b(batidos?|proteina en polvo|whey)\b/.test(wish),
+  );
+  return {
+    excluded: excludedGroups(profile?.foodExclusions ?? [], profile?.foodPreferences ?? [], deps.foods.listOwn()),
+    allowProteinPowder: asksPowder,
+  };
+}
+
 export type SavePlanResult =
   | {
       ok: true;
@@ -160,12 +184,20 @@ export type SavePlanResult =
       webPrices: PlanShopping["webPrices"];
       budgetEur: number | null;
       generic: boolean;
+      /** The code moved some grams to meet the targets: the stored plan is not exactly the proposed one. */
+      adjustedGrams: boolean;
+      /** The portions it moved the most, with the grams before and after. */
+      gramChanges: string[];
+      /** Totals of each day and meals a week of each food group, of the stored plan. */
+      days: ReturnType<typeof evaluatePlan>["days"];
+      mealsPerWeek: Record<string, number>;
     }
-  | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; cost?: PlanShopping["cost"] };
+  | { ok: false; error: string; days?: ReturnType<typeof evaluatePlan>["days"]; frequencies?: string[]; cost?: PlanShopping["cost"] };
 
 /**
- * Checks a diet plan with code (schema, daily totals against the targets, weekly cost against the
- * budget) and stores it as a new draft version. Rejections carry the deviation so the model can fix it.
+ * Checks a diet plan with code and stores it as a new draft version. The code first moves the grams
+ * towards the targets; then it checks the daily totals, the weekly frequencies of each food group and
+ * the cost against the budget, and a rejection carries everything that fails, to fix it in one go.
  */
 export async function savePlan(
   deps: DietitianToolDeps,
@@ -200,40 +232,71 @@ export async function savePlan(
     const generic = !status.complete;
     const targets = requirements(deps, input.settings);
     if (!targets.ok) return log(targets, "requirements");
-    const plan = parsed.data;
-    const foods = foodsOf(deps, plan);
-    const evaluation = evaluatePlan(plan, foods, targets, deps.criteria!.nutrition);
-    if (evaluation.unknownFoods.length > 0) {
+    const proposed = parsed.data;
+    const foods = foodsOf(deps, proposed);
+    const { unknownFoods } = evaluatePlan(proposed, foods, targets, deps.criteria!.nutrition);
+    if (unknownFoods.length > 0) {
       return log(
-        { ok: false, error: `Alimentos desconocidos: ${evaluation.unknownFoods.join(", ")}. Búscalos con lookup_food.` },
+        { ok: false, error: `Alimentos desconocidos: ${unknownFoods.join(", ")}. Búscalos con lookup_food.` },
         "unknown_foods",
       );
     }
-    if (!evaluation.withinTolerance) {
-      const { kcalTolerancePct, macroTolerancePct } = deps.criteria!.nutrition;
+    const pending = deps.foodRules === null ? [] : unclassified(foods.values());
+    if (pending.length > 0) {
       return log(
         {
           ok: false,
           error:
-            `Días fuera de tolerancia (±${kcalTolerancePct} % en kcal, ±${macroTolerancePct} % en cada macro). ` +
-            "Ajusta los gramos de esos días y vuelve a guardar.",
-          days: evaluation.days.filter((d) => !d.withinTolerance),
+            `Alimentos sin grupo: ${pending.map((food) => `${food.name} (${food.ref})`).join(", ")}. ` +
+            "Clasifícalos con classify_foods y vuelve a guardar.",
         },
-        "tolerance",
+        "unclassified",
       );
     }
-    const { cost, webPrices } = await shoppingAndCost(deps, plan, foods);
-    const budgetEur = deps.profiles.get()?.weeklyFoodBudgetEur ?? null;
-    if (budgetEur !== null && cost.totalEur > budgetEur) {
+    const { excluded, allowProteinPowder } = dietLimits(deps);
+    const exclusions = deps.profiles.get()?.foodExclusions ?? [];
+    const unwanted = [...foods.values()].filter((food) => isOffMenu(food, exclusions, excluded));
+    if (unwanted.length > 0) {
       return log(
         {
           ok: false,
-          error:
-            `Supera el presupuesto semanal: ${cost.totalEur} € frente a ${budgetEur} €. Sustituye alimentos por ` +
-            "otros más baratos de su grupo (find_alternatives) y vuelve a guardar.",
-          cost,
+          error: `El usuario no come: ${unwanted.map((food) => food.name).join(", ")}. Quítalos de todos los días y vuelve a guardar.`,
         },
-        "budget",
+        "exclusions",
+      );
+    }
+    const { plan, adjusted } = fitPlan(proposed, foods, targets, deps.criteria!.nutrition);
+    const evaluation = evaluatePlan(plan, foods, targets, deps.criteria!.nutrition);
+    const profile = deps.profiles.get();
+    const frequencies = deps.foodRules === null ? [] : checkFoodRules({ plan, foods, rules: deps.foodRules, excluded, allowProteinPowder });
+    const { cost, webPrices } = await shoppingAndCost(deps, plan, foods);
+    const budgetEur = profile?.weeklyFoodBudgetEur ?? null;
+    const overBudget = budgetEur !== null && cost.totalEur > budgetEur;
+    if (!evaluation.withinTolerance || frequencies.length > 0 || overBudget) {
+      const { kcalTolerancePct, macroTolerancePct } = deps.criteria!.nutrition;
+      const errors: string[] = [];
+      if (frequencies.length > 0) errors.push(`No cumple las frecuencias de alimentos: ${frequencies.join(" ")}`);
+      if (!evaluation.withinTolerance) {
+        errors.push(
+          `Días fuera de tolerancia (±${kcalTolerancePct} % en kcal, ±${macroTolerancePct} % en cada macro), también después ` +
+            "de que el código ajuste los gramos. En esos días, añade o quita alimentos ricos en lo que falta o sobra.",
+        );
+      }
+      if (overBudget) {
+        errors.push(
+          `Supera el presupuesto semanal: ${cost.totalEur} € frente a ${budgetEur} €. Cambia los alimentos caros por ` +
+            "otros más baratos que cumplan la misma función (list_foods trae los precios).",
+        );
+      }
+      return log(
+        {
+          ok: false,
+          error: `${errors.join("\n")}\nCorrígelo todo a la vez y vuelve a guardar.`,
+          ...(evaluation.withinTolerance ? {} : { days: evaluation.days.filter((d) => !d.withinTolerance) }),
+          ...(frequencies.length === 0 ? {} : { frequencies }),
+          ...(overBudget ? { cost } : {}),
+        },
+        frequencies.length > 0 ? "frequencies" : overBudget && evaluation.withinTolerance ? "budget" : "tolerance",
       );
     }
     const content: StoredDietPlan = {
@@ -250,9 +313,73 @@ export async function savePlan(
     };
     const { id, version } = deps.plans.saveDraft("diet", content, reason, deps.now());
     onDraftSaved?.(id);
-    return log({ ok: true, planId: id, version, cost, webPrices, budgetEur, generic });
+    return log({ ok: true, planId: id, version, cost, webPrices, budgetEur, generic, adjustedGrams: adjusted, gramChanges: gramChanges(proposed, plan, foods), days: evaluation.days, mealsPerWeek: mealsPerWeek(plan, foods) });
   } catch (error) {
     return failed(deps, "save_plan", error, "No se pudo guardar el plan.");
+  }
+}
+
+/**
+ * The whole catalogue by group, with values and price per kilo, so that the dietitian chooses with
+ * everything in sight instead of searching the foods that come to mind. Without the user's exclusions.
+ */
+export async function listFoods(deps: DietitianToolDeps) {
+  try {
+    const exclusions = deps.profiles.get()?.foodExclusions ?? [];
+    const { excluded } = dietLimits(deps);
+    const lines = new Map<FoodGroup | null, string[]>();
+    for (const food of deps.foods.listOwn()) {
+      if (isOffMenu(food, exclusions, excluded)) continue;
+      const bought = boughtFood(deps, food);
+      const quote = await deps.prices.priceOf(bought);
+      const perKg = quote === null ? null : quote.pricePerKg / (bought.ref === food.ref ? 1 : (food.rawFood?.cookedYield ?? 1));
+      const { kcal, proteinG, carbsG, fatG } = food.per100g;
+      const line =
+        `${food.ref} ${food.name} | ${kcal} kcal P${proteinG} H${carbsG} G${fatG} | ` +
+        (perKg === null ? "sin precio" : `${perKg.toFixed(2)} €/kg`) +
+        (food.unitWeightG === null ? "" : ` | pieza ${food.unitWeightG} g`);
+      lines.set(food.foodGroup, [...(lines.get(food.foodGroup) ?? []), line]);
+    }
+    const groups = [...FOOD_GROUPS, null].flatMap((group) => {
+      const foods = lines.get(group);
+      if (foods === undefined) return [];
+      if (group === null) return [{ group: "sin clasificar", foods }];
+      const carbs = CARB_KIND[group];
+      return [{ group: GROUP_LABELS[group], ...(carbs === undefined ? {} : { carbs }), foods }];
+    });
+    return logged(deps, "list_foods", { ok: true as const, per: "100 g: proteína (P), hidratos (H) y grasa (G)", groups });
+  } catch (error) {
+    return failed(deps, "list_foods", error, "No se pudo leer el catálogo de alimentos.");
+  }
+}
+
+const classifySchema = z.object({
+  foods: z
+    .array(z.object({ food: z.string(), group: z.enum(FOOD_GROUPS), family: z.string().trim().min(1).max(80).optional() }))
+    .min(1)
+    .max(40),
+});
+
+/** Gives a group to foods that have none; it never changes one already given. */
+export function classifyFoods(deps: DietitianToolDeps, input: unknown) {
+  const parsed = classifySchema.safeParse(input);
+  if (!parsed.success) return logged(deps, "classify_foods", { ok: false, error: `Clasificación no válida. ${issuesOf(parsed.error)}` });
+  try {
+    const classified: { food: string; name: string; group: FoodGroup }[] = [];
+    const skipped: string[] = [];
+    for (const { food: ref, group, family } of parsed.data.foods) {
+      const food = deps.foods.getByRef(ref);
+      if (food === null) skipped.push(`${ref}: no lo conozco`);
+      else if (food.foodGroup !== null) skipped.push(`${food.name}: ya está en «${GROUP_LABELS[food.foodGroup]}»`);
+      else {
+        const actual = looksLikeProteinPowder(food) ? "protein_powder" : group;
+        deps.foods.classify(ref, actual, family ?? null);
+        classified.push({ food: ref, name: food.name, group: actual });
+      }
+    }
+    return logged(deps, "classify_foods", { ok: true as const, classified, skipped });
+  } catch (error) {
+    return failed(deps, "classify_foods", error, "No se pudieron clasificar los alimentos.");
   }
 }
 
@@ -524,6 +651,28 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
       inputSchema: z.object({ settings: settingsInput.optional() }),
       execute: async (input) => calculateRequirementsTool(deps, input),
     }),
+    list_foods: tool({
+      description:
+        "Catálogo completo de alimentos por grupo, con su referencia, kcal y macros por 100 g, tipo de hidratos y precio por " +
+        "kilo. Léelo entero antes de componer una dieta: ya trae las referencias, sin pasar por lookup_food.",
+      inputSchema: z.object({}),
+      execute: async () => listFoods(deps),
+    }),
+    classify_foods: tool({
+      description:
+        "Dice qué es cada alimento que aún no tiene grupo (los de USDA, los de código de barras o los que dicta el usuario). " +
+        "Hace falta para usarlos en una dieta.",
+      inputSchema: z.object({
+        foods: z.array(
+          z.object({
+            food: z.string().describe("Referencia, como usda:171477"),
+            group: z.string().describe("Identificador en inglés. " + FOOD_GROUPS.map((group) => `${group}: ${GROUP_LABELS[group]}`).join("; ")),
+            family: z.string().optional().describe("Tipo de alimento en una palabra: pasta, arroz, pan, patata…"),
+          }),
+        ),
+      }),
+      execute: async (input) => classifyFoods(deps, input),
+    }),
     lookup_food: tool({
       description:
         "Busca un alimento y sus valores por 100 g: primero los del autor, luego la caché y luego USDA (texto en inglés, " +
@@ -578,8 +727,8 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
     save_plan: tool({
       description:
         "Valida y guarda la dieta semanal como borrador: 7 días (mon…sun), sus comidas y los alimentos con su referencia " +
-        "y gramos. El código suma los totales, los compara con el objetivo y el coste con el presupuesto; si algo no " +
-        "cuadra, devuelve la desviación para que corrijas los gramos y vuelvas a guardar.",
+        "y gramos. El código ajusta los gramos para llegar al objetivo y comprueba los totales, las frecuencias semanales de " +
+        "cada grupo de alimentos y el presupuesto; si algo no cumple, lo devuelve todo junto para que corrijas el menú.",
       inputSchema: z.object({
         plan: z.object({
           days: z.array(z.object({ day: z.string(), meals: z.array(z.object({ name: z.string(), items: z.array(looseItem) })) })),

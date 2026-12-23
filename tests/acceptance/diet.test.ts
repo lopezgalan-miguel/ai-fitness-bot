@@ -30,7 +30,7 @@ describe("diet flow through Telegram", () => {
     const dietitianModel = scriptedModel([
       toolCallResult("calculate_requirements", {}),
       toolCallResult("lookup_food", { name: "Mezcla de prueba" }),
-      toolCallResult("save_plan", { plan: weekOf(900), reason: "Primera dieta" }), // −10 %: rejected
+      toolCallResult("save_plan", { plan: weekOf(500), reason: "Primera dieta" }), // too far for the code to fit: rejected
       toolCallResult("save_plan", { plan: weekOf(1000), reason: "Primera dieta" }),
       toolCallResult("build_shopping_list", {}),
       textResult("Borrador: 2162 kcal al día; compra semanal 7000 g de Mezcla de prueba, unos 14 €."),

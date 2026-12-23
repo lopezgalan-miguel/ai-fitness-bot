@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { foodKey, loadFoodsSeed, parseFoodRef } from "../../src/domain/foods.ts";
+import { foodKey, loadFoodsSeed, parseFoodRef, isExcludedFood } from "../../src/domain/foods.ts";
 
 function file(content: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "foods-")), "foods.seed.json");
@@ -70,5 +70,14 @@ describe("loadFoodsSeed", () => {
       ok: false,
       reason: "invalid",
     });
+  });
+});
+
+describe("isExcludedFood", () => {
+  it("matches whole words from their start, singular or plural", () => {
+    expect(isExcludedFood({ name: "Pechuga de pollo cruda", aliases: [] }, ["pollo"])).toBe(true);
+    expect(isExcludedFood({ name: "Repollo", aliases: ["col"] }, ["pollo"])).toBe(false);
+    expect(isExcludedFood({ name: "Berenjena", aliases: [] }, ["Berenjenas"])).toBe(true);
+    expect(isExcludedFood({ name: "Berenjena", aliases: [] }, [" "])).toBe(false);
   });
 });

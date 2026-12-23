@@ -14,6 +14,7 @@ import type { MessageHandler } from "./channels/channel.ts";
 import { createCoachHandler } from "./coach.ts";
 import type { CoreConfig } from "./config.ts";
 import { loadCriteria, type Criteria, type CriteriaLoad } from "./domain/criteria.ts";
+import { FOOD_RULES } from "./domain/food-rules.ts";
 import { loadFoodsSeed } from "./domain/foods.ts";
 import { loadExercisesSeed } from "./domain/training.ts";
 import { createLookup } from "./foods/lookup.ts";
@@ -176,6 +177,7 @@ export function createCoach(opts: {
     foodPrices,
     webSearch,
     criteria,
+    foodRules: FOOD_RULES,
     logger,
     timezone: config.timezone,
     now: () => new Date(),
