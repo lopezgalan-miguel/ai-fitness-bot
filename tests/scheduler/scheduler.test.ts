@@ -6,6 +6,7 @@ import { SerialQueue } from "../../src/queue.ts";
 import { createScheduler, PAUSE_SETTING, type SchedulerDeps } from "../../src/scheduler/scheduler.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
+import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
@@ -248,6 +249,19 @@ describe("weekly check-in", () => {
     expect(sent[0]).toContain("1500 kcal");
     for (const asked of ["peso", "dieta", "energía", "hambre", "sueño", "molestias"]) expect(sent[0]).toContain(asked);
     expect(deps.checkins.current()).toMatchObject({ date: "2026-01-18", status: "asked", week: { from: "2026-01-11", to: "2026-01-17", activities: 1, plannedSessions: 2 } });
+  });
+
+  it("counts a workout logged in several messages once", async () => {
+    const db = openDatabase(":memory:");
+    deps.workouts = new WorkoutsRepo(db, USER_ID);
+    const exercise = new ExercisesRepo(db, USER_ID).add({
+      name: "Sentadilla", muscleGroup: "quads", aliases: [], secondaryGroups: [], patterns: [], equipment: "barbell",
+    });
+    const set = { exerciseId: exercise.id, setNumber: 1, reps: 8, loadKg: 60, rir: null };
+    deps.workouts.logSession({ date: "2026-01-12", routineDay: null, notes: null, sets: [set] });
+    deps.workouts.logSession({ date: "2026-01-12", routineDay: null, notes: null, sets: [set] });
+    await tickAt("2026-01-18T08:00:10Z");
+    expect(deps.checkins.current()).toMatchObject({ week: { strengthSessions: 1 } });
   });
 
   it("is recovered up to 48 hours later, once the quiet hours are over", async () => {

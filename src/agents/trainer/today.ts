@@ -2,7 +2,7 @@ import { localIsoDate } from "../../domain/dates.ts";
 import { WEEKDAYS } from "../../domain/profile.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import { weekdayOf } from "../../domain/schedule.ts";
-import { cautionLabel, INTENSITY_LABELS, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
+import { cautionLabel, INTENSITY_LABELS, repsText, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import type { StoredRoutinePlan } from "./tools/index.ts";
@@ -22,14 +22,13 @@ export const CAUTION_FOOTNOTE =
 
 function dayLines(day: RoutineDay): string[] {
   const lines = day.exercises.map((e) => {
-    const reps = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
     const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
     const notes = e.notes === undefined || e.notes === "" ? "" : ` (${e.notes})`;
-    return `- ${cautionLabel(e.exercise, e.caution)}: ${e.sets} × ${reps} repeticiones${rir}${notes}${cautionSuffix(e.caution)}`;
+    return `- ${cautionLabel(e.exercise, e.caution)}: ${e.sets} × ${repsText(e)}${rir}${notes}${cautionSuffix(e.caution)}`;
   });
   if (day.activity !== undefined) {
-    const { type, durationMin, intensity, caution } = day.activity;
-    lines.push(`- ${cautionLabel(type, caution)}: ${durationMin} min, intensidad ${INTENSITY_LABELS[intensity]}${cautionSuffix(caution)}`);
+    const { type, durationMin, intensity, details, caution } = day.activity;
+    lines.push(`- ${cautionLabel(type, caution)}: ${durationMin} min, intensidad ${INTENSITY_LABELS[intensity]}${details === undefined ? "" : ` (${details})`}${cautionSuffix(caution)}`);
   }
   return lines;
 }

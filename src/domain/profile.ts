@@ -6,7 +6,9 @@ export const ACTIVITY_LEVELS = ["sedentary", "light", "moderate", "intense", "ve
 /** Same values as Corparex (`src/types/sex.ts`). */
 export const SEXES = ["M", "F"] as const;
 export const EXPERIENCE_LEVELS = ["beginner", "intermediate", "advanced"] as const;
+export type ExperienceLevel = (typeof EXPERIENCE_LEVELS)[number];
 export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type Weekday = (typeof WEEKDAYS)[number];
 
 /** The bot is only for adults: no profile, no plan, for anyone younger. */
 export const ADULT_AGE = 18;

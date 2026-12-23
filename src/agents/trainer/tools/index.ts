@@ -6,6 +6,7 @@ import {
   activityConflicts,
   checkVolume,
   compareWithPrevious,
+  DEFAULT_SECONDS_RANGE,
   exerciseConflicts,
   exerciseKey,
   exerciseSchema,
@@ -17,7 +18,15 @@ import {
   isLowerBody,
   MOVEMENT_PATTERN_LABELS,
   MOVEMENT_PATTERNS,
+  EQUIPMENT,
   EQUIPMENT_LABELS,
+  FIXTURE_LABELS,
+  FIXTURES,
+  MATERIAL_LABELS,
+  MATERIALS,
+  MAX_REPS,
+  MAX_SECONDS,
+  missingMaterial,
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
   routineConflicts,
@@ -25,6 +34,9 @@ import {
   routineWeek,
   suggestNext,
   topSet,
+  trainedDays,
+  TRAINING_GOAL_LABELS,
+  TRAINING_GOALS,
   variationIssues,
   volumeLoadKg,
   weeklySets,
@@ -33,13 +45,17 @@ import {
   type ExerciseConflict,
   type GroupSets,
   type InjuryRestrictions,
+  type Material,
   type MuscleGroup,
   type MuscleGroupSets,
   type RoutineConflict,
   type RoutinePlan,
   type SetEntry,
   type Suggestion,
+  type TrainingGoal,
 } from "../../../domain/training.ts";
+import { routineWarnings } from "../../../domain/routine-rules.ts";
+import { weekdayOf } from "../../../domain/schedule.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
 import type { WebSearchSource } from "../../../web/search.ts";
 import type { Logger } from "../../../logger.ts";
@@ -92,6 +108,11 @@ export type StoredRoutinePlan = {
   /** Weeks the routine lasts, inside training.routineDurationWeeks. A variation keeps the active one's. */
   durationWeeks?: number;
   startedOn?: string | null;
+  /** What it is for and what it was made with. Routines saved before have neither. */
+  goal?: TrainingGoal;
+  availableEquipment?: Material[];
+  /** What the code's review had to say about it (domain/routine-rules.ts). */
+  warnings?: string[];
 };
 
 export type RoutineProgress = { startedOn: string; week: number; durationWeeks: number | null };
@@ -169,7 +190,52 @@ const exerciseView = (exercise: Exercise) => ({
   secondaryGroups: exercise.secondaryGroups.map((g) => MUSCLE_GROUP_LABELS[g]),
   patterns: exercise.patterns.map((p) => MOVEMENT_PATTERN_LABELS[p]),
   ...(exercise.equipment === undefined ? {} : { equipment: EQUIPMENT_LABELS[exercise.equipment] }),
+  ...(exercise.needs === undefined ? {} : { needs: exercise.needs.map((n) => FIXTURE_LABELS[n]) }),
+  ...(exercise.measure === "seconds" ? { unit: "seconds" as const } : {}),
+  ...(exercise.explosive === true ? { explosive: true } : {}),
+  ...(exercise.family === undefined ? {} : { variant: `${exercise.family}, nivel ${exercise.level}` }),
 });
+
+/**
+ * What can be done with a material, by main muscle group. An exercise an active injury rules out does not
+ * come: only how many they were.
+ */
+export function listExercises(deps: TrainerToolDeps, input: unknown) {
+  const parsed = z
+    .object({ availableEquipment: z.array(z.enum(MATERIALS)), muscleGroup: z.enum(MUSCLE_GROUPS).optional(), explosive: z.boolean().optional() })
+    .safeParse(input);
+  if (!parsed.success) return logged(deps, "list_exercises", { ok: false, error: issuesOf(parsed.error) });
+  try {
+    const { availableEquipment, muscleGroup, explosive } = parsed.data;
+    const doable = deps.exercises
+      .all()
+      .filter((e) => muscleGroup === undefined || e.muscleGroup === muscleGroup)
+      .filter((e) => explosive !== true || e.explosive === true)
+      .filter((e) => missingMaterial(e, availableEquipment).length === 0);
+    const injuries = activeInjuries(deps);
+    const allowed = doable.filter((e) => exerciseConflicts(e, injuries).length === 0);
+    const groups = MUSCLE_GROUPS.map((group) => ({
+      group: MUSCLE_GROUP_LABELS[group],
+      // One line per exercise: the whole catalog has to fit in the context.
+      exercises: allowed
+        .filter((e) => e.muscleGroup === group)
+        .map((e) => {
+          const { name, equipment, needs = [], secondaryGroups, variant, unit, explosive: fast } = exerciseView(e);
+          const extra = [
+            ...(equipment === undefined ? [] : [[equipment, ...needs].join(" + ")]),
+            ...(secondaryGroups.length === 0 ? [] : [`también ${secondaryGroups.join(", ")}`]),
+            ...(variant === undefined ? [] : [variant]),
+            ...(unit === undefined ? [] : ["en segundos"]),
+            ...(fast === undefined ? [] : ["explosivo"]),
+          ];
+          return extra.length === 0 ? name : `${name} (${extra.join("; ")})`;
+        }),
+    })).filter(({ exercises }) => exercises.length > 0);
+    return logged(deps, "list_exercises", { ok: true as const, groups, excludedByInjury: doable.length - allowed.length });
+  } catch (error) {
+    return failed(deps, "list_exercises", error, "No se pudo leer el catálogo.");
+  }
+}
 
 type Unknown = { exercise: string; candidates: string[] };
 
@@ -220,42 +286,63 @@ export function addExercise(deps: TrainerToolDeps, input: unknown) {
   }
 }
 
+const entriesSchema = z
+  .array(
+    z
+      .object({
+        exercise: z.string().trim().min(1).max(80),
+        sets: z.number().int().min(1).max(10).default(1),
+        reps: z.number().int().min(1).max(MAX_SECONDS),
+        loadKg: z.number().min(0).max(500).optional(),
+        rir: z.number().min(0).max(10).optional(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(40);
+
 const logWorkoutSchema = z
   .object({
     date: existingIsoDate.optional(),
     routineDay: z.string().trim().min(1).max(60).optional(),
     notes: z.string().trim().max(500).optional(),
     perceivedEffort: z.number().int().min(1).max(10).optional(),
-    entries: z
-      .array(
-        z
-          .object({
-            exercise: z.string().trim().min(1).max(80),
-            sets: z.number().int().min(1).max(10).default(1),
-            reps: z.number().int().min(1).max(100),
-            loadKg: z.number().min(0).max(500).optional(),
-            rir: z.number().min(0).max(10).optional(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(40),
+    entries: entriesSchema,
   })
   .strict();
+const correctWorkoutSchema = logWorkoutSchema.partial().extend({ sessionId: z.number().int() }).strict();
+
+/** Most reps of a logged set; one in seconds may go up to MAX_SECONDS. */
+const MAX_LOGGED_REPS = 100;
 
 type RepRange = { min: number; max: number; from: "routine" | "default" };
 
-/** The rep range of the exercise in the active routine (the first time it appears), or the author's default. */
-function repRangeFor(deps: TrainerToolDeps, exercise: StoredExercise, criteria: TrainingCriteria): RepRange {
-  const active = deps.plans.getActive("training");
-  if (active !== null) {
-    const { plan } = active.content as StoredRoutinePlan;
-    for (const entry of plan.days.flatMap((day) => day.exercises)) {
-      if (deps.exercises.byKey(entry.exercise)?.id === exercise.id) return { min: entry.repMin, max: entry.repMax, from: "routine" };
-    }
+/**
+ * The rep range of the exercise in the active routine: that of the day it was done on or, failing that,
+ * of the first day that has it. Out of the routine, the default of the criteria.
+ */
+function repRangeFor(deps: TrainerToolDeps, exercise: StoredExercise, routineDay: string | null, criteria: TrainingCriteria): RepRange {
+  const days = activeRoutinePlan(deps)?.days ?? [];
+  const own = days.filter((day) => routineDay !== null && exerciseKey(day.name) === exerciseKey(routineDay));
+  for (const entry of [...own, ...days].flatMap((day) => day.exercises)) {
+    if (deps.exercises.byKey(entry.exercise)?.id === exercise.id) return { min: entry.repMin, max: entry.repMax, from: "routine" };
   }
-  const { min, max } = criteria.progression.defaultRepRange;
+  const { min, max } = exercise.measure === "seconds" ? DEFAULT_SECONDS_RANGE : criteria.progression.defaultRepRange;
   return { min, max, from: "default" };
+}
+
+/** The next variant the user can do: no injury against it and, if the routine says so, with its material. */
+function nextVariant(deps: TrainerToolDeps, exercise: StoredExercise, injuries: InjuryRestrictions[]): string | undefined {
+  const active = deps.plans.getActive("training");
+  const available = active === null ? undefined : (active.content as StoredRoutinePlan).availableEquipment;
+  // Without knowing the material, a variant that needs the same as this one.
+  const fits = (e: StoredExercise) =>
+    available === undefined
+      ? e.equipment === exercise.equipment && (e.needs ?? []).every((need) => exercise.needs?.includes(need))
+      : missingMaterial(e, available).length === 0;
+  return deps.exercises
+    .harderVariants(exercise)
+    .find((e) => fits(e) && (e.measure ?? "reps") === (exercise.measure ?? "reps") && exerciseConflicts(e, injuries).length === 0)?.name;
 }
 
 const activeRoutinePlan = (deps: TrainerToolDeps): RoutinePlan | null => {
@@ -280,11 +367,91 @@ const injuryWarning = (name: string, conflict: ExerciseConflict) =>
 export type LoggedExercise = {
   exercise: string;
   sets: number;
+  /** Its reps are seconds. */
+  unit?: "seconds";
   previousDate: string | null;
   comparison: Comparison;
   repRange: RepRange | null;
   suggestion: Suggestion | null;
 };
+
+type ExerciseSets = { exercise: StoredExercise; sets: SetEntry[] };
+
+/**
+ * The entries with their exercise of the catalog, together by exercise in the order the user first named
+ * it. All or nothing: an exercise not in the catalog gives an error with candidates.
+ */
+function resolveEntries(
+  deps: TrainerToolDeps,
+  entries: z.output<typeof entriesSchema>,
+): { ok: true; blocks: ExerciseSets[] } | { ok: false; error: string; unknown?: Unknown[] } {
+  const byExercise = new Map<number, ExerciseSets>();
+  const unknown: Unknown[] = [];
+  for (const entry of entries) {
+    const exercise = deps.exercises.byKey(entry.exercise);
+    if (exercise === null) {
+      unknown.push(unknownOf(deps, entry.exercise));
+      continue;
+    }
+    const seconds = exercise.measure === "seconds";
+    if (!seconds && entry.reps > MAX_LOGGED_REPS) {
+      return { ok: false, error: `${exercise.name}: ${entry.reps} repeticiones por serie son demasiadas (máximo ${MAX_LOGGED_REPS}). No he guardado nada.` };
+    }
+    const block = byExercise.get(exercise.id) ?? { exercise, sets: [] };
+    // A load of 0 kg is bodyweight.
+    const loadKg = entry.loadKg === undefined || entry.loadKg === 0 ? null : entry.loadKg;
+    for (let i = 0; i < entry.sets; i += 1) {
+      block.sets.push({ reps: entry.reps, loadKg, rir: entry.rir ?? null, ...(seconds ? { unit: "seconds" as const } : {}) });
+    }
+    byExercise.set(exercise.id, block);
+  }
+  if (unknown.length > 0) return { ok: false, error: unknownError(unknown), unknown };
+  return { ok: true, blocks: [...byExercise.values()] };
+}
+
+const setInputs = (blocks: ExerciseSets[]): SetInput[] =>
+  blocks.flatMap(({ exercise, sets }) =>
+    sets.map((set, i) => ({ exerciseId: exercise.id, setNumber: i + 1, reps: set.reps, loadKg: set.loadKg, rir: set.rir ?? null })),
+  );
+
+const inferDay = (deps: TrainerToolDeps, blocks: ExerciseSets[], date: string) => (plan: RoutinePlan) =>
+  inferWorkoutDay(plan, blocks.map(({ exercise }) => exercise.name), catalogOf(deps), weekdayOf(date));
+
+/** By code, for each exercise of a session: the comparison with its previous one, the next step and the injuries it clashes with. */
+function reviewSession(deps: TrainerToolDeps, sessionId: number, routineDay: string | null, blocks: ExerciseSets[], hooks: TrainerToolHooks) {
+  const injuries = activeInjuries(deps);
+  const criteria = trainingCriteria(deps);
+  const warnings: string[] = [];
+  const exercises = blocks.map(({ exercise, sets }): LoggedExercise => {
+    const previous = deps.workouts.previousSetsFor(exercise.id, sessionId);
+    const repRange = criteria === null ? null : repRangeFor(deps, exercise, routineDay, criteria);
+    const seconds = exercise.measure === "seconds";
+    const suggestion =
+      criteria === null || repRange === null
+        ? null
+        : suggestNext({
+            sets,
+            repRange,
+            lowerBody: isLowerBody(exercise.muscleGroup),
+            dumbbell: exercise.equipment === "dumbbell",
+            seconds,
+            nextExercise: nextVariant(deps, exercise, injuries),
+            increments: criteria.progression,
+          });
+    for (const conflict of exerciseConflicts(exercise, injuries)) warnings.push(injuryWarning(exercise.name, conflict));
+    return {
+      exercise: exercise.name,
+      sets: sets.length,
+      ...(seconds ? { unit: "seconds" as const } : {}),
+      previousDate: previous?.date ?? null,
+      comparison: compareWithPrevious(sets, previous === null ? null : previous.sets.map((set) => (seconds ? { ...set, unit: "seconds" as const } : set))),
+      repRange,
+      suggestion,
+    };
+  });
+  if (warnings.length > 0) hooks.onInjuryRelated?.();
+  return { exercises, warnings };
+}
 
 /**
  * Saves a strength session: each entry with `sets: N` becomes N equal sets. All or nothing: an
@@ -297,69 +464,59 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown, hooks: Trainer
   try {
     const date = logDate(deps, parsed.data.date);
     if (!date.ok) return logged(deps, "log_workout", date, { reason: "future_date" });
-    const resolved = parsed.data.entries.map((entry) => ({ entry, exercise: deps.exercises.byKey(entry.exercise) }));
-    const unknown = resolved.filter((r) => r.exercise === null).map((r) => unknownOf(deps, r.entry.exercise));
-    if (unknown.length > 0) {
-      return logged(deps, "log_workout", { ok: false, error: unknownError(unknown), unknown }, { reason: "unknown_exercise" });
-    }
-    // Entries of the same exercise go together, in the order the user first named it.
-    const byExercise = new Map<number, { exercise: StoredExercise; sets: SetEntry[] }>();
-    for (const { entry, exercise } of resolved as { entry: (typeof resolved)[number]["entry"]; exercise: StoredExercise }[]) {
-      const block = byExercise.get(exercise.id) ?? { exercise, sets: [] };
-      // A load of 0 kg is bodyweight.
-      const loadKg = entry.loadKg === undefined || entry.loadKg === 0 ? null : entry.loadKg;
-      for (let i = 0; i < entry.sets; i += 1) block.sets.push({ reps: entry.reps, loadKg, rir: entry.rir ?? null });
-      byExercise.set(exercise.id, block);
-    }
-    const sets: SetInput[] = [...byExercise.values()].flatMap(({ exercise, sets: entries }) =>
-      entries.map((set, i) => ({ exerciseId: exercise.id, setNumber: i + 1, reps: set.reps, loadKg: set.loadKg, rir: set.rir ?? null })),
-    );
-    const catalog = catalogOf(deps);
-    const routineDay = routineDayName(deps, parsed.data.routineDay, (plan) =>
-      inferWorkoutDay(plan, [...byExercise.values()].map(({ exercise }) => exercise.name), catalog),
-    );
-    const sessionId = deps.workouts.logSession(
-      {
-        date: date.date,
-        routineDay,
-        notes: parsed.data.notes ?? null,
-        perceivedEffort: parsed.data.perceivedEffort ?? null,
-        sets,
-      },
-      deps.now(),
-    );
-    const injuries = activeInjuries(deps);
-    const criteria = trainingCriteria(deps);
-    const warnings: string[] = [];
-    const exercises: LoggedExercise[] = [...byExercise.values()].map(({ exercise, sets: current }) => {
-      const previous = deps.workouts.previousSetsFor(exercise.id, sessionId);
-      const repRange = criteria === null ? null : repRangeFor(deps, exercise, criteria);
-      const suggestion =
-        criteria === null || repRange === null
-          ? null
-          : suggestNext({
-              sets: current,
-              repRange,
-              lowerBody: isLowerBody(exercise.muscleGroup),
-              dumbbell: exercise.equipment === "dumbbell",
-              increments: criteria.progression,
-            });
-      for (const conflict of exerciseConflicts(exercise, injuries)) warnings.push(injuryWarning(exercise.name, conflict));
-      return {
-        exercise: exercise.name,
-        sets: current.length,
-        previousDate: previous?.date ?? null,
-        comparison: compareWithPrevious(current, previous?.sets ?? null),
-        repRange,
-        suggestion,
-      };
-    });
-    if (warnings.length > 0) hooks.onInjuryRelated?.();
-    return logged(deps, "log_workout", { ok: true as const, sessionId, date: date.date, routineDay, exercises, warnings });
+    const resolved = resolveEntries(deps, parsed.data.entries);
+    if (!resolved.ok) return logged(deps, "log_workout", resolved, { reason: "entries" });
+    const { blocks } = resolved;
+    const routineDay = routineDayName(deps, parsed.data.routineDay, inferDay(deps, blocks, date.date));
+    const { notes = null, perceivedEffort = null } = parsed.data;
+    const sessionId = deps.workouts.logSession({ date: date.date, routineDay, notes, perceivedEffort, sets: setInputs(blocks) }, deps.now());
+    return logged(deps, "log_workout", { ok: true as const, sessionId, date: date.date, routineDay, ...reviewSession(deps, sessionId, routineDay, blocks, hooks) });
   } catch (error) {
     return failed(deps, "log_workout", error, "No se pudo guardar el entreno.");
   }
 }
+
+/** Corrects a logged session in place: only what is given changes, and `entries` replaces every set. */
+export function correctWorkout(deps: TrainerToolDeps, input: unknown, hooks: TrainerToolHooks = {}) {
+  const parsed = correctWorkoutSchema.safeParse(input);
+  if (!parsed.success) return logged(deps, "correct_workout", { ok: false, error: `Corrección no válida. ${issuesOf(parsed.error)}` });
+  try {
+    const { sessionId, entries, notes, perceivedEffort } = parsed.data;
+    const before = deps.workouts.session(sessionId);
+    if (before === null) return logged(deps, "correct_workout", { ok: false, error: NO_LOG });
+    const date = logDate(deps, parsed.data.date ?? before.date);
+    if (!date.ok) return logged(deps, "correct_workout", date, { reason: "future_date" });
+    const resolved = resolveEntries(
+      deps,
+      entries ??
+        before.sets.map(({ exercise, reps, loadKg, rir }) => ({
+          exercise,
+          sets: 1,
+          reps,
+          ...(loadKg === null ? {} : { loadKg }),
+          ...(rir === null ? {} : { rir }),
+        })),
+    );
+    if (!resolved.ok) return logged(deps, "correct_workout", resolved, { reason: "entries" });
+    const { blocks } = resolved;
+    const routineDay =
+      parsed.data.routineDay === undefined && before.routineDay !== null
+        ? before.routineDay
+        : routineDayName(deps, parsed.data.routineDay, inferDay(deps, blocks, date.date));
+    deps.workouts.replaceSession(sessionId, {
+      date: date.date,
+      routineDay,
+      notes: notes ?? before.notes,
+      perceivedEffort: perceivedEffort ?? before.perceivedEffort,
+      sets: setInputs(blocks),
+    });
+    return logged(deps, "correct_workout", { ok: true as const, sessionId, date: date.date, routineDay, ...reviewSession(deps, sessionId, routineDay, blocks, hooks) });
+  } catch (error) {
+    return failed(deps, "correct_workout", error, "No se pudo corregir el entreno.");
+  }
+}
+
+const NO_LOG = "No hay ningún registro con ese id: míralo en get_workout_history.";
 
 const logActivitySchema = z
   .object({
@@ -397,6 +554,50 @@ export function logActivity(deps: TrainerToolDeps, input: unknown, hooks: Traine
   }
 }
 
+/** Corrects a logged activity in place: only what is given changes. */
+export function correctActivity(deps: TrainerToolDeps, input: unknown, hooks: TrainerToolHooks = {}) {
+  const parsed = logActivitySchema.partial().extend({ activityId: z.number().int() }).strict().safeParse(input);
+  if (!parsed.success) return logged(deps, "correct_activity", { ok: false, error: `Corrección no válida. ${issuesOf(parsed.error)}` });
+  try {
+    const { activityId, patterns, ...changes } = parsed.data;
+    const before = deps.workouts.activity(activityId);
+    if (before === null) return logged(deps, "correct_activity", { ok: false, error: NO_LOG });
+    const date = logDate(deps, changes.date ?? before.date);
+    if (!date.ok) return logged(deps, "correct_activity", date, { reason: "future_date" });
+    const type = changes.type ?? before.type;
+    const routineDay =
+      changes.routineDay === undefined && changes.type === undefined
+        ? before.routineDay
+        : routineDayName(deps, changes.routineDay, (plan) => inferActivityDay(plan, type));
+    deps.workouts.replaceActivity(activityId, {
+      date: date.date,
+      type,
+      durationMin: changes.durationMin ?? before.durationMin,
+      intensity: changes.intensity ?? before.intensity,
+      notes: changes.notes ?? before.notes,
+      routineDay,
+    });
+    const warnings = activityConflicts({ type, patterns }, activeInjuries(deps)).map((conflict) => injuryWarning(type, conflict));
+    if (warnings.length > 0) hooks.onInjuryRelated?.();
+    return logged(deps, "correct_activity", { ok: true as const, activity: deps.workouts.activity(activityId), warnings });
+  } catch (error) {
+    return failed(deps, "correct_activity", error, "No se pudo corregir la actividad.");
+  }
+}
+
+/** Deletes one log for good. */
+export function deleteLog(deps: TrainerToolDeps, input: unknown) {
+  const parsed = z.object({ kind: z.enum(["workout", "activity"]), id: z.number().int() }).strict().safeParse(input);
+  if (!parsed.success) return logged(deps, "delete_log", { ok: false, error: issuesOf(parsed.error) });
+  try {
+    const { kind, id } = parsed.data;
+    const deleted = kind === "workout" ? deps.workouts.deleteSession(id) : deps.workouts.deleteActivity(id);
+    return logged(deps, "delete_log", deleted ? { ok: true as const, deleted: id } : { ok: false as const, error: NO_LOG });
+  } catch (error) {
+    return failed(deps, "delete_log", error, "No se pudo borrar el registro.");
+  }
+}
+
 export function getWorkoutHistory(deps: TrainerToolDeps, input: unknown) {
   const parsed = z.object({ days: z.number().int().min(1).max(90).default(14) }).safeParse(input ?? {});
   if (!parsed.success) return logged(deps, "get_workout_history", { ok: false, error: issuesOf(parsed.error) });
@@ -416,7 +617,8 @@ export function getWorkoutHistory(deps: TrainerToolDeps, input: unknown) {
       sessions: sessions.map((session) => ({ ...session, totalSets: session.sets.length, volumeKg: volumeLoadKg(session.sets) })),
       activities: activities.map((a) => ({ ...a, intensityLabel: INTENSITY_LABELS[a.intensity] })),
       totals: {
-        sessions: sessions.length,
+        // A workout told in several messages is one.
+        sessions: trainedDays(sessions),
         activities: activities.length,
         setsByMuscleGroup: MUSCLE_GROUPS.filter((g) => (byGroup[g] ?? 0) > 0).map((group) => groupView({ group, sets: byGroup[group] ?? 0 })),
       },
@@ -477,6 +679,8 @@ export type SaveRoutineResult =
       durationWeeks: number;
       /** The start of the series of a variation; null in a new routine. */
       startedOn: string | null;
+      /** The code's review of the routine: to fix or to explain. */
+      warnings: string[];
     }
   | {
       ok: false;
@@ -499,10 +703,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * duration and its start. Anything else is a new routine, and before the minimum duration it is only
  * accepted if the active one clashes with an active injury; a change of phase or a generic active
  * routine never get here as a variation, so they are accepted too.
+ *
+ * With `availableEquipment`, an exercise that needs anything else is rejected. What the routine lacks for
+ * its goal or for a balanced week comes back as `warnings` and never rejects it.
  */
 export function saveRoutine(
   deps: TrainerToolDeps,
-  input: { plan: unknown; reason: unknown; durationWeeks?: unknown },
+  input: { plan: unknown; reason: unknown; durationWeeks?: unknown; goal?: unknown; availableEquipment?: unknown },
   hooks: TrainerToolHooks = {},
 ): SaveRoutineResult {
   const log = (result: SaveRoutineResult, reason?: string) => {
@@ -511,6 +718,11 @@ export function saveRoutine(
   };
   const parsed = routinePlanSchema.safeParse(input.plan);
   if (!parsed.success) return log({ ok: false, error: `Rutina no válida. ${issuesOf(parsed.error)}` }, "invalid_input");
+  const setup = z
+    .object({ goal: z.enum(TRAINING_GOALS).optional(), availableEquipment: z.array(z.enum(MATERIALS)).optional() })
+    .safeParse({ goal: input.goal, availableEquipment: input.availableEquipment });
+  if (!setup.success) return log({ ok: false, error: `Rutina no válida. ${issuesOf(setup.error)}` }, "invalid_input");
+  const { goal, availableEquipment } = setup.data;
   if (hasCautions(parsed.data)) {
     return log(
       {
@@ -572,6 +784,29 @@ export function saveRoutine(
         },
         "unknown_exercises",
       );
+    }
+    if (availableEquipment !== undefined) {
+      const without = [...new Set(plan.days.flatMap((day) => day.exercises.map((e) => e.exercise)))].flatMap((name) => {
+        const missing = missingMaterial(catalog(name)!, availableEquipment);
+        return missing.length === 0 ? [] : [`${name} (${missing.map((m) => MATERIAL_LABELS[m]).join(", ")})`];
+      });
+      if (without.length > 0) {
+        return log(
+          {
+            ok: false,
+            error: `El usuario no tiene el material de: ${without.join("; ")}. Cámbialos por otros de list_exercises con su material y vuelve a guardar.`,
+          },
+          "material",
+        );
+      }
+    }
+    // The unit comes from the catalog, never from the model.
+    for (const entry of plan.days.flatMap((day) => day.exercises)) {
+      delete entry.unit;
+      if (catalog(entry.exercise)?.measure === "seconds") entry.unit = "seconds";
+      else if (entry.repMax > MAX_REPS) {
+        return log({ ok: false, error: `${entry.exercise}: ${entry.repMax} repeticiones son demasiadas (máximo ${MAX_REPS}).` }, "reps");
+      }
     }
     const generic = !status.complete;
     const phase = phases?.phases[phases.activePhase];
@@ -636,6 +871,8 @@ export function saveRoutine(
         "volume",
       );
     }
+    const { experience, trainingDays } = deps.profiles.get() ?? {};
+    const warnings = routineWarnings(plan, catalog, { goal, experience, trainingDays, defaultSets: range.default });
     const content: StoredRoutinePlan = {
       plan,
       phase: phaseName,
@@ -644,6 +881,9 @@ export function saveRoutine(
       lowVolume: volume.low,
       durationWeeks: series.durationWeeks,
       startedOn: series.startedOn,
+      ...(goal === undefined ? {} : { goal }),
+      ...(availableEquipment === undefined ? {} : { availableEquipment }),
+      warnings,
     };
     const { id, version } = deps.plans.saveDraft("training", content, reason, deps.now());
     hooks.onDraftSaved?.(id);
@@ -656,6 +896,7 @@ export function saveRoutine(
       lowVolume: volume.low.map((g) => ({ ...groupView(g), min: range.min })),
       volumeRange: { min: range.min, max: range.max },
       ...series,
+      warnings,
     });
   } catch (error) {
     return failed(deps, "save_plan", error, "No se pudo guardar la rutina.");
@@ -675,7 +916,42 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
     .array(pattern)
     .optional()
     .describe(`Patrones de movimiento que implica, para respetar las lesiones: ${listed(MOVEMENT_PATTERNS, MOVEMENT_PATTERN_LABELS)}`);
+  const availableEquipment = z
+    .array(z.enum(MATERIALS))
+    .describe(
+      `Todo el material con el que cuenta el usuario: ${listed(MATERIALS, MATERIAL_LABELS)}. «gym» lo incluye todo; la ` +
+        "lista vacía es solo el peso corporal. Sale de la petición o, si no lo dice, del perfil: no añadas lo que no tiene",
+    );
+  const workoutFields = {
+    date,
+    routineDay: z
+      .string()
+      .optional()
+      .describe("Día de la rutina al que corresponde, con su nombre en la rutina, siempre que se sepa; sin él, lo deduce el código"),
+    notes: z.string().optional(),
+    perceivedEffort: z.number().optional().describe("Esfuerzo percibido de la sesión, de 1 a 10"),
+  };
+  const entries = z.array(
+    z.object({
+      exercise: z.string().describe("Nombre del ejercicio en el catálogo"),
+      sets: z.number().optional().describe("Número de series iguales; 1 si no lo dice"),
+      reps: z.number().describe("Repeticiones por serie; segundos, si el ejercicio se mide en segundos"),
+      loadKg: z.number().optional().describe("Carga en kg; vacío si es peso corporal"),
+      rir: z.number().optional().describe("Repeticiones en reserva, si las dice"),
+    }),
+  );
   return {
+    list_exercises: tool({
+      description:
+        "Todos los ejercicios del catálogo que se pueden hacer con un material, por grupo muscular, sin los que descarta " +
+        "una lesión activa. Úsala para diseñar una rutina: una sola llamada con todo el material suele bastar.",
+      inputSchema: z.object({
+        availableEquipment,
+        muscleGroup: muscleGroup.optional().describe("Solo este grupo principal"),
+        explosive: z.boolean().optional().describe("true: solo los explosivos"),
+      }),
+      execute: async (input) => listExercises(deps, input),
+    }),
     find_exercise: tool({
       description:
         "Busca un ejercicio en el catálogo por nombre o alias, sin distinguir tildes ni mayúsculas. Devuelve la " +
@@ -694,8 +970,11 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         secondaryGroups: z.array(muscleGroup).optional().describe("Grupos secundarios, de la misma lista"),
         patterns: z
           .array(pattern)
-          .optional()
-          .describe(`Patrones de movimiento que implica: ${listed(MOVEMENT_PATTERNS, MOVEMENT_PATTERN_LABELS)}`),
+          .describe(`Todos los patrones de movimiento que implica (vacío si ninguno): ${listed(MOVEMENT_PATTERNS, MOVEMENT_PATTERN_LABELS)}`),
+        equipment: z.enum(EQUIPMENT).describe(`Con qué se hace: ${listed(EQUIPMENT, EQUIPMENT_LABELS)}. Decide el salto de carga`),
+        needs: z.array(z.enum(FIXTURES)).optional().describe(`Qué más hace falta: ${listed(FIXTURES, FIXTURE_LABELS)}`),
+        measure: z.enum(["reps", "seconds"]).optional().describe("seconds si se mide en segundos, como una plancha"),
+        explosive: z.boolean().optional().describe("true si se hace a la máxima velocidad, como un salto"),
       }),
       execute: async (input) => addExercise(deps, input),
     }),
@@ -705,25 +984,37 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         "loadKg 80. Sin carga, peso corporal. Si un ejercicio no está en el catálogo no guarda nada y devuelve " +
         "candidatos. Devuelve, calculadas por código, la comparación con la sesión anterior de cada ejercicio y la " +
         "carga y repeticiones sugeridas para la siguiente, y avisos si alguno choca con una lesión activa.",
-      inputSchema: z.object({
-        date,
-        routineDay: z
-          .string()
-          .optional()
-          .describe("Día de la rutina al que corresponde, con su nombre en la rutina, siempre que se sepa; sin él, lo deduce el código"),
-        notes: z.string().optional(),
-        perceivedEffort: z.number().optional().describe("Esfuerzo percibido de la sesión, de 1 a 10"),
-        entries: z.array(
-          z.object({
-            exercise: z.string().describe("Nombre del ejercicio en el catálogo"),
-            sets: z.number().optional().describe("Número de series iguales; 1 si no lo dice"),
-            reps: z.number().describe("Repeticiones por serie"),
-            loadKg: z.number().optional().describe("Carga en kg; vacío si es peso corporal"),
-            rir: z.number().optional().describe("Repeticiones en reserva, si las dice"),
-          }),
-        ),
-      }),
+      inputSchema: z.object({ ...workoutFields, entries }),
       execute: async (input) => logWorkout(deps, input, hooks),
+    }),
+    correct_workout: tool({
+      description:
+        "Corrige una sesión de fuerza ya registrada, sin duplicarla. Envía su id (de get_workout_history) y solo lo que " +
+        "cambia; si cambia alguna serie, `entries` es la lista completa ya corregida de toda la sesión, también con lo que " +
+        "no cambia. Devuelve lo mismo que log_workout.",
+      inputSchema: z.object({ sessionId: z.number(), ...workoutFields, entries: entries.optional() }),
+      execute: async (input) => correctWorkout(deps, input, hooks),
+    }),
+    correct_activity: tool({
+      description: "Corrige una actividad ya registrada: su id (de get_workout_history) y solo lo que cambia.",
+      inputSchema: z.object({
+        activityId: z.number(),
+        date,
+        type: z.string().optional(),
+        durationMin: z.number().optional(),
+        intensity: intensity.optional(),
+        routineDay: z.string().optional(),
+        patterns,
+        notes: z.string().optional(),
+      }),
+      execute: async (input) => correctActivity(deps, input, hooks),
+    }),
+    delete_log: tool({
+      description:
+        "Borra para siempre un entreno o una actividad registrados. Solo si la petición dice que el usuario quiere borrar " +
+        "ese registro; para cambiar un dato, correct_workout o correct_activity.",
+      inputSchema: z.object({ kind: z.enum(["workout", "activity"]), id: z.number().describe("Id de get_workout_history") }),
+      execute: async (input) => deleteLog(deps, input),
     }),
     log_activity: tool({
       description:
@@ -767,7 +1058,8 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         "El código rechaza ejercicios desconocidos, los que incumplen una lesión activa, el volumen semanal por encima " +
         "del máximo saludable y, antes de la duración mínima de la rutina activa, una rutina que no sea una variación " +
         "pequeña de ella; devuelve el detalle para que corrijas y vuelvas a guardar. Devuelve si es una rutina nueva " +
-        "(kind: new) o una variación de la activa (kind: variation), y su duración en semanas.",
+        "(kind: new) o una variación de la activa (kind: variation), su duración en semanas y `warnings`: lo que le falta o le " +
+        "sobra según la revisión del código, para que lo corrijas o lo expliques.",
       inputSchema: z.object({
         plan: z.object({
           days: z.array(
@@ -779,14 +1071,14 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
                   z.object({
                     exercise: z.string().describe("Nombre del catálogo"),
                     sets: z.number(),
-                    repMin: z.number(),
+                    repMin: z.number().describe("Repeticiones; segundos, si el ejercicio se mide en segundos"),
                     repMax: z.number(),
                     rir: z.number().optional().describe("Repeticiones en reserva objetivo"),
                     notes: z.string().optional(),
                   }),
                 )
                 .optional(),
-              activity: z.object({ type: z.string(), durationMin: z.number(), intensity, patterns }).optional(),
+              activity: z.object({ type: z.string(), durationMin: z.number(), intensity, patterns, details: z.string().optional().describe("En qué consiste: ritmos, intervalos o asaltos, hasta 300 caracteres") }).optional(),
             }),
           ),
           progression: z.string().describe("Criterio de progresión, en palabras"),
@@ -796,6 +1088,8 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
             .describe("Sesiones por semana, de 1 a 14; obligatorio si algún día no tiene día de la semana (rotación)"),
           notes: z.string().optional(),
         }),
+        goal: z.enum(TRAINING_GOALS).describe(`Para qué es la rutina: ${listed(TRAINING_GOALS, TRAINING_GOAL_LABELS)}`),
+        availableEquipment,
         reason: z.string().describe("Motivo de la rutina o del cambio, en una frase"),
         durationWeeks: z
           .number()

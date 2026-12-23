@@ -9,6 +9,7 @@ import {
   cautionLabel,
   INTENSITY_LABELS,
   knownConcerns,
+  repsText,
   type RoutineConcern,
   type RoutineDay,
   type RoutinePlan,
@@ -76,7 +77,7 @@ function injuriesSection(all: Injury[], today: string): Section {
 const dayName = (day: RoutineDay) => (day.weekday === undefined ? day.name : `${day.name} (${DAY_ES[day.weekday]})`);
 
 const activityText = (activity: NonNullable<RoutineDay["activity"]>) =>
-  `${cautionLabel(activity.type, activity.caution)}, ${activity.durationMin} min, intensidad ${INTENSITY_LABELS[activity.intensity]}`;
+  `${cautionLabel(activity.type, activity.caution)}, ${activity.durationMin} min, intensidad ${INTENSITY_LABELS[activity.intensity]}${activity.details === undefined ? "" : ` (${activity.details})`}`;
 
 /** One line per day; an exercise with a caution carries its asterisk. */
 function dayLine(day: RoutineDay): string {
@@ -90,10 +91,9 @@ function draftSection(plan: RoutinePlan): Section {
   const lines = plan.days.flatMap((day) => [
     `${dayName(day)}:`,
     ...day.exercises.map((e) => {
-      const reps = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
       const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
       const notes = e.notes === undefined ? "" : ` (${e.notes})`;
-      return `- ${e.exercise}: ${e.sets} × ${reps} repeticiones${rir}${notes}`;
+      return `- ${e.exercise}: ${e.sets} × ${repsText(e)}${rir}${notes}`;
     }),
     ...(day.activity === undefined ? [] : [`- ${activityText(day.activity)}`]),
   ]);

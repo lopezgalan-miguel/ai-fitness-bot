@@ -16,7 +16,8 @@ import type { CoreConfig } from "./config.ts";
 import { loadCriteria, type Criteria, type CriteriaLoad } from "./domain/criteria.ts";
 import { FOOD_RULES } from "./domain/food-rules.ts";
 import { loadFoodsSeed } from "./domain/foods.ts";
-import { loadExercisesSeed } from "./domain/training.ts";
+import { loadExercisesSeed, mergeCatalog } from "./domain/training.ts";
+import { BASE_EXERCISES } from "./domain/base-exercises.ts";
 import { createLookup } from "./foods/lookup.ts";
 import { createOffClient } from "./foods/off.ts";
 import { createBraveSearchSource } from "./web/brave.ts";
@@ -133,8 +134,9 @@ export function createCoach(opts: {
   // The author's exercise catalog, the same way: exercises the trainer added by chat are kept.
   const exercises = new ExercisesRepo(db, userId);
   const exercisesSeed = loadExercisesSeed(configFile("exercises.seed.json"));
+  // The bot's own catalog goes under the list, so there is always one, also without the file.
+  exercises.upsertSeed(mergeCatalog(BASE_EXERCISES, exercisesSeed.ok ? exercisesSeed.exercises : []));
   if (exercisesSeed.ok) {
-    exercises.upsertSeed(exercisesSeed.exercises);
     logger.info("exercises_seed_loaded", { exercises: exercisesSeed.exercises.length });
   } else {
     logger.warn("exercises_seed_unavailable", { reason: exercisesSeed.reason, detail: exercisesSeed.detail });

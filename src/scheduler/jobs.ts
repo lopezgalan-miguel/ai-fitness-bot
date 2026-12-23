@@ -6,7 +6,7 @@ import { mealAverages, plannedSessions, weekRange, type CheckinWeek } from "../d
 import { localIsoDate } from "../domain/dates.ts";
 import { DAY_ES } from "../domain/profile-form.ts";
 import { weekdayOf } from "../domain/schedule.ts";
-import { sessionForToday } from "../domain/training.ts";
+import { sessionForToday, trainedDays } from "../domain/training.ts";
 import type { MealsRepo } from "../storage/repos/meals-repo.ts";
 import type { PlansRepo } from "../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
@@ -78,7 +78,7 @@ function weekOf(deps: JobDeps, date: string, now: Date): CheckinWeek {
   const targets = (deps.plans.getActive("diet")?.content as StoredDietPlan | undefined)?.targets;
   return {
     ...range,
-    strengthSessions: deps.workouts.sessions({ fromDate: range.from }).filter(within).length,
+    strengthSessions: trainedDays(deps.workouts.sessions({ fromDate: range.from }).filter(within)),
     activities: deps.workouts.activities({ fromDate: range.from }).filter(within).length,
     plannedSessions:
       routine === null || startedOn === null ? null : plannedSessions((routine.content as StoredRoutinePlan).plan, startedOn, range),

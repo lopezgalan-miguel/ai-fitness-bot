@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { exerciseKey, type Equipment, type Exercise, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
+import { exerciseKey, type Equipment, type Exercise, type Fixture, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
 
 export type ExerciseOrigin = "seed" | "user";
 export type StoredExercise = Exercise & { id: number; origin: ExerciseOrigin };
@@ -12,10 +12,28 @@ const toExercise = (row: Record<string, unknown>): StoredExercise => ({
   secondaryGroups: JSON.parse(String(row.secondary_groups)) as MuscleGroup[],
   patterns: JSON.parse(String(row.patterns)) as MovementPattern[],
   ...(row.equipment === null || row.equipment === undefined ? {} : { equipment: String(row.equipment) as Equipment }),
+  ...(row.needs === null || row.needs === undefined ? {} : { needs: JSON.parse(String(row.needs)) as Fixture[] }),
+  ...(row.measure === null || row.measure === undefined ? {} : { measure: String(row.measure) as "reps" | "seconds" }),
+  ...(Number(row.explosive ?? 0) === 1 ? { explosive: true } : {}),
+  ...(row.family === null || row.family === undefined ? {} : { family: String(row.family) }),
+  ...(row.level === null || row.level === undefined ? {} : { level: Number(row.level) }),
   origin: String(row.origin) as ExerciseOrigin,
 });
 
+/** The optional columns, in the order of the INSERT statements. */
+const optionalColumns = (e: Exercise) => [
+  e.equipment ?? null,
+  e.needs === undefined ? null : JSON.stringify(e.needs),
+  e.measure ?? null,
+  e.explosive === true ? 1 : 0,
+  e.family ?? null,
+  e.level ?? null,
+];
+
 const keysOf = (exercise: Exercise) => [exercise.name, ...exercise.aliases].map(exerciseKey);
+
+/** «sentadillas» → «sentadilla»: enough to find a word inside a name. Short words stay. */
+const singular = (word: string) => (word.length > 4 ? word.replace(/(?<=[^aeiou])es$|s$/, "") : word);
 
 const MAX_CANDIDATES = 5;
 
@@ -32,11 +50,12 @@ export class ExercisesRepo {
   /** Loads the author's list. Exercises the user added (origin user) are kept as they are. */
   upsertSeed(exercises: Exercise[], now: Date = new Date()): void {
     const statement = this.db.prepare(
-      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
        ON CONFLICT (user_id, name_key) DO UPDATE SET
          name = excluded.name, aliases = excluded.aliases, muscle_group = excluded.muscle_group,
          secondary_groups = excluded.secondary_groups, patterns = excluded.patterns, equipment = excluded.equipment,
+         needs = excluded.needs, measure = excluded.measure, explosive = excluded.explosive, family = excluded.family, level = excluded.level,
          updated_at = excluded.updated_at
        WHERE exercises.origin = 'seed'`,
     );
@@ -51,7 +70,7 @@ export class ExercisesRepo {
           exercise.muscleGroup,
           JSON.stringify(exercise.secondaryGroups),
           JSON.stringify(exercise.patterns),
-          exercise.equipment ?? null,
+          ...optionalColumns(exercise),
           now.toISOString(),
         );
       }
@@ -69,8 +88,8 @@ export class ExercisesRepo {
     if (clash !== undefined) throw new Error(`Ya existe un ejercicio con ese nombre o alias: ${clash}`);
     const result = this.db
       .prepare(
-        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
+        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
       )
       .run(
         this.userId,
@@ -80,7 +99,7 @@ export class ExercisesRepo {
         exercise.muscleGroup,
         JSON.stringify(exercise.secondaryGroups),
         JSON.stringify(exercise.patterns),
-        exercise.equipment ?? null,
+        ...optionalColumns(exercise),
         now.toISOString(),
       );
     return this.get(Number(result.lastInsertRowid)) as StoredExercise;
@@ -106,10 +125,19 @@ export class ExercisesRepo {
     return this.db.prepare("SELECT * FROM exercises WHERE user_id = ? ORDER BY id").all(this.userId).map(toExercise);
   }
 
+  /** The next variants of its family, from the closest level up. */
+  harderVariants(exercise: Exercise): StoredExercise[] {
+    const { family, level } = exercise;
+    if (family === undefined || level === undefined) return [];
+    return this.all()
+      .filter((e) => e.family === family && e.level !== undefined && e.level > level)
+      .sort((a, b) => a.level! - b.level!);
+  }
+
   /** `exact`: name or alias with the same key. `candidates`: others whose name or an alias contains every word (at most 5). */
   search(query: string): { exact: StoredExercise | null; candidates: StoredExercise[] } {
     const exact = this.byKey(query);
-    const words = exerciseKey(query).split(" ").filter((word) => word !== "");
+    const words = exerciseKey(query).split(" ").filter((word) => word !== "").map(singular);
     const candidates =
       words.length === 0
         ? []
