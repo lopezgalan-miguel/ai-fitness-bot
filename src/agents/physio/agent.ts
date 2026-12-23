@@ -14,6 +14,7 @@ import {
   type RoutineDay,
   type RoutinePlan,
 } from "../../domain/training.ts";
+import { methodDetails } from "../../domain/training-methods.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { systemMessages } from "../shared/model.ts";
@@ -93,7 +94,8 @@ function draftSection(plan: RoutinePlan): Section {
     ...day.exercises.map((e) => {
       const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
       const notes = e.notes === undefined ? "" : ` (${e.notes})`;
-      return `- ${e.exercise}: ${e.sets} × ${repsText(e)}${rir}${notes}`;
+      const how = methodDetails(e, day.exercises).map((text) => `, ${text}`).join("");
+      return `- ${e.exercise}: ${e.sets} × ${repsText(e)}${rir}${how}${notes}`;
     }),
     ...(day.activity === undefined ? [] : [`- ${activityText(day.activity)}`]),
   ]);

@@ -68,10 +68,23 @@ describe("the base catalog", () => {
     for (const group of MUSCLE_GROUPS) {
       // Without any load, arms and forearms only work along with push and pull.
       if (material.length === 0 && (group === "biceps" || group === "forearms")) continue;
-      expect(doable.filter((e) => e.muscleGroup === group).length, group).toBeGreaterThanOrEqual(2);
+      expect(doable.filter((e) => e.muscleGroup === group && e.kind === undefined).length, group).toBeGreaterThanOrEqual(2);
     }
     if (material.length === 0) return;
     // And the material itself is worth having.
     expect(doable.filter((e) => e.equipment === material[0]).length).toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe("flexibility in the base catalog", () => {
+  const flexible = BASE_EXERCISES.filter((e) => e.kind !== undefined);
+  it("covers the large joints without material, and no strength exercise is among them", () => {
+    const free = flexible.filter((e) => missingMaterial(e, []).length === 0);
+    for (const kind of ["mobility", "stretch"] as const) expect(free.filter((e) => e.kind === kind).length).toBeGreaterThanOrEqual(12);
+    for (const group of ["chest", "back", "shoulders", "glutes", "quads", "hamstrings", "calves", "adductors", "neck"] as const) {
+      expect(free.some((e) => e.kind === "stretch" && e.muscleGroup === group), group).toBe(true);
+    }
+    expect(names(BASE_EXERCISES.filter((e) => /^estiramiento/i.test(e.name) && e.kind !== "stretch"))).toEqual([]);
+    expect(names(flexible.filter((e) => e.kind === "stretch" && e.measure !== "seconds"))).toEqual([]);
   });
 });

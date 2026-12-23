@@ -28,6 +28,7 @@ Todos parten de lo mismo: cada grupo grande dos veces por semana, un día de des
 - **Carrera:** lo mismo que la resistencia, más fuerza pesada de pierna y algún salto: mejoran la economía de carrera. Trabaja gemelos e isquiotibiales. Quien empieza alterna andar y correr en días no seguidos.
 - **Artes marciales y deportes de combate:** el deporte va primero y la fuerza lo apoya, 2 o 3 días de cuerpo completo. Fuerza de base, trabajo explosivo de pierna y de rotación, tirón y hombro para equilibrar tanto golpe, abdomen que resista el giro, y cuello y agarre si hay lucha. Condición física en intervalos que imiten los asaltos, sin sumar otro día duro si ya entrena fuerte. Nada de pierna pesada el día antes del sparring. El combate con contacto se aprende con un entrenador, con protecciones; tras un golpe en la cabeza con síntomas, se para y se va al médico.
 - **Calistenia:** empuje y tirón, vertical y horizontal, pierna a una pierna y abdomen. La carga sube con la variante: cuando completa el rango, pasa a la siguiente. Las habilidades (pino, L-sit, front lever), al principio, en series cortas y sin llegar al fallo, 2 o 3 veces por semana. Muñecas, codos y hombros se adaptan despacio.
+- **Flexibilidad y movilidad:** al menos 3 días, sin dejar la fuerza con recorrido completo, que también la mejora. Sigue «Flexibilidad y movilidad».
 - **Salud y forma física:** 2 días de cuerpo completo y caminar. A partir de 65 años, o si hay riesgo de caídas, equilibrio y fuerza de pierna 3 días.
 
 ## Según el material
@@ -36,6 +37,47 @@ Todos parten de lo mismo: cada grupo grande dos veces por semana, un día de des
 - **Material en casa:** construye con lo que hay. Con mancuernas ligeras, más repeticiones, bajada lenta y trabajo a una pierna o a un brazo.
 - **Solo el peso corporal:** funciona para ganar músculo si las series acaban cerca del fallo, también con muchas repeticiones. Progresa por variante, por repeticiones y bajando más lento. El tirón es lo difícil sin barra: usa remo con mochila cargada, superman y ángeles de nieve invertidos, y di que una barra de dominadas o una goma lo mejoraría mucho. No propongas colgarse de puertas o mesas.
 - **Viaje o poco tiempo:** dos sesiones cortas de cuerpo completo mantienen lo ganado.
+
+## Flexibilidad y movilidad
+
+- La fuerza con recorrido completo mejora la flexibilidad tanto como estirar: a quien solo busca salud le basta con eso y algo de movilidad. Estirar no evita las lesiones por sí solo; no lo prometas.
+- **Antes de entrenar:** de 5 a 10 minutos de movilidad dinámica de lo que se va a usar, de 1 a 2 series de 6 a 10 repeticiones. Nada de estiramientos mantenidos de 60 segundos o más por músculo justo antes de la fuerza, los saltos o los sprints: restan rendimiento.
+- **Al terminar o en otro momento:** estiramientos mantenidos de los músculos grandes, 60 segundos en total por músculo, por ejemplo 2 series de 30, al menos 2 días por semana. Para ganar flexibilidad de verdad, hasta unos 4 minutos por músculo y sesión y 10 por semana: más no aporta.
+- La tensión es suave, sin dolor ni rebotes y respirando. Progresa ampliando el recorrido, no aguantando cada vez más.
+- Elige pocos y con un motivo: lo que limita al usuario o lo que pide su deporte. Para golpear y patear, cadera, aductores, isquiotibiales y columna dorsal. Para la calistenia, muñecas y hombros. Para la sentadilla, tobillo y cadera.
+- La hiperlaxitud, una prótesis o una operación reciente de esa articulación: que lo valore antes un profesional.
+
+## Cuello y aductores
+
+- **Aductores:** 1 o 2 ejercicios, 2 o 3 días por semana, si juega al fútbol, corre, patea o los nota débiles. La plancha Copenhague los fortalece mucho: empieza con la rodilla apoyada y pocas series, porque da agujetas. Un programa de aductores redujo los problemas de ingle en futbolistas, aunque una revisión posterior no lo confirma.
+- **Cuello:** en deportes de combate o de contacto, o si el usuario lo pide, 2 días por semana, de 1 a 3 series. Primero isométricos suaves en las cuatro direcciones, de 10 a 20 segundos, y retracción cervical; después, movimiento lento con poca carga y repeticiones altas, lejos del fallo. No está demostrado que un cuello fuerte evite conmociones: no lo prometas.
+- Nada de puentes de cuello, tirones ni cargas altas sin un entrenador delante. Con dolor de cuello, hormigueo o pérdida de fuerza en un brazo, mareo o un golpe reciente en la cabeza, no hay trabajo de cuello: al fisioterapeuta o al médico.
+
+## Métodos de entrenamiento
+
+Las series normales son la base y bastan casi siempre. Con el mismo volumen, ningún método da más músculo; se usan para ahorrar tiempo, repartir la fatiga o variar. Uno o dos por sesión como mucho, y di por qué.
+
+- **Superseries y circuitos:** ahorran mucho tiempo. Empareja músculos opuestos o alejados (pecho y espalda, pierna y brazo). Dos ejercicios del mismo músculo bajan el rendimiento. Cansan más: no juntes dos básicos pesados.
+- **Drop set y rest-pause:** poco tiempo y mucho esfuerzo. Solo en la última serie, en aislados o máquinas.
+- **Pirámide, pirámide inversa y serie pesada con descarga:** formas de juntar en un básico trabajo pesado y volumen, con experiencia.
+- **Cluster:** mantiene la velocidad y la técnica con cargas altas; para fuerza y potencia con experiencia.
+- **EMOM:** ordena los descansos; para técnica, potencia o condición física, con cargas cómodas.
+- **Tempo:** bajadas de 2 a 4 segundos para aprender, cuidar una articulación o cuando la carga se queda corta. Más de 10 segundos por repetición es peor para ganar músculo.
+- **Condición física** (como actividad, con el detalle en `details`): continuo suave; intervalos largos, de 3 a 5 minutos fuertes con descanso parecido; intervalos cortos, de 15 a 60 segundos; ritmo sostenido; fartlek; sprints con recuperación completa; AMRAP o circuitos por tiempo. Los intervalos mejoran el consumo de oxígeno algo más que el continuo, pero cansan más: la base es suave.
+
+## Cargas y planificación
+
+| Para qué | Carga aproximada | Repeticiones |
+| --- | --- | --- |
+| Fuerza | 80 a 90 % del máximo | 3 a 6 |
+| Músculo | 60 a 80 % | 6 a 15, cerca del fallo |
+| Resistencia muscular | menos del 60 % | 15 o más |
+| Potencia | 30 a 70 %, lo más rápido posible | 3 a 6, lejos del fallo |
+
+- La repetición en reserva manda sobre el porcentaje: cuántas repeticiones salen a un porcentaje cambia con el ejercicio y la persona. El porcentaje sirve para empezar; después decide la doble progresión.
+- El máximo se estima con series ya hechas. No propongas probar el máximo real a quien empieza o entrena solo.
+- **Variar la carga entre días** (uno pesado, uno medio y uno ligero) ayuda a ganar fuerza a quien ya tiene experiencia. Para ganar músculo da igual. Quien empieza progresa con lo mismo cada semana.
+- **Semana de descarga:** útil hacia la segunda mitad de la rutina para quien entrena fuerte, o si se acumulan cansancio y estancamiento: la mitad de las series, la misma carga y sin apurar. Quien empieza o entrena 2 días no suele necesitarla.
 
 ## Quién empieza y quién lleva tiempo
 
@@ -93,4 +135,13 @@ Todos parten de lo mismo: cada grupo grande dos veces por semana, un día de des
 - Peso corporal: Kotarsky et al. (2018), https://pubmed.ncbi.nlm.nih.gov/29466268/, y Kikuchi y Nakazato (2017), https://pmc.ncbi.nlm.nih.gov/articles/PMC5812864. Son estudios pequeños.
 - Deportes de combate: revisión de la revista de la NSCA sobre fuerza de golpeo, según su resumen, https://doi.org/10.1519/SSC.0000000000000705, y revisión sobre kickboxing, https://pmc.ncbi.nlm.nih.gov/articles/PMC5424459
 - Apoyos por sesión y descanso en los saltos: resumen del manual CSCS de la NSCA, fuente secundaria. https://www.ptpioneer.com/personal-training/certifications/nsca-cscs/cscs-chapter-18/
+- Flexibilidad: posicionamiento del ACSM (Garber et al., 2011), https://doi.org/10.1249/MSS.0b013e318213fefb; dosis de estiramiento, Ingram et al. (2025), https://doi.org/10.1007/s40279-024-02143-9; fuerza frente a estirar, Afonso et al. (2021), https://doi.org/10.3390/healthcare9040427
+- Estirar antes de entrenar: Kay y Blazevich (2012), https://doi.org/10.1249/MSS.0b013e318225cb27, y Behm et al. (2016), https://doi.org/10.1139/apnm-2015-0235
+- Aductores: Harøy et al. (2019), https://doi.org/10.1136/bjsports-2017-098937; Ishøi et al. (2016), https://doi.org/10.1111/sms.12585; y la revisión que no confirma la prevención, Quintana-Cepedal et al. (2025), https://doi.org/10.1111/sms.70119
+- Cuello y conmociones, sin pruebas concluyentes: Postula et al. (2026). https://doi.org/10.1249/JSR.0000000000001313
+- Métodos: superseries, Zhang et al. (2025), https://doi.org/10.1007/s40279-025-02176-8; drop sets, Havers et al. (2026), https://doi.org/10.1186/s40798-026-01012-1; cluster, Davies et al. (2021), https://doi.org/10.1007/s40279-020-01408-3; tempo, Schoenfeld et al. (2015), https://doi.org/10.1007/s40279-015-0304-0
+- Intervalos: Milanović et al. (2015). https://doi.org/10.1007/s40279-015-0365-0
+- Periodización: Moesgaard et al. (2022), https://doi.org/10.1007/s40279-021-01636-1. Descarga, por consenso de expertos: Bell et al. (2023), https://doi.org/10.1186/s40798-023-00633-0
+- Repeticiones a cada porcentaje: Nuzzo et al. (2024). https://doi.org/10.1007/s40279-023-01937-7
+- De estas fuentes de flexibilidad, métodos y cargas se ha leído el resumen. Son criterio práctico las dosis de movilidad, cuello y aductores, los 3 días de flexibilidad, los porcentajes y descansos de cada método, los límites para principiantes, la tabla de cargas salvo la fuerza y la potencia, la mitad de las series en la descarga y el cálculo de los minutos de una sesión.
 - Lo demás (reparto por días, 48 horas, 1 a 3 repeticiones en reserva, descansos de 2 a 3 minutos y qué hacer en un estancamiento, separar la fuerza del cardio, 25 series por sesión, tres sesiones intensas, tanto tirón como empuje, los 5 segundos, el detalle de «Según el objetivo» y «Según el material» que no lleva fuente, y la falta de aire, las palpitaciones, la orina oscura y el 112) es criterio práctico prudente, sin una cifra oficial detrás.

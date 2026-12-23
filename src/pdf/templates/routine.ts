@@ -4,6 +4,7 @@ import { localIsoDate } from "../../domain/dates.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import {
   cautionLabel,
+  EXERCISE_KIND_LABELS,
   hasCautions,
   INTENSITY_LABELS,
   MUSCLE_GROUP_LABELS,
@@ -12,6 +13,7 @@ import {
   TRAINING_GOAL_LABELS,
   type RoutineDay,
 } from "../../domain/training.ts";
+import { methodDetails, methodNotes } from "../../domain/training-methods.ts";
 import type { StoredPlan } from "../../storage/repos/plans-repo.ts";
 import {
   capitalize,
@@ -47,7 +49,7 @@ function dayRows(day: RoutineDay): PdfRow[] {
         cautionLabel(e.exercise, e.caution),
         `${e.sets} × ${repsText(e, true)}`,
         e.rir === undefined ? DASH : formatNumber(e.rir, 1),
-        withCaution(e.notes ?? "", e.caution),
+        withCaution([...(e.kind === undefined ? [] : [EXERCISE_KIND_LABELS[e.kind]]), ...methodDetails(e, day.exercises), ...(e.notes === undefined || e.notes === "" ? [] : [e.notes])].map((text, i) => (i === 0 ? capitalize(text) : text)).join(". "), e.caution),
       ],
     };
     return e.caution === undefined ? row : { ...row, style: "caution" };
@@ -113,10 +115,20 @@ export function buildRoutineDocument(data: RoutinePdfData): PdfDocumentModel {
 
   // The routine's general notes (warm-up and the like) go first: read before the sessions, and
   // never a short section left alone on the last page.
+  const methods = methodNotes(plan.days.flatMap((day) => day.exercises));
   const sections: PdfSection[] = [
     ...(plan.notes === undefined ? [] : [{ title: "Notas", blocks: [{ kind: "paragraph" as const, text: plan.notes }] }]),
     { title: "Sesiones", blocks: [...health, ...days] },
-    { title: "Progresión", blocks: [{ kind: "paragraph", text: plan.progression }] },
+    ...(methods.length === 0 ? [] : [{ title: "Cómo se hacen", blocks: methods.map((text) => ({ kind: "paragraph" as const, text })) }]),
+    {
+      title: "Progresión",
+      blocks: [
+        { kind: "paragraph", text: plan.progression },
+        ...(plan.deloadWeek === undefined
+          ? []
+          : [{ kind: "paragraph" as const, text: `Semana ${plan.deloadWeek}, de descarga: la mitad de las series, con la misma carga y sin apurar.` }]),
+      ],
+    },
   ];
   if (sets.length > 0) {
     sections.push({
@@ -130,7 +142,7 @@ export function buildRoutineDocument(data: RoutinePdfData): PdfDocumentModel {
           ],
           rows: sets,
         },
-        { kind: "paragraph", style: "muted", text: "Calculadas por código: solo cuenta el grupo principal de cada ejercicio." },
+        { kind: "paragraph", style: "muted", text: "Calculadas por código: solo cuenta el grupo principal de cada ejercicio de fuerza." },
       ],
     });
   }

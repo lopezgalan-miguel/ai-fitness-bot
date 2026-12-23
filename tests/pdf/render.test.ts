@@ -43,7 +43,7 @@ describe("renderPdf", () => {
 
   it("never leaves a section's closing note alone on a page: it goes with the block it closes", async () => {
     const pages = pdfPageTexts(await routine()).map(compact);
-    const note = compact("Calculadas por código: solo cuenta el grupo principal de cada ejercicio.");
+    const note = compact("Calculadas por código: solo cuenta el grupo principal de cada ejercicio de fuerza.");
     const page = pages.find((p) => p.includes(note));
     expect(page).toBeDefined();
     expect(page).toContain(compact("Cuádriceps"));

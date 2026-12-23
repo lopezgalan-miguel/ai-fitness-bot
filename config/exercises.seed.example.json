@@ -10,7 +10,8 @@
     "needs": "Qué más necesita, de _soportes (opcional).",
     "measure": "\"seconds\" si se mide en segundos, como una plancha (opcional; sin él, repeticiones).",
     "explosive": "true si se hace a la máxima velocidad, como un salto (opcional).",
-    "family": "Variantes de un mismo movimiento, con level de 1 (la más fácil) en adelante: al completar el rango sin carga se propone la siguiente (opcional)."
+    "family": "Variantes de un mismo movimiento, con level de 1 (la más fácil) en adelante: al completar el rango sin carga se propone la siguiente (opcional).",
+    "kind": "\"mobility\" si es de movilidad o \"stretch\" si es un estiramiento mantenido (opcional; sin él, fuerza). No cuentan como series de su grupo."
   },
   "_material": {
     "barbell": "barra",
@@ -38,7 +39,9 @@
     "glutes": "glúteos",
     "quads": "cuádriceps",
     "hamstrings": "isquiotibiales",
-    "calves": "gemelos"
+    "calves": "gemelos",
+    "adductors": "aductores",
+    "neck": "cuello"
   },
   "_patrones": {
     "axial_load": "carga axial sobre la columna",

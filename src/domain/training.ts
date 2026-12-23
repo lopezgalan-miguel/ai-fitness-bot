@@ -4,6 +4,7 @@ import type { Range } from "./criteria.ts";
 import { localIsoDate } from "./dates.ts";
 import { foodKey } from "./foods.ts";
 import { WEEKDAYS, type Weekday } from "./profile.ts";
+import { METHODS } from "./training-methods.ts";
 
 export type { Weekday };
 
@@ -19,6 +20,8 @@ export const MUSCLE_GROUPS = [
   "quads",
   "hamstrings",
   "calves",
+  "adductors",
+  "neck",
 ] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
@@ -34,9 +37,13 @@ export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
   quads: "cuádriceps",
   hamstrings: "isquiotibiales",
   calves: "gemelos",
+  adductors: "aductores",
+  neck: "cuello",
 };
 
-const LOWER_BODY: readonly MuscleGroup[] = ["glutes", "quads", "hamstrings", "calves"];
+const LOWER_BODY: readonly MuscleGroup[] = ["glutes", "quads", "hamstrings", "calves", "adductors"];
+/** Small groups nobody needs to train every week: a few sets are not «low volume». */
+const OPTIONAL_GROUPS: readonly MuscleGroup[] = ["adductors", "neck"];
 
 /** Lower body groups take the larger load increment. */
 export function isLowerBody(group: MuscleGroup): boolean {
@@ -129,6 +136,7 @@ export const TRAINING_GOALS = [
   "running",
   "martial_arts",
   "calisthenics",
+  "flexibility",
 ] as const;
 export type TrainingGoal = (typeof TRAINING_GOALS)[number];
 export const TRAINING_GOAL_LABELS: Record<TrainingGoal, string> = {
@@ -141,7 +149,13 @@ export const TRAINING_GOAL_LABELS: Record<TrainingGoal, string> = {
   running: "carrera",
   martial_arts: "artes marciales y deportes de combate",
   calisthenics: "calistenia",
+  flexibility: "flexibilidad y movilidad",
 };
+
+/** What is not strength. It never counts as sets of its muscle group, which says where it is felt. */
+export const EXERCISE_KINDS = ["mobility", "stretch"] as const;
+export type ExerciseKind = (typeof EXERCISE_KINDS)[number];
+export const EXERCISE_KIND_LABELS: Record<ExerciseKind, string> = { mobility: "movilidad", stretch: "estiramiento" };
 
 const name = z.string().trim().min(1).max(80);
 
@@ -164,6 +178,8 @@ export const exerciseSchema = z
     /** Optional: variants of one movement, from the easiest (level 1) up, to progress without load. */
     family: z.string().trim().min(1).max(40).optional(),
     level: z.number().int().min(1).max(10).optional(),
+    /** Optional: mobility (moving through the range) or a held stretch. Without it, strength. */
+    kind: z.enum(EXERCISE_KINDS).optional(),
   })
   .strict();
 export type Exercise = z.infer<typeof exerciseSchema>;
@@ -237,6 +253,21 @@ const routineExerciseSchema = z
     caution: caution.optional(),
     /** Written by the code from the catalog: repMin and repMax are then seconds. */
     unit: z.literal("seconds").optional(),
+    /** Written by the code from the catalog: mobility or stretching, not strength. */
+    kind: z.enum(EXERCISE_KINDS).optional(),
+    /** How the sets are done, when they are not straight sets. */
+    method: z.enum(METHODS).optional(),
+    /** The same letter for exercises done one after another: two are a superset, more a circuit. */
+    superset: z.string().regex(/^[A-F]$/, "una letra de la A a la F").optional(),
+    restSec: z.number().int().min(0).max(600).optional(),
+    /** Seconds down, paused and up («3-1-1»); X is as fast as possible. */
+    tempo: z.string().regex(/^\d{1,2}-\d{1,2}-(\d{1,2}|X)$/, "como 3-1-1 o 3-1-X").optional(),
+    /** Starting load as a percentage of the maximum. */
+    loadPct: z.number().int().min(30).max(100).optional(),
+    /** The user's own maximum, when they say it. */
+    oneRepMaxKg: z.number().positive().max(500).optional(),
+    /** Written by the code from loadPct and the maximum. */
+    loadKg: z.number().min(0).max(500).optional(),
   })
   .strict()
   .refine((e) => e.repMin <= e.repMax, { message: "repMin no puede superar repMax", path: ["repMax"] });
@@ -258,12 +289,21 @@ const routineDaySchema = z
   .object({
     name: z.string().trim().min(1).max(60),
     weekday: z.enum(WEEKDAYS).optional(),
-    exercises: z.array(routineExerciseSchema).max(15).default([]),
+    exercises: z.array(routineExerciseSchema).max(20).default([]),
     /** A session that is not sets and reps, such as martial arts or cardio. */
     activity: activitySchema.optional(),
   })
   .strict()
-  .refine((d) => d.exercises.length > 0 || d.activity !== undefined, "Cada día necesita al menos un ejercicio o una actividad");
+  .refine((d) => d.exercises.length > 0 || d.activity !== undefined, "Cada día necesita al menos un ejercicio o una actividad")
+  .superRefine(({ exercises }, ctx) => {
+    for (const letter of new Set(exercises.flatMap((e) => e.superset ?? []))) {
+      const at = exercises.flatMap((e, i) => (e.superset === letter ? [i] : []));
+      const together = at.length > 1 && at.at(-1)! - at[0]! === at.length - 1;
+      if (!together || new Set(at.map((i) => exercises[i]!.sets)).size > 1) {
+        ctx.addIssue({ code: "custom", path: ["exercises", at[0]!, "superset"], message: `La superserie ${letter} necesita al menos dos ejercicios seguidos y con las mismas series` });
+      }
+    }
+  });
 
 /** A training routine: the content of a `training` plan. */
 export const routinePlanSchema = z
@@ -276,6 +316,8 @@ export const routinePlanSchema = z
      * volume can be counted. Ignored when every day has its weekday (each day counts once).
      */
     sessionsPerWeek: z.number().int().min(1).max(14).optional(),
+    /** Optional: the easy week of the routine, with half the sets. */
+    deloadWeek: z.number().int().min(2).max(52).optional(),
     notes: z.string().trim().max(500).optional(),
   })
   .strict()
@@ -396,7 +438,7 @@ export function weeklyFactor(plan: RoutinePlan): number {
 }
 
 /**
- * Weekly sets by main muscle group, and the names that are not in the catalog (each once). In
+ * Weekly sets of strength by main muscle group, and the names that are not in the catalog (each once). In
  * rotation, each day's sets are scaled by sessions per week over the days of the routine, to 0.1.
  */
 export function weeklySets(plan: RoutinePlan, catalog: (name: string) => Exercise | null): { sets: MuscleGroupSets; unknown: string[] } {
@@ -409,6 +451,7 @@ export function weeklySets(plan: RoutinePlan, catalog: (name: string) => Exercis
         if (!unknown.some((n) => exerciseKey(n) === exerciseKey(entry.exercise))) unknown.push(entry.exercise);
         continue;
       }
+      if (exercise.kind !== undefined) continue;
       raw[exercise.muscleGroup] = (raw[exercise.muscleGroup] ?? 0) + entry.sets;
     }
   }
@@ -430,7 +473,7 @@ export function checkVolume(sets: MuscleGroupSets, range: Range): { tooHigh: Gro
   for (const group of MUSCLE_GROUPS) {
     const value = sets[group] ?? 0;
     if (value > range.max) tooHigh.push({ group, sets: value });
-    else if (value > 0 && value < range.min) low.push({ group, sets: value });
+    else if (value > 0 && value < range.min && !OPTIONAL_GROUPS.includes(group)) low.push({ group, sets: value });
   }
   return { tooHigh, low };
 }
@@ -715,7 +758,7 @@ export function routineWeek(activatedAt: Date | string, today: Date, timezone: s
  * the same kind of day (exercises or an activity, and the same activity) and changes at most
  * `maxSwapsPerDay` exercises a day: the larger of the active exercises it drops and the new ones it
  * adds, by catalog key when a catalog is given. Sets, reps, RIR, notes, the progression text and an
- * activity's duration and intensity change freely.
+ * activity's duration and intensity change freely, and so do mobility and stretching.
  */
 export function variationIssues(
   active: RoutinePlan,
@@ -739,8 +782,10 @@ export function variationIssues(
     if (before.weekday !== after.weekday) issues.push(`${before.name}: cambia el día de la semana.`);
     const activity = (day: RoutineDay) => (day.activity === undefined ? null : exerciseKey(day.activity.type));
     if (activity(before) !== activity(after)) issues.push(`${before.name}: cambia el tipo de día o la actividad.`);
-    const was = new Set(before.exercises.map((e) => key(e.exercise)));
-    const is = new Set(after.exercises.map((e) => key(e.exercise)));
+    // Mobility and stretching come and go freely.
+    const strength = (day: RoutineDay) => day.exercises.filter((e) => e.kind === undefined);
+    const was = new Set(strength(before).map((e) => key(e.exercise)));
+    const is = new Set(strength(after).map((e) => key(e.exercise)));
     const changes = Math.max([...was].filter((k) => !is.has(k)).length, [...is].filter((k) => !was.has(k)).length);
     if (changes > maxSwapsPerDay) {
       issues.push(`${before.name}: cambia ${changes} ejercicios y el máximo es ${maxSwapsPerDay} por día.`);

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { exerciseKey, type Equipment, type Exercise, type Fixture, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
+import { exerciseKey, type Equipment, type Exercise, type ExerciseKind, type Fixture, type MovementPattern, type MuscleGroup } from "../../domain/training.ts";
 
 export type ExerciseOrigin = "seed" | "user";
 export type StoredExercise = Exercise & { id: number; origin: ExerciseOrigin };
@@ -17,6 +17,7 @@ const toExercise = (row: Record<string, unknown>): StoredExercise => ({
   ...(Number(row.explosive ?? 0) === 1 ? { explosive: true } : {}),
   ...(row.family === null || row.family === undefined ? {} : { family: String(row.family) }),
   ...(row.level === null || row.level === undefined ? {} : { level: Number(row.level) }),
+  ...(row.kind === null || row.kind === undefined ? {} : { kind: String(row.kind) as ExerciseKind }),
   origin: String(row.origin) as ExerciseOrigin,
 });
 
@@ -28,6 +29,7 @@ const optionalColumns = (e: Exercise) => [
   e.explosive === true ? 1 : 0,
   e.family ?? null,
   e.level ?? null,
+  e.kind ?? null,
 ];
 
 const keysOf = (exercise: Exercise) => [exercise.name, ...exercise.aliases].map(exerciseKey);
@@ -50,12 +52,12 @@ export class ExercisesRepo {
   /** Loads the author's list. Exercises the user added (origin user) are kept as they are. */
   upsertSeed(exercises: Exercise[], now: Date = new Date()): void {
     const statement = this.db.prepare(
-      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, origin, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
+      `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, kind, origin, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
        ON CONFLICT (user_id, name_key) DO UPDATE SET
          name = excluded.name, aliases = excluded.aliases, muscle_group = excluded.muscle_group,
          secondary_groups = excluded.secondary_groups, patterns = excluded.patterns, equipment = excluded.equipment,
-         needs = excluded.needs, measure = excluded.measure, explosive = excluded.explosive, family = excluded.family, level = excluded.level,
+         needs = excluded.needs, measure = excluded.measure, explosive = excluded.explosive, family = excluded.family, level = excluded.level, kind = excluded.kind,
          updated_at = excluded.updated_at
        WHERE exercises.origin = 'seed'`,
     );
@@ -88,8 +90,8 @@ export class ExercisesRepo {
     if (clash !== undefined) throw new Error(`Ya existe un ejercicio con ese nombre o alias: ${clash}`);
     const result = this.db
       .prepare(
-        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, origin, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
+        `INSERT INTO exercises (user_id, name, name_key, aliases, muscle_group, secondary_groups, patterns, equipment, needs, measure, explosive, family, level, kind, origin, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
       )
       .run(
         this.userId,
