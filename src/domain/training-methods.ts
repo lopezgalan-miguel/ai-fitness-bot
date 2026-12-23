@@ -68,3 +68,25 @@ export function methodNotes(entries: readonly Entry[]): string[] {
 
 /** Sets of the easy week: half, rounded up. */
 export const deloadSets = (sets: number) => Math.ceil(sets / 2);
+
+type Timed = Entry & { sets: number; repMin: number; repMax: number; unit?: "seconds" | undefined; kind?: string | undefined };
+/** Practical figures for the estimate: seconds per rep and between sets when the routine does not say, and the warm-up. */
+const REP_SEC = 4;
+const REST_SEC = 90;
+const FLEXIBILITY_REST_SEC = 10;
+const WARM_UP_MIN = 5;
+
+/** Roughly how long the exercises of a day take, in minutes: work, rests (one per round in a superset) and warm-up. */
+export function sessionMinutes(entries: readonly Timed[]): number {
+  if (entries.length === 0) return 0;
+  const seconds = entries.reduce((sum, e, i) => {
+    if (e.method === "emom") return sum + e.sets * 60;
+    const middle = (e.repMin + e.repMax) / 2;
+    const perRep = e.tempo === undefined ? REP_SEC : e.tempo.split("-").reduce((total, part) => total + (part === "X" ? 1 : Number(part)), 0);
+    const work = e.unit === "seconds" ? middle : middle * perRep;
+    const goesOn = e.superset !== undefined && entries[i + 1]?.superset === e.superset;
+    const rest = goesOn ? 0 : (e.restSec ?? (e.kind === undefined ? REST_SEC : FLEXIBILITY_REST_SEC));
+    return sum + e.sets * (work + rest);
+  }, 0);
+  return Math.round(seconds / 60) + WARM_UP_MIN;
+}

@@ -57,7 +57,7 @@ import {
   type TrainingGoal,
 } from "../../../domain/training.ts";
 import { bestOneRepMax, ESTIMATE_DAYS, loadForPct, loadForReps } from "../../../domain/loads.ts";
-import { METHOD_HOW, METHODS } from "../../../domain/training-methods.ts";
+import { METHOD_HOW, METHODS, sessionMinutes } from "../../../domain/training-methods.ts";
 import { routineWarnings } from "../../../domain/routine-rules.ts";
 import { weekdayOf } from "../../../domain/schedule.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
@@ -730,6 +730,8 @@ export type SaveRoutineResult =
       durationWeeks: number;
       /** The start of the series of a variation; null in a new routine. */
       startedOn: string | null;
+      /** Roughly how long each day of exercises takes. */
+      sessionMinutes: { day: string; minutes: number }[];
       /** The code's review of the routine: to fix or to explain. */
       warnings: string[];
     }
@@ -760,7 +762,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  */
 export function saveRoutine(
   deps: TrainerToolDeps,
-  input: { plan: unknown; reason: unknown; durationWeeks?: unknown; goal?: unknown; availableEquipment?: unknown },
+  input: { plan: unknown; reason: unknown; durationWeeks?: unknown; goal?: unknown; availableEquipment?: unknown; maxSessionMinutes?: unknown },
   hooks: TrainerToolHooks = {},
 ): SaveRoutineResult {
   const log = (result: SaveRoutineResult, reason?: string) => {
@@ -770,10 +772,10 @@ export function saveRoutine(
   const parsed = routinePlanSchema.safeParse(input.plan);
   if (!parsed.success) return log({ ok: false, error: `Rutina no válida. ${issuesOf(parsed.error)}` }, "invalid_input");
   const setup = z
-    .object({ goal: z.enum(TRAINING_GOALS).optional(), availableEquipment: z.array(z.enum(MATERIALS)).optional() })
-    .safeParse({ goal: input.goal, availableEquipment: input.availableEquipment });
+    .object({ goal: z.enum(TRAINING_GOALS).optional(), availableEquipment: z.array(z.enum(MATERIALS)).optional(), maxSessionMinutes: z.number().min(10).max(300).optional() })
+    .safeParse({ goal: input.goal, availableEquipment: input.availableEquipment, maxSessionMinutes: input.maxSessionMinutes });
   if (!setup.success) return log({ ok: false, error: `Rutina no válida. ${issuesOf(setup.error)}` }, "invalid_input");
-  const { goal, availableEquipment } = setup.data;
+  const { goal, availableEquipment, maxSessionMinutes } = setup.data;
   if (hasCautions(parsed.data)) {
     return log(
       {
@@ -936,7 +938,10 @@ export function saveRoutine(
       );
     }
     const { experience, trainingDays } = deps.profiles.get() ?? {};
+    const minutes = plan.days.filter((day) => day.exercises.length > 0).map((day) => ({ day: day.name, minutes: sessionMinutes(day.exercises) }));
+    const long = minutes.filter((day) => maxSessionMinutes !== undefined && day.minutes > maxSessionMinutes);
     const warnings = [
+      ...long.map(({ day, minutes: m }) => `${day} dura unos ${m} minutos y el usuario tiene ${maxSessionMinutes}: quita ejercicios o series, o usa superseries.`),
       ...routineWarnings(plan, catalog, { goal, experience, trainingDays, defaultSets: range.default }),
       ...(noMaximum.size === 0 ? [] : [`No hay registros recientes para calcular los kilos de ${[...noMaximum].join(", ")}: di que empiece con una carga cómoda.`]),
     ];
@@ -963,6 +968,7 @@ export function saveRoutine(
       lowVolume: volume.low.map((g) => ({ ...groupView(g), min: range.min })),
       volumeRange: { min: range.min, max: range.max },
       ...series,
+      sessionMinutes: minutes,
       warnings,
     });
   } catch (error) {
@@ -1179,6 +1185,7 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         }),
         goal: z.enum(TRAINING_GOALS).describe(`Para qué es la rutina: ${listed(TRAINING_GOALS, TRAINING_GOAL_LABELS)}`),
         availableEquipment,
+        maxSessionMinutes: z.number().optional().describe("Minutos que tiene el usuario por sesión, solo si lo dice"),
         reason: z.string().describe("Motivo de la rutina o del cambio, en una frase"),
         durationWeeks: z
           .number()

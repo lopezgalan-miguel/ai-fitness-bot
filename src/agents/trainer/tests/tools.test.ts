@@ -432,6 +432,7 @@ describe("save_plan (routine)", () => {
       kind: "new",
       durationWeeks: 7,
       startedOn: null,
+      sessionMinutes: expect.any(Array),
       warnings: expect.arrayContaining([expect.stringMatching(/Sin trabajo de/)]),
     });
     expect(deps.plans.get(1)).toMatchObject({

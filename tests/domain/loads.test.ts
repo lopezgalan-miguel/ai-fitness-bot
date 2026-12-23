@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bestOneRepMax, estimateOneRepMax, loadForPct, loadForReps, maxRepsAt } from "../../src/domain/loads.ts";
+import { sessionMinutes } from "../../src/domain/training-methods.ts";
 import { exerciseSchema, type Exercise } from "../../src/domain/training.ts";
 
 const make = (value: Partial<Exercise>) => exerciseSchema.parse({ name: "X", muscleGroup: "chest", equipment: "barbell", ...value });
@@ -32,5 +33,20 @@ describe("the load", () => {
   it("knows how many reps come out at a percentage", () => {
     expect(maxRepsAt(80)).toBe(7);
     expect(maxRepsAt(90)).toBe(3);
+  });
+});
+
+describe("how long a session takes", () => {
+  const entry = { sets: 3, repMin: 10, repMax: 10, restSec: 80 };
+  it("adds the work, the rests and the warm-up", () => {
+    // 3 × (40 s + 80 s) and five minutes to warm up.
+    expect(sessionMinutes([entry])).toBe(11);
+    expect(sessionMinutes([])).toBe(0);
+  });
+  it("rests once per round in a superset, and follows the tempo and the seconds", () => {
+    expect(sessionMinutes([{ ...entry, superset: "A" }, { ...entry, superset: "A" }])).toBe(13);
+    expect(sessionMinutes([{ ...entry, tempo: "4-1-3" }])).toBe(13);
+    expect(sessionMinutes([{ sets: 3, repMin: 40, repMax: 40, unit: "seconds", restSec: 80 }])).toBe(11);
+    expect(sessionMinutes([{ ...entry, method: "emom", sets: 10 }])).toBe(15);
   });
 });

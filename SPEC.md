@@ -403,6 +403,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 18. Métodos (`src/domain/training-methods.ts`): cada ejercicio puede llevar un método (pirámide, pirámide inversa, serie pesada y descarga, drop set, rest-pause, cluster o EMOM), una letra de superserie o circuito, descanso y tempo. `/entreno` y el PDF los explican. El código avisa si no cuadran con un principiante, con un levantamiento pesado o explosivo o con las repeticiones.
 19. Cargas (`src/domain/loads.ts`): el máximo se estima con la fórmula de Epley y las series de las últimas ocho semanas de 12 repeticiones o menos, contando las que quedan en reserva. Con `loadPct`, `save_plan` escribe los kilos de partida; el modelo no puede escribirlos. Después manda la doble progresión.
 20. Semana de descarga (`deloadWeek`), dentro de la duración: esa semana `/entreno` muestra la mitad de las series de fuerza.
+21. Duración de la sesión: `save_plan` estima los minutos de cada día (trabajo, descansos y calentamiento) y avisa si pasan de los que tiene el usuario (`maxSessionMinutes`).
 
 ### Revisión de la rutina por el fisioterapeuta
 

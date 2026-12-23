@@ -289,3 +289,13 @@ describe("supersets and the easy week", () => {
     expect(saveRoutine(deps, { plan: { ...plan, deloadWeek: 9 }, reason: "x" }).ok).toBe(false);
   });
 });
+
+describe("the time of a session", () => {
+  it("comes back by day, with a warning when it does not fit", () => {
+    const { deps } = setup();
+    const plan = one("Press banca", { sets: 6, restSec: 180 });
+    expect(saveRoutine(deps, { plan, reason: "x" })).toMatchObject({ ok: true, sessionMinutes: [{ day: "A", minutes: 27 }] });
+    const short = saveRoutine(deps, { plan, reason: "x", maxSessionMinutes: 20 });
+    expect(short).toMatchObject({ ok: true, warnings: expect.arrayContaining([expect.stringMatching(/A dura unos 27 minutos.*20/)]) });
+  });
+});
