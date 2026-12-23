@@ -558,7 +558,7 @@ Reglas para mantenerlo limpio:
 
 El `README.md` abre con este aviso, antes de la descripción técnica:
 
-> **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado para uso de su autor, con criterios redactados por una IA a partir de guías públicas y sin revisión de un profesional sanitario. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
+> **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado por y para su autor, dietista y entrenador personal, con criterios redactados con IA a partir de guías públicas. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
 
 El bot muestra una versión corta del mismo aviso con el primer mensaje que recibe en una instalación nueva, sea `/start` o cualquier otro.
 
