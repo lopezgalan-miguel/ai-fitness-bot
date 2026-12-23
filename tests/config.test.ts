@@ -43,7 +43,7 @@ describe("loadConfig", () => {
       braveSearchApiKey: null,
       offUserAgent: null,
       dailyCallLimit: 200,
-      maxTurnTokens: 1_500_000,
+      maxTurnTokens: 3_000_000,
       backupDir: "copias",
     });
   });

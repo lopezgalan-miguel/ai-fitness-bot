@@ -142,6 +142,8 @@ deploy/restore.sh copias/2026-01-15
 
 El script para el bot, pone la copia en su sitio y lo arranca. Lo que hubiera antes queda apartado en `data/antes-de-restaurar-<fecha>/`. Los archivos de la copia son del usuario del contenedor (UID 1000): si el tuyo es otro, ejecútalo con `sudo`.
 
+Los cambios que hagas a mano en `knowledge/persona.md` y los papeles de los agentes no van en la copia: esos archivos están en git.
+
 Las copias están en el mismo servidor, así que no te protegen si lo pierdes: llévate alguna fuera de vez en cuando. `/exportar` te envía todos tus datos en un JSON para consultarlos, pero el script no restaura desde él.
 
 ### Límites de gasto

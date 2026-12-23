@@ -1,6 +1,6 @@
 import type { Agent } from "./agents/manager/agent.ts";
-import { userFacingError } from "./agents/shared/errors.ts";
-import { SpendLimitError, type Spend } from "./agents/shared/spend.ts";
+import { spendLimitOf, userFacingError } from "./agents/shared/errors.ts";
+import type { Spend } from "./agents/shared/spend.ts";
 import { formatReply } from "./agents/shared/speakers.ts";
 import type { IncomingMessage, MessageHandler, OutgoingDocument, OutgoingMessage } from "./channels/channel.ts";
 import {
@@ -151,7 +151,11 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     return { documents, failed };
   }
 
-  async function managerTurn(text: string, prefix: string, force = false, onError?: string): Promise<OutgoingMessage> {
+  /** The active plans, to tell whether a turn that failed had already activated one. */
+  const activeIds = () => (["diet", "training"] as const).flatMap((type) => deps.plans.getActive(type)?.id ?? []);
+
+  async function managerTurn(text: string, prefix: string, force = false, onError?: (error: unknown) => string): Promise<OutgoingMessage> {
+    const activeBefore = activeIds();
     let reply: Awaited<ReturnType<Agent["runTurn"]>>;
     try {
       reply = await agent.runTurn(text);
@@ -160,11 +164,15 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         error: error instanceof Error ? error.name : typeof error,
         statusCode: (error as { statusCode?: number }).statusCode,
       });
-      if (onError !== undefined && error instanceof SpendLimitError) {
-        return { text: `${prefix}He guardado tu perfil. ${userFacingError(error)}`, ...keyboardAfterTurn(force) };
-      }
-      if (onError !== undefined) return { text: prefix + onError, ...keyboardAfterTurn(force) };
-      return { text: prefix + userFacingError(error) };
+      if (onError !== undefined) return { text: prefix + onError(error), ...keyboardAfterTurn(force) };
+      // The plan the user had just confirmed is active even if the turn failed afterwards.
+      const activated = activeIds().filter((id) => !activeBefore.includes(id));
+      if (activated.length === 0) return { text: prefix + userFacingError(error) };
+      const { documents, failed } = await plansPdfs(activated.map((id) => ({ id })), "activation");
+      return {
+        text: `${prefix}${userFacingError(error)}\n\nEl plan que has confirmado sí está activo.${failed.length === 0 ? "" : " Pídeme su PDF más tarde con /pdf."}`,
+        ...(documents.length === 0 ? {} : { documents }),
+      };
     }
     // A plan activated in the turn: its PDF goes with the reply. If it fails, the plan stays active.
     const { documents, failed } = await plansPdfs((reply.activatedPlanIds ?? []).map((id) => ({ id })), "activation");
@@ -370,10 +378,18 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       return { text: errors.length === 0 ? "El formulario no trae cambios: tu perfil sigue igual." : problems.trimEnd() };
     }
     if (fields.length > 0) profiles.save(mergeProfile(profiles.get(), patch));
-    // If the summary fails, the user must still know the form arrived, or they send it again.
-    const saved =
-      "He guardado tu perfil. No he podido preparar el resumen ahora mismo; no hace falta que lo reenvíes: " +
-      "escríbeme en un rato y seguimos.";
+    // If the summary fails, the user must still know the form arrived, or they send it again. It stays
+    // in the history: the injuries are nowhere else until the manager sends them to the physio.
+    const saved = (error: unknown) => {
+      const why =
+        spendLimitOf(error) === null
+          ? "No he podido preparar el resumen ahora mismo; no hace falta que lo reenvíes: escríbeme en un rato y seguimos."
+          : userFacingError(error);
+      const pending = injuries === undefined ? "" : " Las lesiones que me cuentas están apuntadas: se las pasaré al fisioterapeuta en cuanto sigamos.";
+      const text = `He guardado tu perfil.${pending} ${why}`;
+      remember(formReceived(injuries), text);
+      return text;
+    };
     return managerTurn(formReceived(injuries), problems, true, saved);
   }
 

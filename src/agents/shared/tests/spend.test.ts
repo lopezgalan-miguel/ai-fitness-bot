@@ -76,6 +76,15 @@ describe("spend", () => {
     await expect(call(spend.meter("manager", answers(1)))).resolves.toBeDefined();
   });
 
+  it("is still the limit when it is reached on a retry", async () => {
+    deps.dailyCallLimit = 1;
+    const failing = new MockLanguageModelV4({
+      doGenerate: async () => { throw new APICallError({ message: "x", url: "u", requestBodyValues: {}, statusCode: 529, isRetryable: true }); },
+    });
+    const error = await generateText({ model: createSpend(deps).meter("manager", failing), prompt: "hola", maxRetries: 2 }).catch((e: unknown) => e);
+    expect(userFacingError(error)).toMatch(/tope de 1 llamadas/);
+  });
+
   it("tells the user why, and what still works", async () => {
     expect(userFacingError(new SpendLimitError("daily", 200))).toMatch(/200 llamadas[\s\S]*medianoche[\s\S]*\/hoy/);
     expect(userFacingError(new SpendLimitError("turn", 1000))).toMatch(/más pequeñ/);

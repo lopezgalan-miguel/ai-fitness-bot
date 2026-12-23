@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, statSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createBackup } from "../../src/backup/backup.ts";
+import { createBackup, hasBackup } from "../../src/backup/backup.ts";
 import { createNightly, type NightlyDeps } from "../../src/backup/nightly.ts";
 import { createLogger } from "../../src/logger.ts";
 import { SerialQueue } from "../../src/queue.ts";
@@ -36,7 +36,7 @@ beforeEach(() => {
   clock = new Date("2026-01-15T03:00:30Z");
   deps = {
     backup: (date) => createBackup({ db, dir, configDir: join(root, "config"), knowledgeDir: join(root, "knowledge") }, date),
-    lastBackup: () => readdirSync(dir).filter((n) => !n.startsWith(".")).sort().at(-1) ?? null,
+    hasBackup: (date) => hasBackup(dir, date),
     usage: new UsageRepo(db, USER_ID), settings: new SettingsRepo(db, USER_ID), queue: new SerialQueue(),
     send: async ({ text }) => void sent.push(text), timezone: "Europe/Madrid", now: () => clock,
     logger: createLogger("info", (line) => lines.push(line)),
@@ -134,9 +134,29 @@ describe("nightly", () => {
 
   it("a missing folder is a failure, not a crash", async () => {
     dir = join(root, "no-montada");
-    deps.lastBackup = () => { throw new Error("ENOENT"); };
     await tickAt("2026-01-15T10:00:00Z");
     expect(sent).toHaveLength(1);
+  });
+
+  it("a later folder, or an empty one, is not the copy of today", async () => {
+    mkdirSync(join(dir, "2027-12-31"));
+    mkdirSync(join(dir, "2026-01-15"));
+    await tickAt("2026-01-15T10:00:00Z");
+    expect(readdirSync(join(dir, "2026-01-15"))).toContain("coach.sqlite");
+  });
+
+  it("stopping does not wait for a turn, and the notice does not go out afterwards", async () => {
+    deps.backup = async () => { throw new Error("EACCES"); };
+    let finish = () => {};
+    const turn = deps.queue.run(() => new Promise<void>((resolve) => (finish = resolve)));
+    clock = new Date("2026-01-15T10:00:00Z");
+    const nightly = createNightly(deps);
+    const tick = nightly.tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    await nightly.stop();
+    finish();
+    await Promise.all([turn, tick]);
+    expect(sent).toEqual([]);
   });
 
   it("stopping waits for the copy under way", async () => {

@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 
@@ -17,8 +17,8 @@ const UNFINISHED = ".a-medias";
 
 const copies = (dir: string) => readdirSync(dir).filter((name) => DATED.test(name)).sort();
 
-/** The date of the newest copy; null without any. */
-export const lastBackup = (dir: string): string | null => copies(dir).at(-1) ?? null;
+/** Whether there is a copy of a date. */
+export const hasBackup = (dir: string, date: string): boolean => existsSync(join(dir, date, "coach.sqlite"));
 
 function copyFiles(from: string, to: string, wanted: (name: string) => boolean): void {
   mkdirSync(to, { mode: 0o700 });

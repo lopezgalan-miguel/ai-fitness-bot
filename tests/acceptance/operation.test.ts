@@ -74,7 +74,14 @@ describe("restoring a copy", () => {
   });
 
   it("refuses what is not a copy, without touching anything", () => {
-    for (const args of [[], [join(app, "no-existe")], [app]]) {
+    const broken = join(app, "rota");
+    for (const folder of ["", "config", "knowledge"]) mkdirSync(join(broken, folder));
+    writeFileSync(join(broken, "coach.sqlite"), "basura");
+    // The right header, but cut short.
+    const cut = join(app, "cortada");
+    for (const folder of ["", "config", "knowledge"]) mkdirSync(join(cut, folder));
+    writeFileSync(join(cut, "coach.sqlite"), readFileSync(join(copy, "coach.sqlite")).subarray(0, 50_000));
+    for (const args of [[], [join(app, "no-existe")], [app], [broken], [cut]]) {
       const result = restore(...args);
       expect(result.status).not.toBe(0);
       expect(result.stderr).toMatch(/copia/);

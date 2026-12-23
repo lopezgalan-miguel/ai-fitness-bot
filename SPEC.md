@@ -532,7 +532,7 @@ El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud 
 - Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
 - Fotos: se analizan en memoria y no se guardan.
 - Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
-- Gasto: máximo de pasos y de tokens por turno (`MAX_TURN_TOKENS`, 1 500 000 entre todos los agentes) y tope diario de llamadas (`DAILY_CALL_LIMIT`, 200, con los reintentos); al superarlo, el bot avisa y deja de llamar al modelo hasta medianoche, aunque haya un turno a medias. Lo que resuelve el código sigue funcionando. El log lleva cada noche una línea `daily_usage` por agente.
+- Gasto: máximo de pasos y de tokens por turno (`MAX_TURN_TOKENS`, 3 000 000 entre todos los agentes) y tope diario de llamadas (`DAILY_CALL_LIMIT`, 200, con los reintentos); al superarlo, el bot avisa y deja de llamar al modelo hasta medianoche, aunque haya un turno a medias. Lo que resuelve el código sigue funcionando. El log lleva cada noche una línea `daily_usage` por agente.
 - Inyección de instrucciones: el pie de foto, el texto que aparezca en una imagen y los resultados de una búsqueda web son datos, no órdenes.
 - Copias: cada noche a las 4:00, o al arrancar si faltaba, en `copias/`, fuera del volumen de datos; se conservan 14. Llevan la base de datos y los archivos del autor que no están en git, no el `.env`. Si falla, el bot avisa por Telegram. `deploy/restore.sh` las restaura. Están en el mismo servidor: no protegen de perderlo.
 

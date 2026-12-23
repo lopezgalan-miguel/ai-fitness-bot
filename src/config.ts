@@ -88,7 +88,7 @@ const coreSchema = z.object({
   OFF_USER_AGENT: z.preprocess(emptyAsUnset, z.string().trim().regex(/^\S+\/\S+/, "Formato App/versión (contacto)").optional()),
   HISTORY_MAX_MESSAGES: positiveInt(10, 30),
   DAILY_CALL_LIMIT: positiveInt(1, 200),
-  MAX_TURN_TOKENS: positiveInt(10_000, 1_500_000),
+  MAX_TURN_TOKENS: positiveInt(10_000, 3_000_000),
 });
 
 /** The API key of every provider in use must be set; the provider package reads it from the environment. */

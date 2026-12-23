@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Channel } from "../src/channels/channel.ts";
 import { WEEKDAYS } from "../src/domain/profile.ts";
 import { localIsoDate } from "../src/domain/dates.ts";
@@ -9,6 +9,7 @@ import { localTime } from "../src/domain/schedule.ts";
 import { runCoach } from "../src/run.ts";
 import { openDatabase } from "../src/storage/db.ts";
 import { RemindersRepo } from "../src/storage/repos/reminders-repo.ts";
+import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { UsageRepo } from "../src/storage/repos/usage-repo.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { createCoach, reportCriteria, reportPdfConfig } from "../src/app.ts";
@@ -104,7 +105,7 @@ describe("createCoach: limits and copies", () => {
     const dbPath = join(root, "bot.sqlite");
     const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath, ...extra };
     const coach = createCoach({ config, userId: 1, logger: logged().logger, formUrl: null });
-    const db = openDatabase(dbPath);
+    const db = openDatabase(config.dbPath);
     new SettingsRepo(db, 1).set("profile_keyboard_shown", "x");
     return { root, coach, db, today: localIsoDate(new Date(), config.timezone) };
   };
@@ -119,6 +120,83 @@ describe("createCoach: limits and copies", () => {
     expect(await text({ text: "/gasto" })).toMatch(/1 de 1 llamadas/);
     expect(new UsageRepo(db, 1).callsOn(today)).toBe(1);
     db.close();
+    coach.close();
+  });
+
+  /** Anthropic's API, answered here: what each agent says depends on the tools it has. */
+  const stubApi = (answer: (body: { tools?: { name: string }[]; messages: { content: unknown }[] }) => object[]) => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "clave-de-prueba");
+    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+      const content = answer(JSON.parse(init.body));
+      const stop_reason = content.some((c) => (c as { type: string }).type === "tool_use") ? "tool_use" : "end_turn";
+      const body = { type: "message", id: "m", role: "assistant", model: "x", content, stop_reason, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 10 } };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    });
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const say = async (coach: ReturnType<typeof createCoach>, text: string) =>
+    (await coach.handler({ userId: 1, chatId: 1, receivedAt: new Date(), text })) as { text: string; documents?: { content: Uint8Array }[] };
+
+  it("the calls of every agent are counted", async () => {
+    const asked: string[] = [];
+    stubApi(({ tools = [], messages }) => {
+      const isManager = tools.some((t) => t.name === "ask_dietitian");
+      const next = ["ask_dietitian", "ask_trainer", "ask_physio"].find((name) => !asked.includes(name));
+      if (!isManager || next === undefined || messages.length === 0) return [{ type: "text", text: "Listo." }];
+      asked.push(next);
+      return [{ type: "tool_use", id: `t${asked.length}`, name: next, input: { request: "¿Qué opinas?" } }];
+    });
+    const root = mkdtempSync(join(tmpdir(), "fitness-bot-"));
+    const before = openDatabase(join(root, "bot.sqlite"));
+    // A food without its Spanish name: the translator takes it at the start.
+    before
+      .prepare("INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at) VALUES (1, 7, 'Rice', 1, 1, 1, 1, 'x')")
+      .run();
+    before.close();
+    const { coach, db } = setup({ dbPath: join(root, "bot.sqlite") });
+    await say(coach, "hola");
+    const report = (await say(coach, "/gasto")).text;
+    for (const agent of ["Manager: 4", "Dietista: 1", "Entrenador: 1", "Fisioterapeuta: 1", "Traductor: 1"]) expect(report).toContain(agent);
+    db.close();
+    coach.close();
+  });
+
+  it("a message that uses too many tokens is cut; the next one starts from zero", async () => {
+    stubApi(({ tools = [], messages }) =>
+      tools.some((t) => t.name === "ask_dietitian") && JSON.stringify(messages.at(-1)).includes("mucho")
+        ? [{ type: "tool_use", id: "t1", name: "get_profile", input: {} }]
+        : [{ type: "text", text: "Hola." }],
+    );
+    const { coach, db } = setup({ maxTurnTokens: 50 });
+    expect((await say(coach, "mucho")).text).toMatch(/más pequeñas/);
+    expect((await say(coach, "hola")).text).toContain("Hola.");
+    expect((await say(coach, "hola")).text).toContain("Hola.");
+    db.close();
+    coach.close();
+  });
+
+  it("/exportar sends what the bot has stored", async () => {
+    const { coach, db } = setup({});
+    new ProfileRepo(db, 1).save({ goal: "Ganar fuerza" });
+    const { documents } = await say(coach, "/exportar");
+    expect(Buffer.from(documents![0]!.content).toString("utf8")).toContain("Ganar fuerza");
+    db.close();
+    coach.close();
+  });
+
+  it("one copy a day, with the author's files of config/", async () => {
+    const backupDir = mkdtempSync(join(tmpdir(), "fitness-copias-"));
+    const { logger, entries } = logged();
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath: ":memory:", backupDir };
+    const coach = createCoach({ config, userId: 1, logger, formUrl: null });
+    await coach.scheduler(async () => {}).tick();
+    await coach.scheduler(async () => {}).tick();
+    expect(entries().filter((e) => String(e.msg).startsWith("backup_")).map((e) => e.msg)).toEqual(["backup_done"]);
+    const own = readdirSync(new URL("../config", import.meta.url)).filter((name) => !name.includes(".example.") && !name.startsWith("."));
+    expect(readdirSync(join(backupDir, readdirSync(backupDir)[0]!, "config")).sort()).toEqual(own.sort());
     coach.close();
   });
 

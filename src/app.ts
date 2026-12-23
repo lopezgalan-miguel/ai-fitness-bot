@@ -6,7 +6,7 @@ import { createTrainer, loadTrainerKnowledge } from "./agents/trainer/agent.ts";
 import { createTranslator } from "./agents/translator/agent.ts";
 import { resolveModel } from "./agents/shared/model.ts";
 import { createSpend, type SpendingAgent } from "./agents/shared/spend.ts";
-import { createBackup, lastBackup } from "./backup/backup.ts";
+import { createBackup, hasBackup } from "./backup/backup.ts";
 import { createNightly } from "./backup/nightly.ts";
 import { exportData } from "./export.ts";
 import { UsageRepo } from "./storage/repos/usage-repo.ts";
@@ -279,7 +279,7 @@ export function createCoach(opts: {
     if (backupDir === null) return own;
     const nightly = createNightly({
       backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile("."), knowledgeDir }, date),
-      lastBackup: () => lastBackup(backupDir),
+      hasBackup: (date) => hasBackup(backupDir, date),
       usage, settings, queue, send, timezone, logger,
     });
     return {

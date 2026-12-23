@@ -11,8 +11,8 @@ import type { UsageRepo } from "../storage/repos/usage-repo.ts";
 export type NightlyDeps = {
   /** Makes the copy of a local date. */
   backup: (date: string) => Promise<void>;
-  /** The date of the newest copy. */
-  lastBackup: () => string | null;
+  /** Whether the copy of a date is already made. */
+  hasBackup: (date: string) => boolean;
   usage: UsageRepo;
   settings: SettingsRepo;
   queue: SerialQueue;
@@ -38,6 +38,8 @@ export function createNightly(deps: NightlyDeps): Scheduler {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   let running: Promise<void> | null = null;
+  /** The copy or the notice under way: what stopping waits for. */
+  let busy: Promise<unknown> = Promise.resolve();
   let lastTry = -Infinity;
   let failed = false;
   let logged: string | null = null;
@@ -50,26 +52,16 @@ export function createNightly(deps: NightlyDeps): Scheduler {
     for (const agent of usage.ofDay(date)) logger.info("daily_usage", { date, ...agent });
   }
 
-  function isDone(due: string): boolean {
-    try {
-      const last = deps.lastBackup();
-      return last !== null && last >= due;
-    } catch {
-      // An unreadable folder: the copy itself will fail and say why.
-      return false;
-    }
-  }
-
   async function work(): Promise<void> {
     const at = now();
     const today = localIsoDate(at, timezone);
     const due = localTime(at, timezone) >= AT ? today : shiftDate(today, -1);
-    if (isDone(due)) return;
+    if (deps.hasBackup(due)) return;
     if (at.getTime() - lastTry >= RETRY_MS) {
       lastTry = at.getTime();
       logUsage(due);
       try {
-        await deps.backup(due);
+        await (busy = deps.backup(due));
         failed = false;
         lastTry = -Infinity;
         logger.info("backup_done", { date: due });
@@ -78,9 +70,14 @@ export function createNightly(deps: NightlyDeps): Scheduler {
         logger.error("backup_failed", { date: due, detail: error instanceof Error ? error.message : typeof error });
       }
     }
-    if (!failed || stopped || notified === due || isQuiet(localTime(at, timezone), quietHours(settings))) return;
-    await queue.run(() => deps.send({ text: formatReply("manager", BACKUP_FAILED_NOTICE) }));
-    notified = due;
+    const mayNotify = () => !stopped && !isQuiet(localTime(now(), timezone), quietHours(settings));
+    if (!failed || notified === due || !mayNotify()) return;
+    await queue.run(async () => {
+      // A long turn may have been running.
+      if (!mayNotify()) return;
+      await (busy = deps.send({ text: formatReply("manager", BACKUP_FAILED_NOTICE) }));
+      notified = due;
+    });
   }
 
   /** One at a time: a slow copy does not start another. */
@@ -102,7 +99,7 @@ export function createNightly(deps: NightlyDeps): Scheduler {
     async stop() {
       stopped = true;
       if (timer !== null) clearInterval(timer);
-      await running;
+      await busy.catch(() => undefined);
     },
   };
 }

@@ -20,8 +20,8 @@ Un JSON con todas las tablas del usuario, por código, sin claves ni el identifi
 ## Tope de gasto
 
 - `DAILY_CALL_LIMIT`: 200 llamadas al modelo al día entre todos los agentes, contando los reintentos. Se comprueba antes de cada llamada; vuelve a cero a medianoche en Madrid y sobrevive a los reinicios.
-- `MAX_TURN_TOKENS`: 1 500 000 tokens por mensaje del usuario, sumando manager y especialistas.
-- Un turno cortado se trata como cualquier fallo del modelo: se retira lo que propuso y el usuario recibe el motivo. Lo que resuelve el código sigue funcionando.
+- `MAX_TURN_TOKENS`: 3 000 000 tokens por mensaje del usuario, sumando manager y especialistas.
+- Un turno cortado se trata como cualquier fallo del modelo: se retira lo que propuso y el usuario recibe el motivo. Si ya había activado un plan, se le dice y recibe su PDF. Lo que resuelve el código sigue funcionando.
 - `/gasto` enseña las llamadas y los tokens del día, por agente.
 
 ## Logs
