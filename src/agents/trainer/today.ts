@@ -5,7 +5,8 @@ import { weekdayOf } from "../../domain/schedule.ts";
 import { cautionLabel, INTENSITY_LABELS, repsText, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
-import type { StoredRoutinePlan } from "./tools/index.ts";
+import { deloadSets, methodDetails, methodNotes } from "../../domain/training-methods.ts";
+import { routineProgress, type StoredRoutinePlan } from "./tools/index.ts";
 
 export type TodayWorkoutDeps = { plans: PlansRepo; workouts: WorkoutsRepo; timezone: string; now: Date };
 
@@ -20,11 +21,19 @@ export const CAUTION_FOOTNOTE =
   "* El fisioterapeuta ha dejado un reparo en los ejercicios marcados: hazlos con cuidado y consulta a un profesional " +
   "sanitario si te molestan.";
 
-function dayLines(day: RoutineDay): string[] {
-  const lines = day.exercises.map((e) => {
+const SECTIONS = { strength: "Fuerza:", mobility: "Movilidad:", stretch: "Estiramientos:" } as const;
+
+function dayLines(day: RoutineDay, deload: boolean): string[] {
+  // Titles only when the day mixes strength with something else.
+  const titled = day.exercises.some((e) => e.kind !== undefined);
+  const lines = day.exercises.flatMap((e, i) => {
+    const kind = e.kind ?? "strength";
+    const title = titled && (i === 0 || kind !== (day.exercises[i - 1]?.kind ?? "strength")) ? [SECTIONS[kind]] : [];
+    const sets = deload && e.kind === undefined ? deloadSets(e.sets) : e.sets;
+    const how = methodDetails(e, day.exercises).map((text) => `, ${text}`).join("");
     const rir = e.rir === undefined ? "" : `, RIR ${e.rir}`;
     const notes = e.notes === undefined || e.notes === "" ? "" : ` (${e.notes})`;
-    return `- ${cautionLabel(e.exercise, e.caution)}: ${e.sets} × ${repsText(e)}${rir}${notes}${cautionSuffix(e.caution)}`;
+    return [...title, `- ${cautionLabel(e.exercise, e.caution)}: ${sets} × ${repsText(e)}${rir}${how}${notes}${cautionSuffix(e.caution)}`];
   });
   if (day.activity !== undefined) {
     const { type, durationMin, intensity, details, caution } = day.activity;
@@ -70,9 +79,13 @@ export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDep
       : lastDay === null
         ? `Hoy toca ${session.day.name}, el primer día de tu rutina:`
         : `Hoy toca ${session.day.name}, el siguiente día de tu rutina:`;
+  const deload = plan.deloadWeek !== undefined && routineProgress(active, timezone, now, null)?.week === plan.deloadWeek;
+  const notes = methodNotes(session.day.exercises);
   return [
     heading,
-    ...dayLines(session.day),
+    ...(deload ? ["Es tu semana de descarga: la mitad de las series, con la misma carga y sin apurar."] : []),
+    ...dayLines(session.day, deload),
+    ...(notes.length === 0 ? [] : ["", ...notes]),
     ...(hasCaution(session.day) ? ["", CAUTION_FOOTNOTE] : []),
     "",
     "Cuando termines, cuéntame qué has hecho (por ejemplo, «press banca 4x8 con 80») y lo apunto.",

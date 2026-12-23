@@ -1,5 +1,7 @@
+import { maxRepsAt } from "./loads.ts";
 import type { ExperienceLevel, Weekday } from "./profile.ts";
 import { WEEKDAYS } from "./profile.ts";
+import { FATIGUE_METHODS, HARD_METHODS } from "./training-methods.ts";
 import { exerciseKey, MUSCLE_GROUP_LABELS, weeklyFactor, weeklySets, type Exercise, type MuscleGroup, type RoutineDay, type RoutinePlan, type TrainingGoal } from "./training.ts";
 
 /**
@@ -24,6 +26,13 @@ export const ROUTINE_RULES = {
   muscleSets: 10,
   strengthReps: 6,
   minEnduranceSessions: 2,
+  /** Seconds of static stretching of one muscle that take strength away right after (Kay 2012, Behm 2016). */
+  longStretchSec: 60,
+  minFlexibilityDays: 3,
+  /** From this percentage of the maximum, not for a beginner. */
+  heavyPct: 85,
+  /** Reps above the formula that some people still get at a percentage. */
+  repsMargin: 2,
 } as const;
 
 export type RoutineContext = {
@@ -46,13 +55,14 @@ const AREAS: readonly { label: string; groups: readonly MuscleGroup[] }[] = [
 const LARGE: readonly MuscleGroup[] = ["chest", "back", "shoulders", "quads", "hamstrings", "glutes"];
 const LEGS: readonly MuscleGroup[] = ["quads", "hamstrings", "glutes"];
 
-type Reviewed = { day: RoutineDay; exercises: { exercise: Exercise; sets: number; repMin: number }[] };
+/** `exercises` are those of strength; `flexible`, how many of mobility or stretching. */
+type Reviewed = { day: RoutineDay; exercises: { exercise: Exercise; sets: number; repMin: number }[]; flexible: number };
 
 const setsOf = ({ exercises }: Reviewed, groups: readonly MuscleGroup[]) =>
   exercises.filter(({ exercise }) => groups.includes(exercise.muscleGroup)).reduce((sum, { sets }) => sum + sets, 0);
 
 /** Whether a day asks for recovery: strength, or an activity harder than a walk. */
-function isDemanding({ exercises, activity }: RoutineDay): boolean {
+function isDemanding({ day: { activity }, exercises }: Reviewed): boolean {
   if (exercises.length > 0) return true;
   if (activity === undefined || activity.intensity === "low") return false;
   const hits = activity.patterns?.some((pattern) => pattern === "impact" || pattern === "striking") ?? false;
@@ -74,13 +84,14 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
   const { goal, experience, trainingDays, defaultSets } = context;
   const rules = ROUTINE_RULES;
   const factor = weeklyFactor(plan);
-  const days = plan.days.map((day): Reviewed => ({
-    day,
-    exercises: day.exercises.flatMap(({ exercise: name, sets, repMin }) => {
+  const days = plan.days.map((day): Reviewed => {
+    const known = day.exercises.flatMap(({ exercise: name, sets, repMin }) => {
       const exercise = catalog(name);
       return exercise === null ? [] : [{ exercise, sets, repMin }];
-    }),
-  }));
+    });
+    const exercises = known.filter(({ exercise }) => exercise.kind === undefined);
+    return { day, exercises, flexible: known.length - exercises.length };
+  });
   const strength = days.filter(({ exercises }) => exercises.length > 0);
   const activities = days.flatMap(({ day }) => (day.activity === undefined ? [] : [day.activity]));
   const perWeek = (count: number) => Math.round(count * factor * 10) / 10;
@@ -109,7 +120,7 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
     }
   }
 
-  const demanding = days.filter(({ day }) => isDemanding(day));
+  const demanding = days.filter(isDemanding);
   if (perWeek(demanding.length) >= 7) warnings.push("No queda ningún día sin entreno exigente en la semana.");
   const hard = activities.filter(({ intensity }) => intensity === "high").length;
   if (perWeek(hard) > rules.maxHardActivities) warnings.push(`${perWeek(hard)} sesiones de intensidad alta a la semana: como mucho ${rules.maxHardActivities}.`);
@@ -124,8 +135,8 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
   }
 
   if (trainingDays !== undefined) {
-    const outside = plan.days.filter((day) => day.weekday !== undefined && !trainingDays.includes(day.weekday) && isDemanding(day));
-    if (outside.length > 0) warnings.push(`No está entre los días disponibles del perfil: ${outside.map((day) => day.name).join(", ")}.`);
+    const outside = days.filter((d) => d.day.weekday !== undefined && !trainingDays.includes(d.day.weekday) && isDemanding(d));
+    if (outside.length > 0) warnings.push(`No está entre los días disponibles del perfil: ${outside.map(({ day }) => day.name).join(", ")}.`);
   }
   for (const { day, exercises } of days) {
     const seen = new Set<string>();
@@ -145,7 +156,36 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
     if (much.length > 0) warnings.push(`Muchas series para un principiante, mejor hasta ${defaultSets}: ${listed(much)}.`);
   }
 
+  // How the sets are done.
+  const entries = plan.days.flatMap((day) => day.exercises.flatMap((entry) => {
+    const exercise = catalog(entry.exercise);
+    return exercise === null ? [] : [{ ...entry, exercise }];
+  }));
+  const quoted = (list: typeof entries) => [...new Set(list.map(({ exercise }) => exercise.name))].join(", ");
+  const hardOnes = entries.filter(({ method, loadPct }) => (method !== undefined && HARD_METHODS.includes(method)) || (loadPct ?? 0) >= rules.heavyPct);
+  if (experience === "beginner" && hardOnes.length > 0) {
+    warnings.push(`Método o carga poco adecuados para un principiante, mejor series normales: ${quoted(hardOnes)}.`);
+  }
+  const risky = entries.filter(({ method, exercise }) => method !== undefined && FATIGUE_METHODS.includes(method) && (exercise.explosive === true || exercise.patterns.includes("axial_load")));
+  if (risky.length > 0) warnings.push(`Con la fatiga de ese método se pierde la técnica en ${quoted(risky)}: úsalo en máquinas o aislados.`);
+  for (const { exercise, repMax, loadPct } of entries) {
+    if (loadPct !== undefined && exercise.explosive !== true && repMax > maxRepsAt(loadPct) + rules.repsMargin) {
+      warnings.push(`Con el ${loadPct} % del máximo no suelen salir ${repMax} repeticiones de ${exercise.name}: baja las repeticiones o el porcentaje.`);
+    }
+  }
+  const early = plan.days.filter((day) => {
+    const lastStrength = day.exercises.findLastIndex((e) => catalog(e.exercise)?.kind === undefined);
+    return day.exercises.some((e, i) => i < lastStrength && catalog(e.exercise)?.kind === "stretch" && e.sets * e.repMax >= rules.longStretchSec);
+  });
+  if (early.length > 0) warnings.push(`Estiramientos largos antes de la fuerza en ${early.map(({ name }) => name).join(", ")}: restan fuerza, ponlos al final.`);
+
   // What each goal needs besides.
+  if (goal === "flexibility" && perWeek(days.filter(({ flexible }) => flexible > 0).length) < rules.minFlexibilityDays) {
+    warnings.push(`Para ganar flexibilidad conviene trabajarla al menos ${rules.minFlexibilityDays} días a la semana.`);
+  }
+  if (goal === "martial_arts" && days.every(({ flexible }) => flexible === 0)) {
+    warnings.push("Falta movilidad de cadera, columna y hombro para las patadas y los golpes.");
+  }
   const all = days.flatMap(({ exercises }) => exercises);
   if (goal === "fat_loss" && perWeek(strength.length) < rules.minStrengthDaysInDeficit) {
     warnings.push("Para mantener el músculo al perder peso hacen falta al menos dos días de fuerza.");

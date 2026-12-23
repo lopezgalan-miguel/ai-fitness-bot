@@ -43,10 +43,16 @@ const deadlift: Extra = { secondaryGroups: ["glutes", "back", "forearms"], patte
 const olympic: Extra = { secondaryGroups: ["back", "quads", "shoulders"], patterns: ["hip_hinge", "squat", "axial_load", "grip", "wrist_load"], explosive: true };
 const lever: Extra = { ...hold, patterns: ["horizontal_pull", "overhead", "grip"], needs: ["pull_up_bar"] };
 
+/** Moving through the range, for the warm-up or a day off. */
+const mobility = (name: string, muscleGroup: Exercise["muscleGroup"], extra: Extra = {}) => ex(name, muscleGroup, { kind: "mobility", ...extra });
+/** Held at the end of the range, without pain, in seconds. */
+const stretch = (name: string, muscleGroup: Exercise["muscleGroup"], extra: Extra = {}) =>
+  ex(name, muscleGroup, { kind: "stretch", ...hold, ...extra });
+
 /**
  * The exercises every bot knows, before the author's list (config/exercises.seed.json, which wins):
- * what can be done without machines, the variants of calisthenics, power and combat work, and the less
- * common lifts of a gym. Nothing here is about the user. The choice was checked against
+ * what can be done without machines, the variants of calisthenics, power and combat work, the less
+ * common lifts of a gym, mobility and stretching. Nothing here is about the user. The choice was checked against
  * free-exercise-db (https://github.com/yuhonas/free-exercise-db, Unlicense); names, groups and patterns
  * are our own, as that list has no patterns. Left out on purpose: near duplicates and what is hard on a
  * joint without giving more (presses and pulldowns behind the neck, kipping, atlas stones).
@@ -336,7 +342,6 @@ export const BASE_EXERCISES: readonly Exercise[] = [
   ex("Limpiaparabrisas colgado", "abs", { secondaryGroups: ["back", "forearms"], patterns: ["spinal_flexion", "spinal_rotation", "overhead", "grip"], needs: ["pull_up_bar"], aliases: ["windshield wipers"] }),
   ex("Plancha con peso", "abs", { ...hold, ...other, secondaryGroups: ["shoulders"] }),
   ex("Plancha en fitball con círculos", "abs", { ...other, secondaryGroups: ["shoulders"], aliases: ["stir the pot"] }),
-  ex("Plancha Copenhague", "abs", { ...hold, ...bench, secondaryGroups: ["glutes"], aliases: ["Copenhagen plank"] }),
   ex("Plancha con arrastre de mancuerna", "abs", { ...dumbbell, secondaryGroups: ["shoulders"], patterns: ["wrist_load", "grip"] }),
   ex("Paseo del oso", "abs", { ...hold, secondaryGroups: ["shoulders", "quads"], patterns: ["wrist_load"], aliases: ["bear crawl"] }),
   ex("Paseo de manos hasta plancha", "abs", { secondaryGroups: ["shoulders", "hamstrings"], patterns: ["hip_hinge", "wrist_load", "overhead"], aliases: ["inchworm"] }),
@@ -392,4 +397,92 @@ export const BASE_EXERCISES: readonly Exercise[] = [
   ex("Golpe de balón medicinal contra el suelo", "back", { ...other, secondaryGroups: ["abs", "shoulders"], patterns: ["overhead", "spinal_flexion"], explosive: true, aliases: ["medicine ball slam"] }),
   ex("Lanzamiento de balón medicinal hacia atrás por encima de la cabeza", "glutes", { ...other, secondaryGroups: ["back", "shoulders", "hamstrings"], patterns: ["hip_hinge", "overhead"], explosive: true }),
   ex("Lanzamiento de balón medicinal a la pared con sentadilla", "quads", { ...other, secondaryGroups: ["shoulders", "glutes"], patterns: ["squat", "overhead"], aliases: ["wall ball"] }),
+  // Adductors
+  variant("plancha Copenhague", 1, "Plancha Copenhague con rodilla apoyada", "adductors", { ...hold, ...bench, secondaryGroups: ["abs"], aliases: ["plancha Copenhague corta"] }),
+  variant("plancha Copenhague", 2, "Plancha Copenhague", "adductors", { ...hold, ...bench, secondaryGroups: ["abs"], aliases: ["Copenhagen plank"] }),
+  ex("Aducción Copenhague", "adductors", { ...bench, secondaryGroups: ["abs"], aliases: ["Copenhagen adduction"] }),
+  ex("Aducción de cadera tumbado de lado", "adductors"),
+  ex("Zancada lateral deslizante", "adductors", { secondaryGroups: ["quads", "glutes"], patterns: ["lunge", "squat"] }),
+  ex("Aducción de cadera en máquina", "adductors", { ...machine, aliases: ["aductores en máquina"] }),
+  ex("Aducción de cadera en polea", "adductors", cable),
+  ex("Aducción de cadera con goma", "adductors", band),
+  ex("Apretón de balón entre las rodillas", "adductors", { ...other, ...hold, aliases: ["adductor squeeze"] }),
+  // Neck: slow, light and without pain
+  ex("Isométrico de cuello hacia delante", "neck", { ...hold, aliases: ["empujar la frente contra la mano"] }),
+  ex("Isométrico de cuello hacia atrás", "neck", { ...hold, aliases: ["empujar la nuca contra las manos"] }),
+  ex("Isométrico de cuello lateral", "neck", { ...hold, aliases: ["empujar la sien contra la mano"] }),
+  ex("Retracción cervical", "neck", { aliases: ["chin tuck", "meter la barbilla"] }),
+  ex("Flexión de cuello tumbado", "neck"),
+  ex("Extensión de cuello boca abajo", "neck"),
+  ex("Inclinación de cuello tumbado de lado", "neck"),
+  ex("Isométrico de cuello con goma", "neck", { ...band, ...hold }),
+  ex("Extensión de cuello con arnés", "neck", other),
+  ex("Flexión de cuello con disco", "neck", { ...other, ...bench }),
+  // Mobility
+  mobility("Gato-camello", "back", { patterns: ["spinal_flexion"], aliases: ["cat-cow"] }),
+  mobility("Rotación torácica en cuadrupedia", "back", { patterns: ["spinal_rotation"] }),
+  mobility("Libro abierto", "back", { secondaryGroups: ["chest"], patterns: ["spinal_rotation"], aliases: ["open book"] }),
+  mobility("Enhebrar la aguja", "back", { secondaryGroups: ["shoulders"], patterns: ["spinal_rotation"], aliases: ["thread the needle"] }),
+  mobility("Extensión torácica con rodillo", "back", { ...other, patterns: ["overhead"] }),
+  mobility("Giros suaves de tronco de pie", "back", { patterns: ["spinal_rotation"] }),
+  mobility("Círculos de hombros", "shoulders"),
+  mobility("Pase de hombros con palo", "shoulders", { ...other, patterns: ["overhead"], aliases: ["dislocaciones de hombro", "shoulder pass-through"] }),
+  mobility("Pase de hombros con goma", "shoulders", { ...band, patterns: ["overhead"] }),
+  mobility("Deslizamiento de brazos en la pared", "shoulders", { secondaryGroups: ["back"], patterns: ["overhead"], aliases: ["wall slides"] }),
+  mobility("Círculos controlados de cadera", "glutes", { aliases: ["CARs de cadera"] }),
+  mobility("Cambios de cadera 90/90", "glutes", { secondaryGroups: ["adductors"], aliases: ["90/90 switches"] }),
+  mobility("Balanceo de pierna adelante y atrás", "hamstrings", { patterns: ["hip_hinge"], aliases: ["leg swings"] }),
+  mobility("Balanceo de pierna lateral", "adductors"),
+  mobility("Patada frontal con pierna estirada caminando", "hamstrings", { patterns: ["hip_hinge"], aliases: ["marcha del soldado"] }),
+  mobility("Barrido de isquiotibiales caminando", "hamstrings", { patterns: ["hip_hinge"] }),
+  mobility("Rodilla al pecho caminando", "glutes"),
+  mobility("Zancada con rotación", "quads", { secondaryGroups: ["glutes", "back"], patterns: ["lunge", "squat", "spinal_rotation", "wrist_load"], aliases: ["world's greatest stretch", "el mejor estiramiento del mundo"] }),
+  mobility("Balanceo de rana", "adductors", { patterns: ["wrist_load"], aliases: ["frog rock"] }),
+  mobility("Paso de lado a lado en cuclillas", "adductors", { secondaryGroups: ["quads"], patterns: ["squat", "lunge"] }),
+  mobility("De cuclillas a piernas estiradas", "hamstrings", { patterns: ["squat", "hip_hinge", "spinal_flexion"], aliases: ["squat to stand"] }),
+  mobility("Rodilla a la pared", "calves", { patterns: ["lunge"], aliases: ["movilidad de tobillo en la pared"] }),
+  mobility("Círculos de tobillo", "calves"),
+  mobility("Círculos de muñeca", "forearms"),
+  mobility("Balanceo de muñecas en cuadrupedia", "forearms", { patterns: ["wrist_load"] }),
+  mobility("Giros suaves de cuello", "neck"),
+  mobility("Medias lunas de cuello", "neck"),
+  mobility("Perro boca abajo a plancha", "shoulders", { secondaryGroups: ["hamstrings", "calves"], patterns: ["overhead", "hip_hinge", "wrist_load"] }),
+  // Stretches
+  stretch("Estiramiento de pecho en el marco de la puerta", "chest"),
+  stretch("Estiramiento de pecho con manos atrás", "chest", { secondaryGroups: ["shoulders"] }),
+  stretch("Postura del niño", "back", { secondaryGroups: ["shoulders"], patterns: ["overhead", "spinal_flexion"], aliases: ["child's pose"] }),
+  stretch("Estiramiento de dorsal de rodillas", "back", { patterns: ["overhead"] }),
+  stretch("Suspensión pasiva en barra", "back", { secondaryGroups: ["shoulders", "forearms"], patterns: ["overhead", "vertical_pull", "grip"], needs: ["pull_up_bar"] }),
+  stretch("Estiramiento lateral de tronco", "back", { patterns: ["overhead"] }),
+  stretch("Torsión de tronco tumbado", "back", { secondaryGroups: ["glutes"], patterns: ["spinal_rotation"] }),
+  stretch("Esfinge", "abs", { aliases: ["extensión de tronco sobre antebrazos"] }),
+  stretch("Cobra", "abs", { patterns: ["wrist_load"] }),
+  stretch("Estiramiento de hombro cruzado", "shoulders", { aliases: ["brazo cruzado por delante"] }),
+  stretch("Estiramiento de rotadores tumbado de lado", "shoulders", { aliases: ["sleeper stretch"] }),
+  stretch("Estiramiento de tríceps por encima de la cabeza", "triceps", { patterns: ["overhead"] }),
+  stretch("Estiramiento de bíceps en la pared", "biceps"),
+  stretch("Estiramiento de flexores de muñeca", "forearms", { patterns: ["wrist_load"] }),
+  stretch("Estiramiento de extensores de muñeca", "forearms"),
+  stretch("Estiramiento de glúteo en cuatro", "glutes", { aliases: ["figura de cuatro tumbado"] }),
+  stretch("Postura de la paloma", "glutes", { aliases: ["pigeon pose"] }),
+  stretch("Estiramiento de rodilla al pecho", "glutes"),
+  stretch("Estiramiento 90/90", "glutes", { secondaryGroups: ["adductors"] }),
+  stretch("Estiramiento de flexores de cadera arrodillado", "quads", { patterns: ["lunge"], aliases: ["estiramiento de psoas"] }),
+  stretch("Estiramiento de cuádriceps de pie", "quads"),
+  stretch("Estiramiento de cuádriceps en la pared", "quads", { patterns: ["lunge", "squat"], aliases: ["couch stretch"] }),
+  stretch("Estiramiento de isquiotibiales tumbado con toalla", "hamstrings"),
+  stretch("Estiramiento de isquiotibiales con pie en alto", "hamstrings", { patterns: ["hip_hinge"] }),
+  stretch("Estiramiento de isquiotibiales sentado", "hamstrings", { secondaryGroups: ["back"], patterns: ["hip_hinge", "spinal_flexion"] }),
+  stretch("Estiramiento de isquiotibiales con goma", "hamstrings", band),
+  stretch("Apertura frontal", "hamstrings", { secondaryGroups: ["quads", "adductors"], patterns: ["lunge", "hip_hinge"], aliases: ["spagat frontal"] }),
+  stretch("Estiramiento de mariposa", "adductors", { aliases: ["butterfly stretch"] }),
+  stretch("Estiramiento de rana", "adductors", { aliases: ["frog stretch"] }),
+  stretch("Estiramiento de aductores sentado con piernas abiertas", "adductors", { secondaryGroups: ["hamstrings"], patterns: ["hip_hinge"], aliases: ["pancake"] }),
+  stretch("Estiramiento de aductor arrodillado", "adductors", { patterns: ["lunge"] }),
+  stretch("Apertura lateral", "adductors", { secondaryGroups: ["hamstrings"], patterns: ["lunge"], aliases: ["spagat lateral"] }),
+  stretch("Sentadilla profunda mantenida", "adductors", { secondaryGroups: ["calves", "glutes"], patterns: ["squat"], aliases: ["deep squat hold"] }),
+  stretch("Estiramiento de gemelos en la pared", "calves"),
+  stretch("Estiramiento de sóleo en la pared", "calves", { patterns: ["lunge"] }),
+  stretch("Estiramiento lateral de cuello", "neck", { aliases: ["estiramiento de trapecio"] }),
+  stretch("Estiramiento del elevador de la escápula", "neck"),
 ];

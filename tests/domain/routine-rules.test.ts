@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BASE_EXERCISES } from "../../src/domain/base-exercises.ts";
-import { routineWarnings } from "../../src/domain/routine-rules.ts";
-import { exerciseKey, type Exercise, type RoutinePlan } from "../../src/domain/training.ts";
+import { routineWarnings, type RoutineContext } from "../../src/domain/routine-rules.ts";
+import { exerciseKey, exerciseSchema, type Exercise, type RoutinePlan } from "../../src/domain/training.ts";
 
 const ex = (name: string, muscleGroup: Exercise["muscleGroup"], more: Partial<Exercise> = {}): Exercise => ({
   name, muscleGroup, aliases: [], secondaryGroups: [], patterns: [], ...more,
@@ -100,5 +100,42 @@ describe("the base catalog", () => {
     const families = Map.groupBy(BASE_EXERCISES.filter((e) => e.family !== undefined), (e) => e.family);
     expect(families.size).toBeGreaterThan(4);
     for (const members of families.values()) expect(new Set(members.map((e) => e.level)).size).toBe(members.length);
+  });
+});
+
+describe("flexibility and methods", () => {
+  const more = (name: string) =>
+    name === "Estirar pecho" ? exerciseSchema.parse({ name, muscleGroup: "chest", kind: "stretch", measure: "seconds" })
+    : name === "Gato-camello" ? exerciseSchema.parse({ name, muscleGroup: "back", kind: "mobility" })
+    : name === "Sentadilla" ? exerciseSchema.parse({ name, muscleGroup: "quads", patterns: ["squat", "axial_load"] })
+    : catalog(name);
+  const entry = (exercise: string, extra: object = {}) => ({ exercise, sets: 3, repMin: 8, repMax: 10, ...extra });
+  const of = (exercises: object[], weekday: Day["weekday"] = "mon"): Day => ({ name: `D${weekday}`, weekday, exercises: exercises as Day["exercises"] });
+  const review = (days: Day[], context: RoutineContext = {}) => routineWarnings({ days, progression: "x" }, more, context).join("\n");
+
+  it("a day of only stretches is free and is not strength", () => {
+    const week = (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const).map((d) => of([entry("Estirar pecho")], d));
+    expect(review(week)).not.toMatch(/día sin entreno exigente|Sin trabajo de|días disponibles/);
+  });
+  it("wants long stretches after the strength work, not before", () => {
+    const stretch = entry("Estirar pecho", { sets: 2, repMin: 30, repMax: 30 });
+    expect(review([of([stretch, entry("Press")])])).toMatch(/estiramientos.*al final/i);
+    expect(review([of([entry("Press"), stretch])])).not.toMatch(/al final/);
+    expect(review([of([{ ...stretch, sets: 1 }, entry("Press")])])).not.toMatch(/al final/);
+  });
+  it("asks for three days when the goal is flexibility, and for mobility in martial arts", () => {
+    expect(review([of([entry("Estirar pecho")])], { goal: "flexibility" })).toMatch(/al menos 3 días/);
+    expect(review([of([entry("Press")])], { goal: "martial_arts" })).toMatch(/movilidad/);
+    expect(review([of([entry("Gato-camello"), entry("Press")])], { goal: "martial_arts" })).not.toMatch(/movilidad/);
+  });
+  it("keeps the hard methods away from beginners and from heavy or explosive lifts", () => {
+    const drop = [of([entry("Press", { method: "drop_set" })])];
+    expect(review(drop, { experience: "beginner" })).toMatch(/principiante.*Press/);
+    expect(review(drop, { experience: "advanced" })).not.toMatch(/principiante|técnica/);
+    expect(review([of([entry("Sentadilla", { method: "rest_pause" })])], { experience: "advanced" })).toMatch(/técnica.*Sentadilla/);
+  });
+  it("sees reps that do not come out at a percentage", () => {
+    expect(review([of([entry("Press", { loadPct: 85 })])])).toMatch(/85 %.*Press/);
+    expect(review([of([entry("Press", { loadPct: 70 })])])).not.toMatch(/70 %/);
   });
 });

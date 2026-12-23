@@ -58,8 +58,8 @@ describe("labels", () => {
     expect(INTENSITY_LABELS.moderate).toBe("moderada");
   });
 
-  it("counts glutes, quads, hamstrings and calves as lower body", () => {
-    expect(MUSCLE_GROUPS.filter(isLowerBody)).toEqual(["glutes", "quads", "hamstrings", "calves"]);
+  it("counts glutes, quads, hamstrings, calves and adductors as lower body", () => {
+    expect(MUSCLE_GROUPS.filter(isLowerBody)).toEqual(["glutes", "quads", "hamstrings", "calves", "adductors"]);
   });
 });
 
@@ -72,7 +72,7 @@ describe("exerciseSchema", () => {
       secondaryGroups: [],
       patterns: [],
     });
-    expect(exerciseSchema.safeParse({ name: "X", muscleGroup: "neck" }).success).toBe(false);
+    expect(exerciseSchema.safeParse({ name: "X", muscleGroup: "elbow" }).success).toBe(false);
     expect(exerciseSchema.safeParse({ name: "X", muscleGroup: "back", patterns: ["dance"] }).success).toBe(false);
     expect(exerciseSchema.safeParse({ name: "X", muscleGroup: "back", extra: 1 }).success).toBe(false);
   });
@@ -431,7 +431,7 @@ describe("loadExercisesSeed", () => {
 
   it("rejects invalid JSON, unknown values and a name or alias used twice", () => {
     expect(loadExercisesSeed(file("{"))).toMatchObject({ ok: false, reason: "invalid" });
-    expect(loadExercisesSeed(file(JSON.stringify({ exercises: [{ name: "X", muscleGroup: "neck" }] })))).toMatchObject({ ok: false, reason: "invalid" });
+    expect(loadExercisesSeed(file(JSON.stringify({ exercises: [{ name: "X", muscleGroup: "elbow" }] })))).toMatchObject({ ok: false, reason: "invalid" });
     const twice = { exercises: [{ name: "Press banca", muscleGroup: "chest" }, { name: "Press inclinado", aliases: ["press BANCA"], muscleGroup: "chest" }] };
     expect(loadExercisesSeed(file(JSON.stringify(twice)))).toMatchObject({ ok: false, reason: "invalid", detail: expect.stringMatching(/press BANCA/) });
   });

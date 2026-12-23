@@ -5,7 +5,7 @@ describe("restrictionsSchema", () => {
   it("fills empty lists and only takes values from the closed lists", () => {
     expect(restrictionsSchema.parse({})).toEqual({ avoidPatterns: [], avoidMuscleGroups: [] });
     expect(restrictionsSchema.safeParse({ avoidPatterns: ["jumping_jacks"] }).success).toBe(false);
-    expect(restrictionsSchema.safeParse({ avoidMuscleGroups: ["neck"] }).success).toBe(false);
+    expect(restrictionsSchema.safeParse({ avoidMuscleGroups: ["elbow"] }).success).toBe(false);
     expect(restrictionsSchema.safeParse({ avoid: ["overhead"] }).success).toBe(false);
   });
 });

@@ -9,6 +9,8 @@ import {
   DEFAULT_SECONDS_RANGE,
   exerciseConflicts,
   exerciseKey,
+  EXERCISE_KIND_LABELS,
+  EXERCISE_KINDS,
   exerciseSchema,
   hasCautions,
   inferActivityDay,
@@ -54,6 +56,8 @@ import {
   type Suggestion,
   type TrainingGoal,
 } from "../../../domain/training.ts";
+import { bestOneRepMax, ESTIMATE_DAYS, loadForPct, loadForReps } from "../../../domain/loads.ts";
+import { METHOD_HOW, METHODS } from "../../../domain/training-methods.ts";
 import { routineWarnings } from "../../../domain/routine-rules.ts";
 import { weekdayOf } from "../../../domain/schedule.ts";
 import { onboardingStatus } from "../../../domain/onboarding.ts";
@@ -193,6 +197,7 @@ const exerciseView = (exercise: Exercise) => ({
   ...(exercise.needs === undefined ? {} : { needs: exercise.needs.map((n) => FIXTURE_LABELS[n]) }),
   ...(exercise.measure === "seconds" ? { unit: "seconds" as const } : {}),
   ...(exercise.explosive === true ? { explosive: true } : {}),
+  ...(exercise.kind === undefined ? {} : { kind: EXERCISE_KIND_LABELS[exercise.kind] }),
   ...(exercise.family === undefined ? {} : { variant: `${exercise.family}, nivel ${exercise.level}` }),
 });
 
@@ -202,13 +207,14 @@ const exerciseView = (exercise: Exercise) => ({
  */
 export function listExercises(deps: TrainerToolDeps, input: unknown) {
   const parsed = z
-    .object({ availableEquipment: z.array(z.enum(MATERIALS)), muscleGroup: z.enum(MUSCLE_GROUPS).optional(), explosive: z.boolean().optional() })
+    .object({ availableEquipment: z.array(z.enum(MATERIALS)), muscleGroup: z.enum(MUSCLE_GROUPS).optional(), explosive: z.boolean().optional(), kind: z.enum(["strength", ...EXERCISE_KINDS]).default("strength") })
     .safeParse(input);
   if (!parsed.success) return logged(deps, "list_exercises", { ok: false, error: issuesOf(parsed.error) });
   try {
-    const { availableEquipment, muscleGroup, explosive } = parsed.data;
+    const { availableEquipment, muscleGroup, explosive, kind } = parsed.data;
     const doable = deps.exercises
       .all()
+      .filter((e) => (e.kind ?? "strength") === kind)
       .filter((e) => muscleGroup === undefined || e.muscleGroup === muscleGroup)
       .filter((e) => explosive !== true || e.explosive === true)
       .filter((e) => missingMaterial(e, availableEquipment).length === 0);
@@ -427,7 +433,8 @@ function reviewSession(deps: TrainerToolDeps, sessionId: number, routineDay: str
     const repRange = criteria === null ? null : repRangeFor(deps, exercise, routineDay, criteria);
     const seconds = exercise.measure === "seconds";
     const suggestion =
-      criteria === null || repRange === null
+      // Flexibility has no next load: holding longer and longer gives nothing.
+      criteria === null || repRange === null || exercise.kind !== undefined
         ? null
         : suggestNext({
             sets,
@@ -608,7 +615,8 @@ export function getWorkoutHistory(deps: TrainerToolDeps, input: unknown) {
     // Totals by code, so the model never counts: sets by main muscle group of the period.
     const byGroup: MuscleGroupSets = {};
     for (const set of sessions.flatMap((session) => session.sets)) {
-      const group: MuscleGroup | undefined = deps.exercises.byKey(set.exercise)?.muscleGroup;
+      const exercise = deps.exercises.byKey(set.exercise);
+      const group: MuscleGroup | undefined = exercise?.kind === undefined ? exercise?.muscleGroup : undefined;
       if (group !== undefined) byGroup[group] = (byGroup[group] ?? 0) + 1;
     }
     return logged(deps, "get_workout_history", {
@@ -646,6 +654,49 @@ export function getExerciseProgress(deps: TrainerToolDeps, input: unknown) {
     return logged(deps, "get_exercise_progress", { ok: true as const, exercise: exercise.name, sessions });
   } catch (error) {
     return failed(deps, "get_exercise_progress", error, "No se pudo leer la evolución del ejercicio.");
+  }
+}
+
+/** The multiple of kg the loads of an exercise come in. */
+const loadStep = (exercise: Exercise, { progression }: TrainingCriteria) =>
+  exercise.equipment === "dumbbell" ? (progression.dumbbellIncrementKg ?? progression.upperBodyIncrementKg) : progression.upperBodyIncrementKg;
+
+/** The maximum the recent logs suggest, or null. */
+const recentOneRepMax = (deps: TrainerToolDeps, exercise: StoredExercise) => {
+  const since = daysBefore(today(deps), ESTIMATE_DAYS);
+  return bestOneRepMax(exercise, deps.workouts.exerciseProgress(exercise.id, 60).filter(({ date }) => date >= since).flatMap(({ sets }) => sets));
+};
+
+/** The estimated maximum of an exercise and, if asked, the load for a percentage or for some reps. */
+export function estimateLoads(deps: TrainerToolDeps, input: unknown) {
+  const parsed = z
+    .object({
+      exercise: z.string().trim().min(1).max(80),
+      oneRepMaxKg: z.number().positive().max(500).optional(),
+      pct: z.number().min(30).max(100).optional(),
+      reps: z.number().int().min(1).max(20).optional(),
+      rir: z.number().min(0).max(5).default(0),
+    })
+    .safeParse(input);
+  if (!parsed.success) return logged(deps, "estimate_loads", { ok: false as const, error: issuesOf(parsed.error) });
+  try {
+    const criteria = trainingCriteria(deps);
+    if (criteria === null) return logged(deps, "estimate_loads", { ok: false as const, error: MISSING_TRAINING_CRITERIA });
+    const { pct, reps, rir } = parsed.data;
+    const exercise = deps.exercises.byKey(parsed.data.exercise);
+    if (exercise === null) return logged(deps, "estimate_loads", { ok: false as const, error: unknownError([unknownOf(deps, parsed.data.exercise)]) });
+    const oneRepMaxKg = parsed.data.oneRepMaxKg ?? recentOneRepMax(deps, exercise);
+    if (oneRepMaxKg === null) {
+      return logged(deps, "estimate_loads", {
+        ok: false as const,
+        error: `No hay series recientes con carga, de 12 repeticiones o menos, para estimar el máximo de ${exercise.name}. No des una cifra: que empiece con una carga cómoda y la registre.`,
+      });
+    }
+    const step = loadStep(exercise, criteria);
+    const loadKg = pct !== undefined ? loadForPct(oneRepMaxKg, pct, step) : reps !== undefined ? loadForReps(oneRepMaxKg, reps, rir, step) : null;
+    return logged(deps, "estimate_loads", { ok: true as const, exercise: exercise.name, oneRepMaxKg, estimated: parsed.data.oneRepMaxKg === undefined, loadKg });
+  } catch (error) {
+    return failed(deps, "estimate_loads", error, "No se pudo estimar la carga.");
   }
 }
 
@@ -800,9 +851,19 @@ export function saveRoutine(
         );
       }
     }
-    // The unit comes from the catalog, never from the model.
+    // The unit, the kind and the kilos come from the code, never from the model.
+    const noMaximum = new Set<string>();
     for (const entry of plan.days.flatMap((day) => day.exercises)) {
       delete entry.unit;
+      delete entry.kind;
+      delete entry.loadKg;
+      const exercise = deps.exercises.byKey(entry.exercise);
+      if (exercise?.kind !== undefined) entry.kind = exercise.kind;
+      if (exercise !== null && entry.loadPct !== undefined) {
+        const maximum = entry.oneRepMaxKg ?? recentOneRepMax(deps, exercise);
+        if (maximum === null) noMaximum.add(exercise.name);
+        else entry.loadKg = loadForPct(maximum, entry.loadPct, loadStep(exercise, criteria));
+      }
       if (catalog(entry.exercise)?.measure === "seconds") entry.unit = "seconds";
       else if (entry.repMax > MAX_REPS) {
         return log({ ok: false, error: `${entry.exercise}: ${entry.repMax} repeticiones son demasiadas (máximo ${MAX_REPS}).` }, "reps");
@@ -842,6 +903,9 @@ export function saveRoutine(
         );
       }
     }
+    if (plan.deloadWeek !== undefined && plan.deloadWeek > series.durationWeeks) {
+      return log({ ok: false, error: `La semana de descarga (${plan.deloadWeek}) cae fuera de la rutina, que dura ${series.durationWeeks} semanas.` }, "deload");
+    }
     const conflicts = routineConflicts(plan, catalog, injuries);
     if (conflicts.length > 0) {
       hooks.onInjuryRelated?.();
@@ -872,7 +936,10 @@ export function saveRoutine(
       );
     }
     const { experience, trainingDays } = deps.profiles.get() ?? {};
-    const warnings = routineWarnings(plan, catalog, { goal, experience, trainingDays, defaultSets: range.default });
+    const warnings = [
+      ...routineWarnings(plan, catalog, { goal, experience, trainingDays, defaultSets: range.default }),
+      ...(noMaximum.size === 0 ? [] : [`No hay registros recientes para calcular los kilos de ${[...noMaximum].join(", ")}: di que empiece con una carga cómoda.`]),
+    ];
     const content: StoredRoutinePlan = {
       plan,
       phase: phaseName,
@@ -944,11 +1011,12 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
     list_exercises: tool({
       description:
         "Todos los ejercicios del catálogo que se pueden hacer con un material, por grupo muscular, sin los que descarta " +
-        "una lesión activa. Úsala para diseñar una rutina: una sola llamada con todo el material suele bastar.",
+        "una lesión activa. Úsala para diseñar una rutina: una llamada con todo el material para la fuerza y otras para la movilidad y los estiramientos (`kind`), si los quieres.",
       inputSchema: z.object({
         availableEquipment,
         muscleGroup: muscleGroup.optional().describe("Solo este grupo principal"),
         explosive: z.boolean().optional().describe("true: solo los explosivos"),
+        kind: z.enum(["strength", ...EXERCISE_KINDS]).optional().describe("strength (fuerza, por defecto), mobility (movilidad) o stretch (estiramientos)"),
       }),
       execute: async (input) => listExercises(deps, input),
     }),
@@ -975,6 +1043,7 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         needs: z.array(z.enum(FIXTURES)).optional().describe(`Qué más hace falta: ${listed(FIXTURES, FIXTURE_LABELS)}`),
         measure: z.enum(["reps", "seconds"]).optional().describe("seconds si se mide en segundos, como una plancha"),
         explosive: z.boolean().optional().describe("true si se hace a la máxima velocidad, como un salto"),
+        kind: z.enum(EXERCISE_KINDS).optional().describe("mobility (movilidad) o stretch (estiramiento mantenido, en segundos); vacío si es de fuerza"),
       }),
       execute: async (input) => addExercise(deps, input),
     }),
@@ -1046,6 +1115,19 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
       inputSchema: z.object({ exercise: z.string(), limit: z.number().optional().describe("Sesiones, de 1 a 20; 8 por defecto") }),
       execute: async (input) => getExerciseProgress(deps, input),
     }),
+    estimate_loads: tool({
+      description:
+        "Estima por código el máximo a una repetición de un ejercicio con sus series de las últimas ocho semanas, y la carga " +
+        "para un porcentaje o para unas repeticiones con unas en reserva. Úsala siempre que haya que decir kilos o porcentajes.",
+      inputSchema: z.object({
+        exercise: z.string().describe("Nombre del catálogo"),
+        oneRepMaxKg: z.number().optional().describe("Su máximo, solo si lo dice el usuario"),
+        pct: z.number().optional().describe("Porcentaje del máximo, de 30 a 100"),
+        reps: z.number().optional().describe("Repeticiones por serie, si no hay porcentaje"),
+        rir: z.number().optional().describe("Repeticiones en reserva, de 0 a 5"),
+      }),
+      execute: async (input) => estimateLoads(deps, input),
+    }),
     get_active_plan: tool({
       description: "Devuelve la rutina activa y el borrador pendiente de confirmar, si lo hay.",
       inputSchema: z.object({}),
@@ -1075,6 +1157,12 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
                     repMax: z.number(),
                     rir: z.number().optional().describe("Repeticiones en reserva objetivo"),
                     notes: z.string().optional(),
+                    method: z.enum(METHODS).optional().describe(`Solo si no son series normales: ${listed(METHODS, METHOD_HOW)}`),
+                    superset: z.string().optional().describe("Letra (A-F) común a los ejercicios seguidos que se hacen en superserie (2) o circuito (3 o más), con las mismas series"),
+                    restSec: z.number().optional().describe("Descanso entre series, en segundos"),
+                    tempo: z.string().optional().describe("Segundos de bajada, pausa y subida, como 3-1-1 o 3-1-X"),
+                    loadPct: z.number().optional().describe("Carga de partida en % del máximo, de 30 a 100; los kilos los calcula el código"),
+                    oneRepMaxKg: z.number().optional().describe("Máximo del ejercicio, solo si lo dice el usuario"),
                   }),
                 )
                 .optional(),
@@ -1086,6 +1174,7 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
             .number()
             .optional()
             .describe("Sesiones por semana, de 1 a 14; obligatorio si algún día no tiene día de la semana (rotación)"),
+          deloadWeek: z.number().optional().describe("Semana de descarga, dentro de la duración: el código deja la mitad de las series"),
           notes: z.string().optional(),
         }),
         goal: z.enum(TRAINING_GOALS).describe(`Para qué es la rutina: ${listed(TRAINING_GOALS, TRAINING_GOAL_LABELS)}`),
