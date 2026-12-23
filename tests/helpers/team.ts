@@ -26,6 +26,8 @@ export function proactiveStores(db: DatabaseSync, userId: number) {
     progress: new ProfileProgressSource(checkins),
     reminders: new RemindersRepo(db, userId),
     settings: new SettingsRepo(db, userId),
+    spend: { beginTurn: () => {}, report: () => "" },
+    exportData: () => "{}",
   };
 }
 

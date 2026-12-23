@@ -1,4 +1,5 @@
 import { APICallError, RetryError } from "ai";
+import { SpendLimitError } from "./spend.ts";
 
 export const CREDIT_EXHAUSTED_REPLY =
   "Se ha agotado el crédito del modelo de lenguaje de este mes. No podré responder hasta que se renueve; tus datos están guardados.";
@@ -13,7 +14,23 @@ export function isCreditExhausted(error: unknown): boolean {
   return /credit balance is too low/i.test(`${error.responseBody ?? ""} ${error.message}`);
 }
 
+/** The limit behind a failure: reached on a retry, the SDK wraps it in its own error. */
+export function spendLimitOf(error: unknown): SpendLimitError | null {
+  if (error instanceof SpendLimitError) return error;
+  return RetryError.isInstance(error) ? spendLimitOf(error.lastError) : null;
+}
+
+const STILL_WORKS = "Mientras tanto funcionan /hoy, /entreno, /pdf, /recordatorios, /exportar y tus avisos.";
+
+function limitReply({ kind, limit }: SpendLimitError): string {
+  return kind === "daily"
+    ? `He llegado al tope de ${limit} llamadas al modelo de hoy y no puedo responder hasta medianoche. ${STILL_WORKS} Si me estabas contando algo, repítemelo entonces: puede no haber quedado guardado. El tope se cambia con DAILY_CALL_LIMIT.`
+    : "Esta petición estaba gastando demasiado y la he parado. Prueba a pedírmelo en partes más pequeñas.";
+}
+
 /** The short notice the user sees for a failed turn; the details go only to the log. */
 export function userFacingError(error: unknown): string {
+  const limit = spendLimitOf(error);
+  if (limit !== null) return limitReply(limit);
   return isCreditExhausted(error) ? CREDIT_EXHAUSTED_REPLY : GENERIC_ERROR_REPLY;
 }

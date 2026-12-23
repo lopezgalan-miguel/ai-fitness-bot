@@ -29,7 +29,7 @@ const registry = createProviderRegistry({ anthropic, openai, google });
  * Resolves `provider:model` (for example `anthropic:claude-sonnet-5-5`) to a model
  * instance. Never a bare string, which the AI SDK would route through its gateway.
  */
-export function resolveModel(id: string): LanguageModel {
+export function resolveModel(id: string): Exclude<LanguageModel, string> {
   const provider = providerOf(id);
   if (provider === null) throw new Error(`Modelo no válido: ${id}`);
   return registry.languageModel(id as `${Provider}:${string}`);

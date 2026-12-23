@@ -175,6 +175,7 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg (vacía si es con el peso corporal), RIR opcional | Una fila por serie |
 | `meals` | Fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada | Solo cuentan en los totales las confirmadas |
 | `checkins` | Fecha, estado (`asked`, `answered`, `done`, `skipped`), cifras de la semana, respuestas, evaluación del objetivo de peso, resumen, ajustes propuestos y borradores hechos con él | Uno automático por semana; `/checkin` puede añadir otro. Un ajuste de plan está aceptado si su borrador se activó |
+| `model_usage` | Llamadas, fallos y tokens por día y agente | De aquí sale el tope diario, que sobrevive a un reinicio |
 | `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`), expresión cron, texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
 | `messages` | Rol, contenido, fecha, tokens usados | Historial de conversación |
 | `conversation_summary` | Resumen rodante del historial antiguo | Una fila, se reescribe |
@@ -337,6 +338,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/recordatorios` | Lista los recordatorios; se cambian hablando |
 | `/pausa` | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
 | `/exportar` | Envía un JSON con todos los datos |
+| `/gasto` | Llamadas al modelo y tokens de hoy, por agente |
 
 ### Alta inicial
 
@@ -526,13 +528,13 @@ El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud 
 - Lista blanca: solo se procesa el `TELEGRAM_ALLOWED_USER_ID`; el resto se ignora sin responder y se registra el intento.
 - Red: long polling es una conexión saliente, así que `docker-compose.yml` no publica puertos.
 - Secretos: solo en `.env`, fuera de git y con permisos 600.
-- Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data`.
+- Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data` y `/app/copias`.
 - Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
 - Fotos: se analizan en memoria y no se guardan.
 - Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
-- Gasto: máximo de pasos y de tokens por turno y tope diario de llamadas; al superarlo, el bot avisa y deja de llamar al modelo.
+- Gasto: máximo de pasos y de tokens por turno (`MAX_TURN_TOKENS`, 3 000 000 entre todos los agentes) y tope diario de llamadas (`DAILY_CALL_LIMIT`, 200, con los reintentos); al superarlo, el bot avisa y deja de llamar al modelo hasta medianoche, aunque haya un turno a medias. Lo que resuelve el código sigue funcionando. El log lleva cada noche una línea `daily_usage` por agente.
 - Inyección de instrucciones: el pie de foto, el texto que aparezca en una imagen y los resultados de una búsqueda web son datos, no órdenes.
-- Copias: copia diaria del archivo SQLite a una carpeta fuera del volumen, con 14 días de retención.
+- Copias: cada noche a las 4:00, o al arrancar si faltaba, en `copias/`, fuera del volumen de datos; se conservan 14. Llevan la base de datos y los archivos del autor que no están en git, no el `.env`. Si falla, el bot avisa por Telegram. `deploy/restore.sh` las restaura. Están en el mismo servidor: no protegen de perderlo.
 
 ## Repositorio público y aviso de salud
 
@@ -540,7 +542,7 @@ El código se publica en un repositorio público de GitHub; los datos, los secre
 
 | Va al repositorio | Queda fuera (`.gitignore`) |
 | --- | --- |
-| Código, tests, `Dockerfile`, `docker-compose.yml` | `data/` (SQLite, copias, exportaciones) |
+| Código, tests, `Dockerfile`, `docker-compose.yml` | `data/` (SQLite, exportaciones), `copias/` y `backups/` |
 | `.env.example` sin valores | `.env` |
 | `config/criteria.example.json`, `config/foods.seed.example.json`, `config/foods.seed.sources.example.json`, `config/exercises.seed.example.json`, `config/pdf.example.json` | `config/criteria.json`, `config/foods.seed.json`, `config/foods.seed.sources.json`, `config/exercises.seed.json`, `config/pdf.json` y su logotipo |
 | `knowledge/persona.md` y plantillas `criterios-*.example.md` | `knowledge/criterios-nutricion.md`, `knowledge/criterios-entrenamiento.md` y `knowledge/criterios-fisioterapia.md` |
@@ -566,7 +568,7 @@ El aviso cubre el uso del código por terceros. Si el bot se abriera a otros usu
 El agente corre en el VPS como un único servicio de Docker Compose, sin puertos publicados y con los datos en un volumen.
 
 - `Dockerfile` en varias etapas: compila TypeScript y deja una imagen final solo con dependencias de producción y usuario sin privilegios.
-- `docker-compose.yml`: servicio `coach`, `restart: unless-stopped`, `env_file: .env`, volumen `./data:/app/data`, montaje de solo lectura de `knowledge/` y `config/`, límite de memoria y comprobación de salud.
+- `docker-compose.yml`: servicio `coach`, `restart: unless-stopped`, `env_file: .env`, volúmenes `./data:/app/data` y `./copias:/app/copias`, montaje de solo lectura de `knowledge/` y `config/`, límite de memoria y comprobación de salud.
 - Las migraciones se aplican solas al arrancar.
 
 | Variable | Uso |
@@ -579,7 +581,8 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | Clave del proveedor | Clave de API de Anthropic, creada en la organización de Claude Console vinculada al plan Max de Miguel, que incluye 100 $ de crédito mensual. El crédito no se acumula y, al agotarse, las peticiones se paran hasta el ciclo siguiente: el bot debe avisar al usuario en ese caso |
 | `TZ` | `Europe/Madrid` |
 | `DB_PATH` | Ruta del archivo SQLite dentro del volumen |
-| `MAX_STEPS`, `DAILY_CALL_LIMIT` | Límites de pasos por turno y de llamadas al día |
+| `MAX_STEPS`, `MAX_TURN_TOKENS`, `DAILY_CALL_LIMIT` | Límites de pasos y de tokens por turno, y de llamadas al día |
+| `BACKUP_DIR` | Carpeta de las copias nocturnas; por defecto, `copias` |
 | `LOG_LEVEL` | Nivel de log |
 | `BRAVE_SEARCH_API_KEY` | Clave de Brave Search; opcional: sin ella no hay búsqueda web |
 | `PROFILE_FORM_URL` | Dirección HTTPS del formulario del perfil (Mini App); opcional |

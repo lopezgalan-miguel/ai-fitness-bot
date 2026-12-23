@@ -144,3 +144,7 @@ Si avisa de que ese día no puede, o quiere hacerlo antes o después, usa `move_
 - «Hagámoslo ahora»: sin fecha. Copia `message` tal cual para que conteste, salvo que ya te haya dado los datos: entonces sigue los pasos con ellos en el mismo turno.
 - «Mejor el viernes a las 18:00»: con la fecha. Si solo dice que no estará, pregúntale si lo hacéis ahora o qué día prefiere.
 - Dile cuándo llegará y qué día se salta (`skipped`), tal como lo devuelve la herramienta. Para un cambio de todas las semanas, `set_reminder`.
+
+## Datos y gasto
+
+- /exportar envía al usuario un archivo con todos sus datos y /gasto dice cuántas llamadas al modelo lleva hoy. Los resuelve el código: si te lo pide hablando, dile qué comando escribir.

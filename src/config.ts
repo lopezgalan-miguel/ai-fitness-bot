@@ -24,6 +24,12 @@ export type CoreConfig = {
   braveSearchApiKey: string | null;
   /** Optional: without it, Open Food Facts and Open Prices are skipped. */
   offUserAgent: string | null;
+  /** Calls to the models per day, among all the agents. */
+  dailyCallLimit: number;
+  /** Tokens per message of the user, among all the agents. */
+  maxTurnTokens: number;
+  /** Where the nightly copies go; null: none are made (the terminal chat). */
+  backupDir: string | null;
 };
 
 export type Config = CoreConfig & {
@@ -56,6 +62,7 @@ const telegramSchema = z.object({
     .regex(/^[1-9]\d*$/)
     .transform(Number)
     .pipe(z.number().int().positive().max(Number.MAX_SAFE_INTEGER)),
+  BACKUP_DIR: z.preprocess(emptyAsUnset, z.string().default("copias")),
   PROFILE_FORM_URL: z.preprocess(emptyAsUnset, z.url({ protocol: /^https$/ }).optional()),
 });
 
@@ -80,6 +87,8 @@ const coreSchema = z.object({
   BRAVE_SEARCH_API_KEY: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   OFF_USER_AGENT: z.preprocess(emptyAsUnset, z.string().trim().regex(/^\S+\/\S+/, "Formato App/versión (contacto)").optional()),
   HISTORY_MAX_MESSAGES: positiveInt(10, 30),
+  DAILY_CALL_LIMIT: positiveInt(1, 200),
+  MAX_TURN_TOKENS: positiveInt(10_000, 3_000_000),
 });
 
 /** The API key of every provider in use must be set; the provider package reads it from the environment. */
@@ -117,7 +126,7 @@ function parse<T extends z.ZodType>(schema: T, env: Record<string, string | unde
   return result.data;
 }
 
-function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<typeof coreSchema>, dbPath: string): CoreConfig {
+function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<typeof coreSchema>, dbPath: string, backupDir: string | null): CoreConfig {
   const models = {
     manager: parsed.LLM_MODEL_MANAGER ?? parsed.LLM_MODEL,
     dietitian: parsed.LLM_MODEL_DIETITIAN ?? parsed.LLM_MODEL,
@@ -140,6 +149,9 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
     usdaApiKey: parsed.USDA_API_KEY ?? null,
     braveSearchApiKey: parsed.BRAVE_SEARCH_API_KEY ?? null,
     offUserAgent: parsed.OFF_USER_AGENT ?? null,
+    dailyCallLimit: parsed.DAILY_CALL_LIMIT,
+    maxTurnTokens: parsed.MAX_TURN_TOKENS,
+    backupDir,
   };
 }
 
@@ -149,12 +161,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
     telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
     profileFormUrl: parsed.PROFILE_FORM_URL ?? null,
-    ...toCoreConfig(env, parsed, parsed.DB_PATH),
+    ...toCoreConfig(env, parsed, parsed.DB_PATH, parsed.BACKUP_DIR),
   };
 }
 
 /** Terminal chat for development: no Telegram, and its own database unless CHAT_DB_PATH says otherwise. */
 export function loadChatConfig(env: Record<string, string | undefined>): CoreConfig {
   const parsed = parse(coreSchema.extend({ CHAT_DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/chat.sqlite")) }), env);
-  return toCoreConfig(env, parsed, parsed.CHAT_DB_PATH);
+  return toCoreConfig(env, parsed, parsed.CHAT_DB_PATH, null);
 }

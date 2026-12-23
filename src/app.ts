@@ -5,6 +5,11 @@ import { createPhysio, loadPhysioKnowledge } from "./agents/physio/agent.ts";
 import { createTrainer, loadTrainerKnowledge } from "./agents/trainer/agent.ts";
 import { createTranslator } from "./agents/translator/agent.ts";
 import { resolveModel } from "./agents/shared/model.ts";
+import { createSpend, type SpendingAgent } from "./agents/shared/spend.ts";
+import { createBackup, hasBackup } from "./backup/backup.ts";
+import { createNightly } from "./backup/nightly.ts";
+import { exportData } from "./export.ts";
+import { UsageRepo } from "./storage/repos/usage-repo.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import { createCoachHandler } from "./coach.ts";
 import type { CoreConfig } from "./config.ts";
@@ -102,6 +107,17 @@ export function createCoach(opts: {
   const goals = new GoalsRepo(db, userId);
   const plans = new PlansRepo(db, userId);
   const meals = new MealsRepo(db, userId);
+  // Every model of the team goes through the same counter: the daily limit has no way around.
+  const usage = new UsageRepo(db, userId);
+  const spend = createSpend({
+    usage,
+    dailyCallLimit: config.dailyCallLimit,
+    maxTurnTokens: config.maxTurnTokens,
+    timezone: config.timezone,
+    now: () => new Date(),
+    logger,
+  });
+  const metered = (agent: SpendingAgent) => spend.meter(agent, resolveModel(config.models[agent]));
 
   // The author's food list is reloaded on every start; corrections made by chat are kept.
   const foods = new FoodsRepo(db, userId);
@@ -134,13 +150,13 @@ export function createCoach(opts: {
   logger.info("web_search", { enabled: webSearch !== null });
   // USDA names are shown in Spanish. Cached foods without one are translated in the background:
   // the start does not wait for it, and a failure only leaves those names in English until next time.
-  const translator = createTranslator({ model: resolveModel(config.models.translator), logger });
+  const translator = createTranslator({ model: metered("translator"), logger });
   void translateCachedUsdaFoods({ foods, translator, logger });
   // Cached USDA foods from before the units: their portions are read once, in the background.
   if (usda !== null) void fillCachedUsdaUnitWeights({ foods, usda, logger });
 
   const dietitian = createDietitian({
-    model: resolveModel(config.models.dietitian),
+    model: metered("dietitian"),
     knowledge: dietitianKnowledge,
     maxSteps: config.specialistMaxSteps,
     profiles,
@@ -160,7 +176,7 @@ export function createCoach(opts: {
   });
 
   const trainer = createTrainer({
-    model: resolveModel(config.models.trainer),
+    model: metered("trainer"),
     knowledge: trainerKnowledge,
     maxSteps: config.specialistMaxSteps,
     profiles,
@@ -178,7 +194,7 @@ export function createCoach(opts: {
   });
 
   const physio = createPhysio({
-    model: resolveModel(config.models.physio),
+    model: metered("physio"),
     knowledge: physioKnowledge,
     maxSteps: config.specialistMaxSteps,
     profiles,
@@ -197,7 +213,7 @@ export function createCoach(opts: {
   const reminders = new RemindersRepo(db, userId);
   reminders.ensureCheckin();
   const agent = createAgent({
-    model: resolveModel(config.models.manager),
+    model: metered("manager"),
     profiles,
     messages,
     goalPhases,
@@ -237,6 +253,8 @@ export function createCoach(opts: {
   const queue = new SerialQueue();
   const handler = createCoachHandler({
     queue,
+    spend,
+    exportData: () => exportData(db, userId, new Date()),
     checkins,
     reminders,
     agent,
@@ -248,14 +266,27 @@ export function createCoach(opts: {
     workouts,
     pdfs,
     // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
-    photos: { analyze: (input) => analyzeMealPhoto({ model: resolveModel(config.models.vision), logger }, input) },
+    photos: { analyze: (input) => analyzeMealPhoto({ model: metered("vision"), logger }, input) },
     dietitian: { ask: (request) => dietitian.ask(request) },
     foods,
     meals,
     timezone: config.timezone,
     logger,
   });
-  const scheduler = (send: SchedulerDeps["send"]) =>
-    createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, queue, send, timezone: config.timezone, logger });
+  const { timezone, backupDir } = config;
+  const scheduler = (send: SchedulerDeps["send"]): Scheduler => {
+    const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, queue, send, timezone, logger });
+    if (backupDir === null) return own;
+    const nightly = createNightly({
+      backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile("."), knowledgeDir }, date),
+      hasBackup: (date) => hasBackup(backupDir, date),
+      usage, settings, queue, send, timezone, logger,
+    });
+    return {
+      start: () => (own.start(), nightly.start()),
+      stop: async () => void (await Promise.all([own.stop(), nightly.stop()])),
+      tick: async () => void (await Promise.all([own.tick(), nightly.tick()])),
+    };
+  };
   return { handler, scheduler, close: () => db.close() };
 }

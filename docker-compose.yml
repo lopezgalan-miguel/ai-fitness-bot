@@ -10,6 +10,8 @@ services:
       - /tmp
     volumes:
       - ./data:/app/data
+      # Copias nocturnas, fuera de la carpeta de datos.
+      - ./copias:/app/copias
       - ./knowledge:/app/knowledge:ro
       - ./config:/app/config:ro
     cap_drop:
