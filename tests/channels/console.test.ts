@@ -122,3 +122,11 @@ describe("ConsoleChannel: files and buttons", () => {
     expect(printed()).toContain("«No se abre el formulario»");
   });
 });
+
+describe("send", () => {
+  it("prints what the bot sends on its own", async () => {
+    const { channel, printed } = setup();
+    await channel.send(1, { text: "Hora de comer" });
+    expect(printed()).toContain("bot> Hora de comer");
+  });
+});

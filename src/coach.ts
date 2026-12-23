@@ -12,6 +12,11 @@ import {
 import { mergeProfile, missingProfileFields } from "./domain/profile.ts";
 import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";
+import { remindersText } from "./scheduler/describe.ts";
+import { checkinMessage } from "./scheduler/jobs.ts";
+import { PAUSE_SETTING, recordCheckin } from "./scheduler/scheduler.ts";
+import type { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
+import type { RemindersRepo } from "./storage/repos/reminders-repo.ts";
 import type { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import type { SettingsRepo } from "./storage/repos/settings-repo.ts";
 import type { MessageRepo } from "./storage/repos/message-repo.ts";
@@ -50,6 +55,9 @@ const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
 const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
 const PDF_COMMAND = /^\/pdf(@\w+)?(\s|$)/;
 const TODAY_COMMAND = /^\/hoy(@\w+)?(\s|$)/;
+const CHECKIN_COMMAND = /^\/checkin(@\w+)?(\s|$)/;
+const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
+const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
 const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
@@ -81,6 +89,11 @@ export type CoachDeps = {
   foods: FoodsRepo;
   /** /hoy, and the pending meal a failed photo turn leaves behind. */
   meals: MealsRepo;
+  /** /checkin, /recordatorios and /pausa. */
+  checkins: CheckinsRepo;
+  reminders: RemindersRepo;
+  /** Shared with the scheduler, so its messages never land in the middle of a turn. */
+  queue?: SerialQueue;
   now?: () => Date;
   logger: Logger;
 };
@@ -92,7 +105,7 @@ export type CoachDeps = {
 export function createCoachHandler(deps: CoachDeps): MessageHandler {
   const { agent, settings, profiles, formUrl, logger } = deps;
   const now = deps.now ?? (() => new Date());
-  const queue = new SerialQueue();
+  const queue = deps.queue ?? new SerialQueue();
   const profileComplete = () => missingProfileFields(profiles.get()).length === 0;
 
   const formKeyboard = (): OutgoingMessage["keyboard"] => {
@@ -224,6 +237,38 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
   }
 
+  /** /checkin, /recordatorios and /pausa without the model. */
+  function proactiveCommand(command: "checkin" | "reminders" | "pause", prefix: string): OutgoingMessage {
+    const reply = (text: string) => ({ text: prefix + formatReply("manager", text), ...keyboardAfterTurn(false) });
+    try {
+      if (command === "checkin") {
+        if (!profileComplete()) return reply("Antes del check-in necesito tu perfil completo: escribe /start y te enseño el formulario.");
+        const at = now();
+        const { text, checkin } = checkinMessage(deps, at);
+        recordCheckin(deps, text, checkin, "/checkin", at);
+        logger.info("checkin_opened", {});
+        return reply(text);
+      }
+      if (command === "reminders") {
+        const text = remindersText(deps.reminders, settings, now(), deps.timezone);
+        remember("/recordatorios", text);
+        return reply(text);
+      }
+      const resume = settings.get(PAUSE_SETTING) !== null;
+      if (resume) settings.delete(PAUSE_SETTING);
+      else settings.set(PAUSE_SETTING, now().toISOString());
+      const text = resume
+        ? "Tus avisos vuelven a estar activos. Los que tocaban durante la pausa no te llegarán."
+        : "Tus avisos quedan en pausa, también el check-in semanal. Escribe /pausa otra vez para reactivarlos.";
+      remember("/pausa", text);
+      logger.info("proactive_pause", { paused: !resume });
+      return reply(text);
+    } catch (error) {
+      logger.error("proactive_command_failed", { command, error: error instanceof Error ? error.name : typeof error });
+      return { text: prefix + userFacingError(error) };
+    }
+  }
+
   /** The dietitian's request for a meal photo: the vision estimate and the caption, as data. */
   function mealRequest(analysis: Extract<PhotoAnalysis, { kind: "meal" }>, caption: string): string {
     return [
@@ -340,6 +385,9 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
       if (TODAY_COMMAND.test(text)) return today(prefix);
+      if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
+      if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);
+      if (PAUSE_COMMAND.test(text)) return proactiveCommand("pause", prefix);
       return managerTurn(msg.text, prefix);
     });
 }

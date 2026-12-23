@@ -1,5 +1,16 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { reportCriteria, reportPdfConfig } from "../src/app.ts";
+import type { Channel } from "../src/channels/channel.ts";
+import { WEEKDAYS } from "../src/domain/profile.ts";
+import { localTime } from "../src/domain/schedule.ts";
+import { runCoach } from "../src/run.ts";
+import { openDatabase } from "../src/storage/db.ts";
+import { RemindersRepo } from "../src/storage/repos/reminders-repo.ts";
+import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
+import { createCoach, reportCriteria, reportPdfConfig } from "../src/app.ts";
+import { loadChatConfig } from "../src/config.ts";
 import { DEFAULT_PDF_THEME } from "../src/pdf/config.ts";
 import { createLogger } from "../src/logger.ts";
 import { TEST_CRITERIA } from "./helpers/criteria.ts";
@@ -44,5 +55,68 @@ describe("reportPdfConfig", () => {
     const detail = "config/pdf.json no es válido. colors.primary: Usa un color hexadecimal de 6 cifras, como #334155";
     expect(reportPdfConfig({ ok: false, reason: "invalid", detail }, logger)).toBe(DEFAULT_PDF_THEME);
     expect(entries()).toEqual([expect.objectContaining({ level: "warn", msg: "pdf_config_invalid", detail })]);
+  });
+});
+
+describe("createCoach", () => {
+  it("connects the scheduler to the bot's own data: /recordatorios and the first tick see the same check-in", async () => {
+    const { logger, entries } = logged();
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath: ":memory:" };
+    const coach = createCoach({ config, userId: 111111111, logger, formUrl: null });
+    const scheduler = coach.scheduler(async () => {});
+    scheduler.start();
+    await scheduler.stop();
+    expect(entries()).toContainEqual(expect.objectContaining({ msg: "scheduler_started", reminders: 1 }));
+    coach.close();
+  });
+
+  it("never writes on its own in the middle of a turn, nor the other way round", async () => {
+    const dbPath = join(mkdtempSync(join(tmpdir(), "fitness-bot-")), "bot.sqlite");
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath };
+    const coach = createCoach({ config, userId: 1, logger: logged().logger, formUrl: null });
+    const db = openDatabase(dbPath);
+    new SettingsRepo(db, 1).set("profile_keyboard_shown", "x");
+    const at = new Date();
+    new RemindersRepo(db, 1).save(
+      { type: "meal", schedule: { time: localTime(at, config.timezone), days: [...WEEKDAYS] }, text: null, ignoreQuiet: true },
+      new Date(at.getTime() - 120_000),
+    );
+    let arrive = () => {};
+    const tick = coach.scheduler(() => new Promise<void>((resolve) => (arrive = resolve))).tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    let answered = false;
+    const turn = coach.handler({ userId: 1, chatId: 1, text: "/hoy", receivedAt: at }).then(() => (answered = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(answered).toBe(false);
+    arrive();
+    await Promise.all([tick, turn]);
+    expect(answered).toBe(true);
+    db.close();
+    coach.close();
+  });
+});
+
+describe("runCoach", () => {
+  it("starts the scheduler with the channel, sends through it and closes everything in order", async () => {
+    const events: string[] = [];
+    let end = () => {};
+    const channel: Channel = {
+      start: () => (events.push("channel start"), new Promise<void>((resolve) => (end = resolve))),
+      send: async (chatId, { text }) => void events.push(`send ${chatId} ${text}`),
+      stop: async () => (events.push("channel stop"), end()),
+    };
+    const coach = {
+      handler: async () => null,
+      scheduler: (send: (message: { text: string }) => Promise<void>) => ({
+        start: () => (events.push("scheduler start"), void send({ text: "Aviso" })),
+        stop: async () => void events.push("scheduler stop"),
+        tick: async () => {},
+      }),
+      close: () => void events.push("close"),
+    };
+    const running = runCoach({ coach, channel, chatId: 7 });
+    await running.stop();
+    await running.done;
+    expect(events).toEqual(["scheduler start", "send 7 Aviso", "channel start", "scheduler stop", "channel stop", "scheduler stop", "close"]);
   });
 });

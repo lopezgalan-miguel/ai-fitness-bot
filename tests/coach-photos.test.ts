@@ -15,7 +15,7 @@ import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
-import { pdfService } from "./helpers/team.ts";
+import { pdfService, proactiveStores } from "./helpers/team.ts";
 
 const USER_ID = 111111111;
 const NOW = new Date("2026-01-15T12:00:00Z");
@@ -62,6 +62,7 @@ beforeEach(() => {
   const agent: Agent = { runTurn: async (t) => (turns.push(t), { text: "Respuesta del manager", speaker: "manager" }) };
   deps = {
     agent,
+    ...proactiveStores(db, USER_ID),
     settings,
     profiles,
     formUrl: null,

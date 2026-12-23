@@ -25,7 +25,12 @@ import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
 import { withSources, type WebSources } from "../shared/web-search.ts";
+import { checkinSection } from "./tools/checkin.ts";
 import { createTools } from "./tools/index.ts";
+import type { ProgressSource } from "../../progress/progress-source.ts";
+import type { CheckinsRepo } from "../../storage/repos/checkins-repo.ts";
+import type { RemindersRepo } from "../../storage/repos/reminders-repo.ts";
+import type { SettingsRepo } from "../../storage/repos/settings-repo.ts";
 import { fileURLToPath } from "node:url";
 import {
   buildInstructions,
@@ -215,7 +220,14 @@ const SPECIALIST_TOOLS: Record<string, Speaker> = {
 };
 
 /** The manager's own tools that only read: calling them does not make the reply the manager's. */
-const READ_ONLY_TOOLS = new Set(["get_profile", "get_goal_phases", "get_goals"]);
+const READ_ONLY_TOOLS = new Set([
+  "get_profile",
+  "get_goal_phases",
+  "get_goals",
+  "list_reminders",
+  "get_recent_checkins",
+  "get_progress",
+]);
 
 export type AgentDeps = {
   model: LanguageModel;
@@ -230,6 +242,11 @@ export type AgentDeps = {
   workouts: WorkoutsRepo;
   /** Pending meals are confirmed by the manager with the user's yes; a failed turn discards its own. */
   meals: MealsRepo;
+  reminders: RemindersRepo;
+  /** Quiet hours and pause of what the bot sends on its own. */
+  settings: SettingsRepo;
+  checkins: CheckinsRepo;
+  progress: ProgressSource;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -280,6 +297,11 @@ export function createAgent(deps: AgentDeps): Agent {
         physio,
         criteria,
         meals,
+        reminders: deps.reminders,
+        settings: deps.settings,
+        checkins: deps.checkins,
+        workouts: deps.workouts,
+        progress: deps.progress,
         timezone,
         logger,
         now,
@@ -302,6 +324,7 @@ export function createAgent(deps: AgentDeps): Agent {
           planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
           mealSection(meals),
+          ...checkinSection({ checkins: deps.checkins, timezone }, turnStartedAt),
           ...(retired.length === 0
             ? []
             : [
@@ -338,6 +361,7 @@ export function createAgent(deps: AgentDeps): Agent {
         plans.discardDraftsSince(turnStartedAt);
         workouts.discardSince(turnStartedAt);
         meals.discardPendingSince(turnStartedAt);
+        deps.checkins.reopenSince(turnStartedAt);
         throw error;
       }
 
