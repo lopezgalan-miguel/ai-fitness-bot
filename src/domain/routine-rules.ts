@@ -15,10 +15,12 @@ export const ROUTINE_RULES = {
   hardLegSets: 6,
   /** Moderate minutes a week; a vigorous one counts twice (WHO). */
   aerobicMinutes: 150,
+  /** A moderate activity up to this long, without impact or striking (a walk), leaves the day free. */
+  easyMinutes: 60,
   maxSetsPerDay: 25,
   maxHardActivities: 3,
   minStrengthDaysInDeficit: 2,
-  /** Weekly sets per group to gain muscle (ACSM). */
+  /** Weekly sets per group to gain muscle (ACSM), and to keep it in a deficit. */
   muscleSets: 10,
   strengthReps: 6,
   minEnduranceSessions: 2,
@@ -48,6 +50,14 @@ type Reviewed = { day: RoutineDay; exercises: { exercise: Exercise; sets: number
 
 const setsOf = ({ exercises }: Reviewed, groups: readonly MuscleGroup[]) =>
   exercises.filter(({ exercise }) => groups.includes(exercise.muscleGroup)).reduce((sum, { sets }) => sum + sets, 0);
+
+/** Whether a day asks for recovery: strength, or an activity harder than a walk. */
+function isDemanding({ exercises, activity }: RoutineDay): boolean {
+  if (exercises.length > 0) return true;
+  if (activity === undefined || activity.intensity === "low") return false;
+  const hits = activity.patterns?.some((pattern) => pattern === "impact" || pattern === "striking") ?? false;
+  return activity.intensity === "high" || hits || activity.durationMin > ROUTINE_RULES.easyMinutes;
+}
 
 /** Each day with the one after it in the calendar, Sunday with Monday. Only days with a weekday. */
 function consecutive(days: Reviewed[]): [Reviewed, Reviewed][] {
@@ -99,7 +109,7 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
     }
   }
 
-  const demanding = days.filter(({ day }) => day.exercises.length > 0 || (day.activity !== undefined && day.activity.intensity !== "low"));
+  const demanding = days.filter(({ day }) => isDemanding(day));
   if (perWeek(demanding.length) >= 7) warnings.push("No queda ningún día sin entreno exigente en la semana.");
   const hard = activities.filter(({ intensity }) => intensity === "high").length;
   if (perWeek(hard) > rules.maxHardActivities) warnings.push(`${perWeek(hard)} sesiones de intensidad alta a la semana: como mucho ${rules.maxHardActivities}.`);
@@ -114,7 +124,7 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
   }
 
   if (trainingDays !== undefined) {
-    const outside = plan.days.filter((day) => day.weekday !== undefined && !trainingDays.includes(day.weekday));
+    const outside = plan.days.filter((day) => day.weekday !== undefined && !trainingDays.includes(day.weekday) && isDemanding(day));
     if (outside.length > 0) warnings.push(`No está entre los días disponibles del perfil: ${outside.map((day) => day.name).join(", ")}.`);
   }
   for (const { day, exercises } of days) {
@@ -140,9 +150,9 @@ export function routineWarnings(plan: RoutinePlan, catalog: (name: string) => Ex
   if (goal === "fat_loss" && perWeek(strength.length) < rules.minStrengthDaysInDeficit) {
     warnings.push("Para mantener el músculo al perder peso hacen falta al menos dos días de fuerza.");
   }
-  if (goal === "muscle" && experience !== "beginner") {
+  if ((goal === "muscle" || goal === "fat_loss") && experience !== "beginner") {
     const short = (["chest", "back", "quads"] as const).filter((g) => (sets[g] ?? 0) < rules.muscleSets);
-    if (short.length > 0) warnings.push(`Para ganar músculo conviene llegar a unas ${rules.muscleSets} series semanales: ${listed(short)}.`);
+    if (short.length > 0) warnings.push(`Para ganar músculo, o no perderlo en déficit, conviene llegar a unas ${rules.muscleSets} series semanales: ${listed(short)}.`);
   }
   if (goal === "strength" && experience !== "beginner" && !all.some(({ repMin }) => repMin <= rules.strengthReps)) {
     warnings.push(`Para ganar fuerza falta trabajo pesado: algún básico a ${rules.strengthReps} repeticiones o menos.`);

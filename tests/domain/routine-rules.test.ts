@@ -27,7 +27,7 @@ const run = (p: RoutinePlan, context = {}) => routineWarnings(p, catalog, contex
 
 describe("the code's review of a routine", () => {
   it("has nothing to say about a balanced week", () => {
-    expect(routineWarnings(plan(day("mon", FULL), day("wed", [], walk), day("fri", FULL), day("sat", [], walk)), catalog, { goal: "fat_loss" })).toEqual([]);
+    expect(routineWarnings(plan(day("mon", FULL), day("wed", [], walk), day("fri", FULL), day("sat", [], walk)), catalog, { goal: "fat_loss", experience: "beginner" })).toEqual([]);
   });
   it("names the large groups nobody trains", () => {
     expect(run(plan(day("mon", ["Press"]), day("thu", ["Press"])))).toMatch(/Sin trabajo de: espalda, cuádriceps, isquiotibiales y glúteos, abdomen/);
@@ -41,10 +41,22 @@ describe("the code's review of a routine", () => {
     expect(run(plan(day("mon", FULL), day("tue", ["Press"])))).toMatch(/Día mon y Día tue.*pecho/);
     expect(run(plan(day("sun", FULL), day("mon", FULL)))).toMatch(/Día sun y Día mon/);
   });
-  it("asks for a rest day; a gentle walk is rest", () => {
-    const week = (last: Day) => plan(...(["mon", "tue", "wed", "thu", "fri", "sat"] as const).map((d) => day(d, [], walk)), last);
-    expect(run(week(day("sun", [], walk)))).toMatch(/día sin entreno exigente/);
-    expect(run(week(day("sun", [], { ...walk, intensity: "low" })))).not.toMatch(/día sin entreno exigente/);
+  it("asks for a rest day; a walk leaves the day free, a long or hard session does not", () => {
+    const week = (last: Day) => plan(...(["mon", "tue", "wed", "thu", "fri", "sat"] as const).map((d) => day(d, ["Plancha"])), last);
+    const free = /día sin entreno exigente/;
+    expect(run(week(day("sun", [], { ...walk, durationMin: 90 })))).toMatch(free);
+    expect(run(week(day("sun", [], { ...walk, durationMin: 45, patterns: ["striking"] })))).toMatch(free);
+    expect(run(week(day("sun", [], { ...walk, durationMin: 45 })))).not.toMatch(free);
+    expect(run(week(day("sun", [], { ...walk, durationMin: 90, intensity: "low" })))).not.toMatch(free);
+  });
+  it("lets a walk go on a day the user does not train", () => {
+    const walking = plan(day("mon", FULL), day("sun", [], { ...walk, durationMin: 45 }));
+    expect(run(walking, { trainingDays: ["mon"] })).not.toMatch(/días disponibles/);
+  });
+  it("asks for enough sets to keep the muscle when losing fat, but not of a beginner", () => {
+    const two = plan(day("mon", FULL), day("thu", FULL));
+    expect(run(two, { goal: "fat_loss", experience: "intermediate" })).toMatch(/10 series.*pecho \(6\)/);
+    expect(run(two, { goal: "fat_loss", experience: "beginner" })).not.toMatch(/10 series/);
   });
   it("warns of heavy legs the day before a hard session", () => {
     const sport = { type: "Kickboxing", durationMin: 75, intensity: "high" as const };

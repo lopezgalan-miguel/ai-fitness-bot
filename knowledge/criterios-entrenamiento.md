@@ -49,6 +49,7 @@ Todos parten de lo mismo: cada grupo grande dos veces por semana, un día de des
 - Quien empieza o vuelve tras un parón va en la parte baja del rango de series; súbelas solo si progresa y recupera bien.
 - Artes marciales, carrera o cardio intenso: mejor en otro día o separados varias horas de la fuerza. Si coinciden en la misma sesión, primero lo que más importe para el objetivo.
 - Evita la pierna pesada justo antes de un día exigente de golpeo, carrera o saltos.
+- Caminar a paso ligero hasta una hora no cuenta como entreno exigente: cabe en un día de descanso.
 - Al menos un día a la semana sin entreno exigente, y como mucho tres sesiones de intensidad alta de deporte o cardio.
 - Más de 25 series en una sesión son demasiadas: reparte.
 - El tirón, al menos tantas series como el empuje de pecho.
