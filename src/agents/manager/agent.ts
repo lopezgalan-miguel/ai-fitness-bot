@@ -93,7 +93,7 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
       `(${STATUS_LABEL[g.status] ?? g.status})`,
   );
   if (lines.length === 0) lines.push("Sin objetivos todavía.");
-  if (!criteriaAvailable) lines.push("Faltan los criterios del autor: aún no se pueden fijar objetivos SMART.");
+  if (!criteriaAvailable) lines.push("Faltan los criterios profesionales: aún no se pueden fijar objetivos SMART.");
   return { title: "Objetivos SMART", body: lines.join("\n") };
 }
 
@@ -331,7 +331,7 @@ export function createAgent(deps: AgentDeps): Agent {
                 {
                   title: "Aviso de seguridad",
                   body:
-                    `${retired.join("\n")}\nCon los criterios del autor, esos valores ya no son saludables y el código ` +
+                    `${retired.join("\n")}\nCon los criterios profesionales, esos valores ya no son saludables y el código ` +
                     "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir al dietista una dieta nueva dentro de los rangos.",
                 },
               ]),

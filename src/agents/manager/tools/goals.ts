@@ -20,7 +20,7 @@ export type GoalToolDeps = {
 };
 
 export const MISSING_CRITERIA_ERROR =
-  "Faltan los criterios del autor (config/criteria.json), así que todavía no se pueden fijar objetivos. " +
+  "Faltan los criterios profesionales (config/criteria.json), así que todavía no se pueden fijar objetivos. " +
   "Díselo al usuario y sigue con lo demás.";
 
 function failed(deps: GoalToolDeps, toolName: string, error: unknown, message: string) {
@@ -133,7 +133,7 @@ export const goalTools = (deps: GoalToolDeps) => ({
     description:
       "Propone el objetivo SMART de la fase activa: peso objetivo en kg y fecha límite (AAAA-MM-DD), " +
       "normalmente el fin de la fase. El peso de partida sale del perfil. Valida que el ritmo sea " +
-      "alcanzable según los criterios del autor y lo guarda como propuesta, sin fijarlo; una propuesta " +
+      "alcanzable según los criterios profesionales y lo guarda como propuesta, sin fijarlo; una propuesta " +
       "nueva sustituye a las anteriores. Devuelve el ritmo semanal en % y en kg; si no es alcanzable, " +
       "devuelve el objetivo más cercano posible y la fecha más temprana. Usa esas cifras tal cual.",
     inputSchema: z.object({

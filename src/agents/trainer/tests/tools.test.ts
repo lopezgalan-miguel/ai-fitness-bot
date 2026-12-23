@@ -518,7 +518,7 @@ describe("save_plan (routine)", () => {
     const { training: _training, ...withoutTraining } = TEST_CRITERIA;
     expect(saveRoutine({ ...deps, criteria: withoutTraining }, { plan: routine(), reason: "x" })).toEqual({
       ok: false,
-      error: expect.stringMatching(/Faltan los criterios de entrenamiento del autor/),
+      error: expect.stringMatching(/Faltan los criterios de entrenamiento/),
     });
     expect(deps.plans.getLatestDraft("training")).toBeNull();
   });
@@ -565,7 +565,7 @@ describe("save_plan (routine)", () => {
     const { deps } = trainerFixture();
     expect(saveRoutine({ ...deps, criteria: null }, { plan: routine(), reason: "x" })).toEqual({
       ok: false,
-      error: expect.stringMatching(/criterios del autor/),
+      error: expect.stringMatching(/criterios profesionales/),
     });
     expect(saveRoutine(deps, { plan: { days: [], progression: "x" }, reason: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/days/) });
   });

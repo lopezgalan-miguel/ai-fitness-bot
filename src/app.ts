@@ -278,7 +278,7 @@ export function createCoach(opts: {
     const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, queue, send, timezone, logger });
     if (backupDir === null) return own;
     const nightly = createNightly({
-      backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile("."), knowledgeDir }, date),
+      backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile(".") }, date),
       hasBackup: (date) => hasBackup(backupDir, date),
       usage, settings, queue, send, timezone, logger,
     });

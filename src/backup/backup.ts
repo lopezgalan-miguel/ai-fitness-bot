@@ -7,7 +7,6 @@ export type BackupDeps = {
   /** Must exist: a folder that is not mounted is a failure to report, not one to create. */
   dir: string;
   configDir: string;
-  knowledgeDir: string;
 };
 
 const KEEP = 14;
@@ -20,10 +19,10 @@ const copies = (dir: string) => readdirSync(dir).filter((name) => DATED.test(nam
 /** Whether there is a copy of a date. */
 export const hasBackup = (dir: string, date: string): boolean => existsSync(join(dir, date, "coach.sqlite"));
 
-function copyFiles(from: string, to: string, wanted: (name: string) => boolean): void {
+function copyFiles(from: string, to: string): void {
   mkdirSync(to, { mode: 0o700 });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (!entry.isFile() || entry.name.startsWith(".") || entry.name.includes(".example.") || !wanted(entry.name)) continue;
+    if (!entry.isFile() || entry.name.startsWith(".") || entry.name.includes(".example.")) continue;
     copyFileSync(join(from, entry.name), join(to, entry.name));
     chmodSync(join(to, entry.name), 0o600);
   }
@@ -33,7 +32,7 @@ function copyFiles(from: string, to: string, wanted: (name: string) => boolean):
  * Copies the database, while in use, and the author's files that are not in git into `dir/<date>`,
  * and removes the oldest copies. The secrets of `.env` are not copied.
  */
-export async function createBackup({ db, dir, configDir, knowledgeDir }: BackupDeps, date: string): Promise<void> {
+export async function createBackup({ db, dir, configDir }: BackupDeps, date: string): Promise<void> {
   const work = join(dir, UNFINISHED);
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { mode: 0o700 });
@@ -50,8 +49,7 @@ export async function createBackup({ db, dir, configDir, knowledgeDir }: BackupD
       copy.close();
     }
     chmodSync(file, 0o600);
-    copyFiles(configDir, join(work, "config"), () => true);
-    copyFiles(knowledgeDir, join(work, "knowledge"), (name) => name.startsWith("criterios-"));
+    copyFiles(configDir, join(work, "config"));
     renameSync(work, join(dir, date));
   } catch (error) {
     rmSync(work, { recursive: true, force: true });

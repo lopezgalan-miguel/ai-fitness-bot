@@ -53,7 +53,7 @@ describe("proposeGoal", () => {
 
   it("explains that the author's criteria are missing", () => {
     const result = proposeGoal({ ...deps, criteria: null, turnStartedAt: turn1 }, goal);
-    expect(result).toEqual({ ok: false, error: expect.stringMatching(/faltan los criterios del autor/i) });
+    expect(result).toEqual({ ok: false, error: expect.stringMatching(/faltan los criterios profesionales/i) });
   });
 
   it("needs phases, a current weight and the height first", () => {

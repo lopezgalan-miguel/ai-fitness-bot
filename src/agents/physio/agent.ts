@@ -21,7 +21,7 @@ import { createWebSession, PHYSIO_WEB_SEARCHES, webSearchTools, withSources, typ
 import { withProfessionalAdvice } from "./advice.ts";
 import { createPhysioTools, type PhysioToolDeps } from "./tools/index.ts";
 
-/** Shared persona, the role file with the health notice, the author's criteria and the physio's own prompt.md. */
+/** Shared persona, the role file with the health notice, the professional criteria and the physio's own prompt.md. */
 export function loadPhysioKnowledge(knowledgeDir: string): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,

@@ -113,10 +113,10 @@ export function routineProgress(active: StoredPlan, timezone: string, now: Date,
 }
 
 const MISSING_CRITERIA =
-  "Faltan los criterios del autor (config/criteria.json): no puedo validar el volumen de la rutina. Díselo al manager.";
+  "Faltan los criterios profesionales (config/criteria.json): no puedo validar el volumen de la rutina. Díselo al manager.";
 
 const MISSING_TRAINING_CRITERIA =
-  "Faltan los criterios de entrenamiento del autor (sección training de config/criteria.json): no puedo validar el " +
+  "Faltan los criterios de entrenamiento (sección training de config/criteria.json): no puedo validar el " +
   "volumen de la rutina. Díselo al manager.";
 
 /** The author's training criteria, or null while criteria.json is missing or has no training section. */
@@ -630,7 +630,7 @@ export function saveRoutine(
           error:
             `Volumen semanal por encima del máximo: ` +
             `${volume.tooHigh.map((g) => `${MUSCLE_GROUP_LABELS[g.group]}: ${g.sets} series`).join("; ")} ` +
-            `(máximo del autor: ${range.max} series por grupo muscular). Quita series de esos grupos y vuelve a guardar.`,
+            `(máximo saludable: ${range.max} series por grupo muscular). Quita series de esos grupos y vuelve a guardar.`,
           tooHigh: volume.tooHigh.map(groupView),
         },
         "volume",
@@ -765,7 +765,7 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
         "Valida y guarda la rutina como borrador: días (con nombre único y, si toca, día de la semana), ejercicios del " +
         "catálogo con series y rango de repeticiones, o una actividad como artes marciales, y el criterio de progresión. " +
         "El código rechaza ejercicios desconocidos, los que incumplen una lesión activa, el volumen semanal por encima " +
-        "del máximo del autor y, antes de la duración mínima de la rutina activa, una rutina que no sea una variación " +
+        "del máximo saludable y, antes de la duración mínima de la rutina activa, una rutina que no sea una variación " +
         "pequeña de ella; devuelve el detalle para que corrijas y vuelvas a guardar. Devuelve si es una rutina nueva " +
         "(kind: new) o una variación de la activa (kind: variation), y su duración en semanas.",
       inputSchema: z.object({

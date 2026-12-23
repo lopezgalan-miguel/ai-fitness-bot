@@ -23,19 +23,16 @@ let deps: NightlyDeps;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "fitness-backup-"));
   dir = join(root, "copias");
-  for (const folder of ["copias", "config", "knowledge"]) mkdirSync(join(root, folder));
+  for (const folder of ["copias", "config"]) mkdirSync(join(root, folder));
   writeFileSync(join(root, "config/criteria.json"), "{}");
   writeFileSync(join(root, "config/criteria.example.json"), "{}");
-  writeFileSync(join(root, "knowledge/criterios-nutricion.md"), "propio");
-  writeFileSync(join(root, "knowledge/criterios-nutricion.example.md"), "plantilla");
-  writeFileSync(join(root, "knowledge/persona.md"), "en git");
   db = openDatabase(join(root, "coach.sqlite"));
   new ProfileRepo(db, USER_ID).save({ goal: "Ganar fuerza" });
   sent = [];
   lines = [];
   clock = new Date("2026-01-15T03:00:30Z");
   deps = {
-    backup: (date) => createBackup({ db, dir, configDir: join(root, "config"), knowledgeDir: join(root, "knowledge") }, date),
+    backup: (date) => createBackup({ db, dir, configDir: join(root, "config") }, date),
     hasBackup: (date) => hasBackup(dir, date),
     usage: new UsageRepo(db, USER_ID), settings: new SettingsRepo(db, USER_ID), queue: new SerialQueue(),
     send: async ({ text }) => void sent.push(text), timezone: "Europe/Madrid", now: () => clock,
@@ -54,9 +51,8 @@ describe("createBackup", () => {
   it("copies the database, in one readable file, and the author's files that are not in git", async () => {
     await backup("2026-01-15");
     const copy = join(dir, "2026-01-15");
-    expect(readdirSync(copy).sort()).toEqual(["coach.sqlite", "config", "knowledge"]);
+    expect(readdirSync(copy).sort()).toEqual(["coach.sqlite", "config"]);
     expect(readdirSync(join(copy, "config"))).toEqual(["criteria.json"]);
-    expect(readdirSync(join(copy, "knowledge"))).toEqual(["criterios-nutricion.md"]);
     expect(statSync(copy).mode & 0o777).toBe(0o700);
     expect(statSync(join(copy, "coach.sqlite")).mode & 0o777).toBe(0o600);
     expect(new ProfileRepo(openDatabase(join(copy, "coach.sqlite")), USER_ID).get()).toEqual({ goal: "Ganar fuerza" });
@@ -75,7 +71,7 @@ describe("createBackup", () => {
   it("leaves nothing that looks like a copy when it fails, and clears what a cut one left", async () => {
     mkdirSync(join(dir, ".a-medias"));
     writeFileSync(join(dir, ".a-medias", "resto"), "");
-    const broken = createBackup({ db, dir, configDir: join(root, "no-existe"), knowledgeDir: root }, "2026-01-15");
+    const broken = createBackup({ db, dir, configDir: join(root, "no-existe") }, "2026-01-15");
     await expect(broken).rejects.toThrow();
     expect(readdirSync(dir).filter((n) => !n.startsWith("."))).toEqual([]);
     await backup("2026-01-15");

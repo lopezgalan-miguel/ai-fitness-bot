@@ -48,7 +48,7 @@ describe("calculate_requirements", () => {
     const { deps } = dietFixture();
     expect(calculateRequirementsTool({ ...deps, criteria: null })).toEqual({
       ok: false,
-      error: expect.stringMatching(/criterios del autor/),
+      error: expect.stringMatching(/criterios profesionales/),
     });
   });
 });

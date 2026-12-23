@@ -81,7 +81,7 @@ const choiceSchema = z
   .strict();
 
 const MISSING_CRITERIA =
-  "Faltan los criterios del autor (config/criteria.json): no puedo calcular requerimientos ni validar planes. " +
+  "Faltan los criterios profesionales (config/criteria.json): no puedo calcular requerimientos ni validar planes. " +
   "Díselo al manager.";
 
 function logged<T extends object>(deps: DietitianToolDeps, name: string, result: ToolResult<T>, extra: object = {}) {
@@ -515,7 +515,7 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
     }),
     calculate_requirements: tool({
       description:
-        "Calcula TMB, gasto diario, objetivo calórico y macros de la fase activa con el perfil y los criterios del autor. " +
+        "Calcula TMB, gasto diario, objetivo calórico y macros de la fase activa con el perfil y los criterios profesionales. " +
         "Sin valores, usa los de por defecto; con ellos, los del usuario, siempre dentro de los rangos saludables que " +
         "devuelve (un valor fuera de rango se rechaza). Usa siempre estas cifras: no calcules nada tú.",
       inputSchema: z.object({ settings: settingsInput.optional() }),
