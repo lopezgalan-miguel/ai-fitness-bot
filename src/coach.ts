@@ -62,6 +62,7 @@ const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
 const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
 
 const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
+const BODY_COMMAND = /^\/informe(@\w+)?(\s|$)/;
 const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
@@ -70,6 +71,8 @@ const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 /** After the reply of a turn that activated a plan whose PDF could not be prepared. */
 export const PDF_FAILED_NOTE =
   "No he podido preparar el PDF del plan, pero el plan sí está activo. Pídemelo más tarde con /pdf.";
+/** After a turn that was going to send the body report and could not prepare it. */
+export const BODY_FAILED_NOTE = "No he podido preparar tu informe corporal, pero tus medidas están guardadas. Pídemelo más tarde con /informe.";
 export const NO_ACTIVE_PLANS_REPLY =
   "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
 const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
@@ -176,11 +179,40 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
     // A plan activated in the turn: its PDF goes with the reply. If it fails, the plan stays active.
     const { documents, failed } = await plansPdfs((reply.activatedPlanIds ?? []).map((id) => ({ id })), "activation");
-    const note = failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`;
+    const body = reply.bodyReport === true ? await bodyReport() : null;
+    if (body !== null && body !== "failed") documents.push(body);
+    const note = (failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`) + (body === "failed" ? `\n\n${BODY_FAILED_NOTE}` : "");
     return {
       text: prefix + formatReply(reply.speaker, reply.text) + note,
       ...(documents.length === 0 ? {} : { documents }),
       ...keyboardAfterTurn(force),
+    };
+  }
+
+  /** The body report. "failed" is logged, never fatal to the reply; null if the profile lacks data. */
+  async function bodyReport(): Promise<OutgoingDocument | "failed" | null> {
+    try {
+      return await deps.pdfs.bodyReport();
+    } catch (error) {
+      logger.error("pdf_failed", { trigger: "body", error: error instanceof Error ? error.name : typeof error, detail: error instanceof Error ? error.message : undefined });
+      return "failed";
+    }
+  }
+
+  /** /informe without the model. */
+  async function bodyCommand(prefix: string): Promise<OutgoingMessage> {
+    const report = await bodyReport();
+    const text =
+      report === null
+        ? "Para tu informe corporal necesito tu sexo, fecha de nacimiento, altura y peso: escribe /start y te enseño el formulario."
+        : report === "failed"
+          ? "No he podido preparar tu informe corporal; inténtalo de nuevo en un rato."
+          : "Aquí tienes tu informe corporal. Para actualizarlo, dime tu cintura, tu cadera y tu peso.";
+    remember("/informe", text);
+    return {
+      text: prefix + formatReply("manager", text),
+      ...(report === null || report === "failed" ? {} : { documents: [report] }),
+      ...keyboardAfterTurn(false),
     };
   }
 
@@ -430,6 +462,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
+      if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
       if (TODAY_COMMAND.test(text)) return today(prefix);
       if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
       if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);

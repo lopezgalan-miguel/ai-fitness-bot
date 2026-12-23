@@ -24,6 +24,7 @@ import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts"
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import type { MealsRepo } from "../../../storage/repos/meals-repo.ts";
 import type { PlansRepo, StoredPlan } from "../../../storage/repos/plans-repo.ts";
+import type { ProgressSource } from "../../../progress/progress-source.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
 import { webSearchTools, type WebSession } from "../../shared/web-search.ts";
@@ -39,6 +40,8 @@ export type DietitianToolDeps = {
   plans: PlansRepo;
   /** The user's meals: logged pending, confirmed by the manager with the user's yes. */
   meals: MealsRepo;
+  /** Weights and measurements: their evolution goes in the context. */
+  progress: ProgressSource;
   lookup: FoodLookup;
   prices: PriceResolver;
   /** Prices saved by chat: the user's, and estimates from the web. */

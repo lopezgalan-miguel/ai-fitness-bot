@@ -18,7 +18,6 @@ Qué hace la primera versión:
 
 Qué queda fuera de la primera versión:
 
-- Medidas y composición corporal: llegarán con la integración con Corparex. La v1 solo guarda el peso semanal del check-in.
 - WhatsApp, notas de voz e interfaz web.
 - Varios usuarios y uso por otros preparadores. La v1 solo deja `user_id` en todas las tablas y la cabecera del PDF configurable, para no cerrar esa puerta.
 
@@ -95,7 +94,7 @@ Reglas:
 - El check-in informa, pero no cambia el estado guardado de un objetivo: el siguiente lo propone el manager y lo confirma el usuario.
 - Un objetivo en riesgo dos semanas seguidas obliga al agente responsable a proponer un ajuste del plan o del propio objetivo.
 
-Medir el objetivo corporal exige datos de peso antes de la integración con Corparex. En v1 el check-in semanal pide el peso y lo guarda en la implementación local de `ProgressSource`; Corparex la sustituirá.
+El check-in semanal pide el peso; `ProgressSource` lo une con las medidas corporales que dé el usuario.
 
 ## Arquitectura
 
@@ -109,7 +108,7 @@ El agente es un único proceso Node dividido en capas; el núcleo no sabe nada d
 | Dominio | `src/domain/` | Cálculos puros sin entrada ni salida: requerimientos, macros, volumen de entreno, progresión |
 | Almacenamiento | `src/storage/` | Repositorios sobre SQLite y migraciones |
 | Programador | `src/scheduler/` | Dispara check-ins y recordatorios como eventos internos |
-| Progreso | `src/progress/` | Puerto `ProgressSource` para la futura integración con Corparex |
+| Progreso | `src/progress/` | Puerto `ProgressSource` y evolución corporal |
 
 Estructura del repositorio, autocontenido en una carpeta:
 
@@ -339,6 +338,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/pausa` | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
 | `/exportar` | Envía un JSON con todos los datos |
 | `/gasto` | Llamadas al modelo y tokens de hoy, por agente |
+| `/informe` | Informe corporal en PDF con los últimos datos |
 
 ### Alta inicial
 
@@ -502,25 +502,15 @@ El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para
 
 Las instrucciones de cada agente se envían en dos partes. La parte fija (persona, voz o papel, `prompt.md` y criterios) va primero y se marca para la caché de prompts del proveedor; la variable (perfil, fases, plan, resumen y fecha) va después. Así, las llamadas que llegan en menos de cinco minutos leen la parte fija de la caché a una fracción del precio. El log registra los tokens leídos y escritos en caché de cada turno.
 
-## Integración futura con Corparex
+## Medidas e informe corporal
 
-El histórico de peso, medidas y composición corporal no se implementa en el agente: lo aportará Corparex. La v1 solo guarda el peso semanal del check-in y deja preparado el punto de conexión.
+Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectarla, el bot reutiliza su informe en PDF y sus fórmulas (decisión del 23 de diciembre de 2026).
 
-```ts
-interface ProgressSource {
-  getLatest(): Promise<BodySnapshot | null>;
-  getHistory(from: Date, to: Date): Promise<BodySnapshot[]>;
-}
-```
-
-- `BodySnapshot` lleva fecha y campos opcionales alineados con las métricas de Corparex: peso, perímetros, IMC, porcentaje de grasa, masa magra e índice cintura-cadera.
-- En v1, `ProfileProgressSource` guarda el peso que el usuario da en cada check-in semanal y devuelve ese histórico.
-- Más adelante, `CorparexProgressSource` sustituye a la anterior sin tocar el agente ni las herramientas, que dependen solo de la interfaz.
-- Cuando haya histórico, el check-in semanal lo usará para ajustar calorías según la tendencia.
-
-Las fórmulas de `src/domain/` deben dar los mismos resultados que Corparex. Como ambos proyectos son TypeScript, lo ideal es que compartan el mismo módulo de cálculo.
-
-La vía por la que Corparex entregará los datos está sin decidir y depende de dónde los guarde hoy; figura en las preguntas abiertas.
+- `ProgressSource` sigue siendo el único punto por el que el agente lee la evolución. `BodyProgressSource` une los pesos del check-in y las medidas de `body_measurements` (cintura, cadera, peso y % de grasa medido, una fila por día); en el mismo día manda la medida.
+- `src/domain/body.ts` calcula IMC, gasto en reposo y diario (con `corparex-formulas`), grasa estimada (fórmula de Palafolls, con IMC y cintura), masa magra e índices de cintura. Una medición de grasa del usuario tiene prioridad sobre la estimación, que siempre se presenta como tal.
+- La masa magra es el peso menos la grasa, para que sumen 100 %. El rango saludable de grasa depende del sexo y la edad (Gallagher et al., 2000), y el índice cintura-altura usa los tramos de NICE.
+- El informe llega al guardar medidas, al pedirlo y con `/informe`, sin modelo. La cintura y la cadera cuentan durante 14 días. No se registra en `documents`: se regenera desde los datos.
+- El dietista recibe la evolución en su contexto, calculada por código.
 
 ## Seguridad y privacidad
 
@@ -614,7 +604,7 @@ La implementación va en nueve fases, de la 0 a la 8, y deja la 9 para más adel
 | 6. Búsqueda web | Herramienta `search_web` con la API de Brave Search detrás de una interfaz `WebSearchSource`, para lo que el bot no obtiene con sus herramientas y algún precio suelto | Una búsqueda devuelve resultados con su fuente citada; un valor nutricional o un precio sacado de la web se guarda como estimado y con su URL; ninguna búsqueda sale sin `BRAVE_SEARCH_API_KEY`; los tests no llaman a la API |
 | 7. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
 | 8. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
-| 9. Corparex | `CorparexProgressSource` | Pendiente de definir, fuera de esta implementación |
+| 9. Informe corporal | Medidas, `BodyProgressSource`, informe en PDF con el diseño de Corparex y `/informe` | Al dar las medidas llega el PDF; con la segunda fecha, muestra la evolución |
 
 Reglas de trabajo para Claude Code:
 
@@ -637,7 +627,7 @@ Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 - [x] Presupuesto semanal de comida. Antes de la fase 2. Resuelto: es un dato del perfil (`weeklyFoodBudgetEur`) que el usuario da en el formulario.
 - [x] Diseño y cabecera de los PDF. Antes de la fase 4. Resuelto: en esta versión, sin marca (solo el título del documento), con el estilo de los informes de Corparex (banda de color con el título, Helvetica y tablas con encabezados de color) sobre una paleta neutra; nombre, subtítulo, logotipo y colores, opcionales, en `config/pdf.json` (ver «Generador de PDF»).
 - [x] Día y hora del check-in semanal y franja de silencio. Antes de la fase 7. Resuelto: domingos a las 9:00 y silencio de 22:00 a 8:00 (Europe/Madrid); los dos se cambian hablando con el bot.
-- [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 9.
+- [x] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Resuelto: no los guarda ni está publicado; el bot reutiliza su informe en PDF (ver «Medidas e informe corporal»).
 - [x] Búsqueda en internet. Resuelto: fase propia después de la 5, con una API de búsqueda propia (Brave Search) detrás de una interfaz, para que funcione con cualquier modelo; solo para lo que el bot no obtiene con sus herramientas y algún precio suelto.
 
 ## Fuentes

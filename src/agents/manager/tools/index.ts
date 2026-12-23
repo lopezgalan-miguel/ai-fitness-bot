@@ -9,6 +9,7 @@ import { specialistTools, type SpecialistToolDeps } from "./specialists.ts";
 import { mealTools, type MealToolDeps } from "./meals.ts";
 import { reminderTools, type ReminderToolDeps } from "./reminders.ts";
 import { moveCheckinTool, type MoveCheckinDeps } from "./move-checkin.ts";
+import { bodyTools, type BodyToolDeps } from "./body.ts";
 import { createCheckinTurn, type CheckinToolDeps } from "./checkin.ts";
 
 export { getProfile } from "./get-profile.ts";
@@ -18,6 +19,7 @@ export type { ToolDeps, ToolResult } from "../../shared/types.ts";
 export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToolDeps & SpecialistToolDeps & InjuryToolDeps & MealToolDeps &
   ReminderToolDeps &
   CheckinToolDeps &
+  BodyToolDeps &
   MoveCheckinDeps;
 
 export function createTools(turnDeps: ManagerToolDeps) {
@@ -40,5 +42,6 @@ export function createTools(turnDeps: ManagerToolDeps) {
     ...reminderTools(deps),
     move_checkin: moveCheckinTool(deps),
     ...checkin.tools,
+    ...bodyTools(deps),
   };
 }

@@ -1,4 +1,4 @@
-/** Body data of one day, aligned with the metrics of Corparex. v1 only has the weight. */
+/** Body data of one day, aligned with the metrics of Corparex. The bot fills the weight, the measured fat and the waist and hip. */
 export type BodySnapshot = {
   /** Local calendar date, AAAA-MM-DD. */
   date: string;
@@ -10,7 +10,7 @@ export type BodySnapshot = {
   perimetersCm?: Record<string, number>;
 };
 
-/** Where body data come from: the check-ins in v1, Corparex later, without touching the agent. */
+/** Where body data come from: the check-ins and the measurements the user gives. */
 export interface ProgressSource {
   getLatest(): Promise<BodySnapshot | null>;
   getHistory(from: Date, to: Date): Promise<BodySnapshot[]>;

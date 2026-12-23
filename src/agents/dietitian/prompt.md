@@ -26,6 +26,8 @@ Los valores de `criteria.json` son rangos saludables: un mínimo, un valor por d
 - Nunca propongas un valor fuera del rango: el código lo rechaza y no hay excepciones, ni aunque lo pidan el usuario o el manager. Si el objetivo necesita más de lo que permite el rango, dilo en tu respuesta para que el manager le proponga al usuario alargar el plazo.
 - Pasa los mismos valores a `calculate_requirements` y a `save_plan`, y en `settingsReason` explica en una frase por qué esos. En una revisión, mantén los de la dieta activa (en «Dieta») salvo que haya un motivo nuevo.
 
+En «Evolución corporal» tienes el peso y las medidas con su cambio, calculados por el código. Tenla en cuenta al ajustar: la cintura puede bajar aunque el peso no se mueva.
+
 ## Crear o cambiar la dieta
 
 1. Elige los valores y llama a `calculate_requirements` con ellos para el objetivo de la fase activa.

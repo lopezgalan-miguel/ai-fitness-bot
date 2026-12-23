@@ -540,3 +540,29 @@ describe("/exportar and /gasto", () => {
     expect(reply.documents.map((d) => d.name)).toEqual([`plan-${id}.pdf`]);
   });
 });
+
+describe("body report", () => {
+  const handlerWith = (agent: Agent) => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+
+  it("/informe sends it by code and leaves it in the history", async () => {
+    noticeAlreadyShown();
+    const reply = (await handlerWith({ runTurn: async () => { throw new Error("no model"); } })(msg("/informe"))) as { text: string; documents: { name: string }[] };
+    expect(reply.documents.map((d) => d.name)).toEqual(["informe-corporal-2026-01-15.pdf"]);
+    expect(training.messages.unsummarized()).toHaveLength(2);
+  });
+
+  it("goes with the reply of the turn that asks for it", async () => {
+    noticeAlreadyShown();
+    const reply = await handlerWith({ runTurn: async () => ({ text: "Guardado.", speaker: "manager", bodyReport: true }) })(msg("cintura 80"));
+    expect(reply).toMatchObject({ text: `${M}Guardado.`, documents: [{ name: "informe-corporal-2026-01-15.pdf" }] });
+  });
+
+  it("a failure to prepare it does not lose the reply", async () => {
+    noticeAlreadyShown();
+    training.pdfs = pdfService(db, USER_ID, { render: async () => { throw new Error("sin memoria"); } });
+    const reply = (await handlerWith({ runTurn: async () => ({ text: "Guardado.", speaker: "manager", bodyReport: true }) })(msg("cintura 80"))) as { text: string; documents?: unknown };
+    expect(reply.text).toContain("Guardado.");
+    expect(reply.text).toContain("/informe");
+    expect(reply.documents).toBeUndefined();
+  });
+});

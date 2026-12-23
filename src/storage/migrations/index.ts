@@ -16,6 +16,7 @@ import { sql as usdaRelevance } from "./014-usda-relevance.ts";
 import { sql as webFacts } from "./015-web-facts.ts";
 import { sql as proactivity } from "./016-proactivity.ts";
 import { sql as modelUsage } from "./017-model-usage.ts";
+import { sql as bodyMeasurements } from "./018-body-measurements.ts";
 
 type Migration = { version: number; sql: string };
 
@@ -41,6 +42,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 15, sql: webFacts },
   { version: 16, sql: proactivity },
   { version: 17, sql: modelUsage },
+  { version: 18, sql: bodyMeasurements },
 ];
 
 /** Applies pending migrations in order, each in its own transaction. Returns the versions applied. */

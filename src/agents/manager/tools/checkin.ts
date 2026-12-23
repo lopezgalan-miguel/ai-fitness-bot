@@ -12,6 +12,7 @@ import { localIsoDate } from "../../../domain/dates.ts";
 import { mergeProfile } from "../../../domain/profile.ts";
 import { shiftDate } from "../../../domain/schedule.ts";
 import type { Logger } from "../../../logger.ts";
+import { evolutionLines, fullHistory } from "../../../progress/evolution.ts";
 import type { ProgressSource } from "../../../progress/progress-source.ts";
 import { weekLines } from "../../../scheduler/jobs.ts";
 import { closedWithoutWeight, openCheckin, type Checkin, type CheckinsRepo } from "../../../storage/repos/checkins-repo.ts";
@@ -180,7 +181,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
 
   const progress = () =>
     guarded("get_progress", async () => {
-      const history = await deps.progress.getHistory(new Date(0), deps.turnStartedAt);
+      const history = await fullHistory(deps.progress, deps.turnStartedAt);
       const weights = history.flatMap(({ date, weightKg }) => (weightKg === undefined ? [] : [{ date, weightKg }]));
       const [first, last] = [weights[0], weights.at(-1)];
       deps.logger.info("tool_called", { tool: "get_progress", ok: true });
@@ -189,6 +190,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         weights: weights.slice(-12),
         changeKg: first === undefined || last === undefined ? null : Math.round((last.weightKg - first.weightKg) * 10) / 10,
         since: first?.date ?? null,
+        evolution: evolutionLines(history),
       };
     });
 
@@ -239,7 +241,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         execute: async (input) => recent(input),
       }),
       get_progress: tool({
-        description: "Los pesos de los check-ins, con su fecha, y el cambio total en kg calculado por código.",
+        description: "Los pesos de los check-ins y de las medidas, con su fecha, y la evolución del peso, la cintura, la cadera y la grasa medida, calculada por código.",
         inputSchema: z.object({}),
         execute: async () => progress(),
       }),

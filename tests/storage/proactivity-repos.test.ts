@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ProfileProgressSource } from "../../src/progress/profile-source.ts";
+import { BodyProgressSource } from "../../src/progress/body-source.ts";
+import { MeasurementsRepo } from "../../src/storage/repos/measurements-repo.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "../../src/storage/repos/reminders-repo.ts";
@@ -73,9 +74,9 @@ describe("CheckinsRepo", () => {
       const id = repo.open(date, week, at(`${date}T08:00:00Z`));
       repo.recordAnswers(id, weightKg === undefined ? { energy: 3 } : { weightKg }, null, at(`${date}T09:00:00Z`));
     }
-    const progress = new ProfileProgressSource(repo);
+    const progress = new BodyProgressSource(repo, new MeasurementsRepo(db, USER_ID));
     expect(await progress.getLatest()).toEqual({ date: "2026-01-18", weightKg: 79.2 });
     expect(await progress.getHistory(at("2026-01-01T00:00:00Z"), at("2026-01-10T00:00:00Z"))).toEqual([{ date: "2026-01-04", weightKg: 80 }]);
-    expect(await new ProfileProgressSource(new CheckinsRepo(db, OTHER)).getLatest()).toBeNull();
+    expect(await new BodyProgressSource(new CheckinsRepo(db, OTHER), new MeasurementsRepo(db, OTHER)).getLatest()).toBeNull();
   });
 });
