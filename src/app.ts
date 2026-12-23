@@ -21,6 +21,9 @@ import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
 import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } from "./pdf/config.ts";
 import { createPdfService } from "./pdf/service.ts";
+import { ProfileProgressSource } from "./progress/profile-source.ts";
+import { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
+import { RemindersRepo } from "./storage/repos/reminders-repo.ts";
 import { DocumentsRepo } from "./storage/repos/documents-repo.ts";
 import { openDatabase } from "./storage/db.ts";
 import { ExercisesRepo } from "./storage/repos/exercises-repo.ts";
@@ -182,6 +185,10 @@ export function createCoach(opts: {
   });
 
   const messages = new MessageRepo(db, userId);
+  const settings = new SettingsRepo(db, userId);
+  const checkins = new CheckinsRepo(db, userId);
+  const reminders = new RemindersRepo(db, userId);
+  reminders.ensureCheckin();
   const agent = createAgent({
     model: resolveModel(config.models.manager),
     profiles,
@@ -193,6 +200,10 @@ export function createCoach(opts: {
     exercises,
     workouts,
     meals,
+    reminders,
+    settings,
+    checkins,
+    progress: new ProfileProgressSource(checkins),
     dietitian,
     trainer,
     physio,
@@ -218,7 +229,7 @@ export function createCoach(opts: {
   });
   const handler = createCoachHandler({
     agent,
-    settings: new SettingsRepo(db, userId),
+    settings,
     profiles,
     formUrl,
     messages,

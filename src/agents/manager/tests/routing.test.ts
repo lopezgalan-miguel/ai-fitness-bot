@@ -14,6 +14,7 @@ import { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
 import { WorkoutsRepo } from "../../../storage/repos/workouts-repo.ts";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import { COMPLETE_PROFILE, finishOnboarding } from "../../../../tests/helpers/onboarding.ts";
+import { proactiveStores } from "../../../../tests/helpers/team.ts";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 
 /** Fictitious user id for the tests. */
@@ -72,6 +73,7 @@ beforeEach(() => {
     injuries,
     exercises,
     workouts,
+    ...proactiveStores(db, USER_ID),
     dietitian: {
       ask: async () => {
         calls.push("dietitian");

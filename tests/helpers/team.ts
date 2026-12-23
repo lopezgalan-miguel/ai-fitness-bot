@@ -3,6 +3,10 @@ import { createPriceResolver } from "../../src/foods/prices.ts";
 import { createLogger } from "../../src/logger.ts";
 import { DEFAULT_PDF_THEME } from "../../src/pdf/config.ts";
 import { createPdfService, type PdfServiceDeps } from "../../src/pdf/service.ts";
+import { ProfileProgressSource } from "../../src/progress/profile-source.ts";
+import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
+import { RemindersRepo } from "../../src/storage/repos/reminders-repo.ts";
+import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
 import { DocumentsRepo } from "../../src/storage/repos/documents-repo.ts";
 import { FoodsRepo } from "../../src/storage/repos/foods-repo.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
@@ -14,6 +18,17 @@ import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { WorkoutsRepo } from "../../src/storage/repos/workouts-repo.ts";
 
+/** Reminders, check-ins and what they need, over a test database. */
+export function proactiveStores(db: DatabaseSync, userId: number) {
+  const checkins = new CheckinsRepo(db, userId);
+  return {
+    checkins,
+    progress: new ProfileProgressSource(checkins),
+    reminders: new RemindersRepo(db, userId),
+    settings: new SettingsRepo(db, userId),
+  };
+}
+
 /** The manager's training and injury dependencies, for tests that never reach the trainer or the physio. */
 export function idleTrainingTeam(db: DatabaseSync, userId: number) {
   return {
@@ -21,6 +36,7 @@ export function idleTrainingTeam(db: DatabaseSync, userId: number) {
     injuries: new InjuriesRepo(db, userId),
     exercises: new ExercisesRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),
+    ...proactiveStores(db, userId),
     trainer: { ask: async () => ({ reply: "", draftPlanId: null, injuryRelated: false }) },
     physio: {
       ask: async () => ({ reply: "", injuryIds: [] }),
