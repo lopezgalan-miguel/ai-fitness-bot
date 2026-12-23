@@ -103,6 +103,7 @@ describe("createTools", () => {
       "get_progress",
       "get_recent_checkins",
       "list_reminders",
+      "move_checkin",
       "propose_goal",
       "record_checkin_answers",
       "save_checkin",

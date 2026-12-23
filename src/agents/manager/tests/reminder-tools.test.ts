@@ -8,7 +8,7 @@ import { deleteReminder, listReminders, setQuietHours, setReminder, type Reminde
 let deps: ReminderToolDeps;
 beforeEach(() => {
   const { reminders, settings } = proactiveStores(openDatabase(":memory:"), 111111111);
-  deps = { reminders, settings, logger: createLogger("error", () => {}), turnStartedAt: new Date("2026-01-15T12:00:00Z") };
+  deps = { reminders, settings, logger: createLogger("error", () => {}), timezone: "Europe/Madrid", turnStartedAt: new Date("2026-01-15T12:00:00Z") };
 });
 
 describe("set_reminder", () => {

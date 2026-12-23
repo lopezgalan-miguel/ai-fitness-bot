@@ -52,7 +52,7 @@ function offsetAt(at: number, timeZone: string): number {
 }
 
 /** The instant of a local date and time. An hour repeated by the clock change gives always the same one. */
-function instantOf(date: string, time: string, timeZone: string): Date {
+export function instantOf(date: string, time: string, timeZone: string): Date {
   const wall = Date.parse(`${date}T${time}:00Z`);
   const guess = wall - offsetAt(wall, timeZone);
   return new Date(wall - offsetAt(guess, timeZone));
@@ -68,6 +68,17 @@ export function lastDue({ time, days }: Schedule, now: Date, timeZone: string): 
     if (at.getTime() <= now.getTime()) return at;
   }
   return null;
+}
+
+/** The first time a schedule falls due after an instant. */
+export function nextDue({ time, days }: Schedule, after: Date, timeZone: string): Date {
+  const today = localIsoDate(after, timeZone);
+  for (let ahead = 0; ahead <= 8; ahead += 1) {
+    const date = shiftDate(today, ahead);
+    const at = instantOf(date, time, timeZone);
+    if (days.includes(weekdayOf(date)) && at.getTime() > after.getTime()) return at;
+  }
+  throw new Error("El horario no tiene días");
 }
 
 /** When the bot does not write on its own, in local time: `from` included, `to` not. Equal: never. */

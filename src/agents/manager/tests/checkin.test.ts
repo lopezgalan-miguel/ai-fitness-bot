@@ -149,7 +149,7 @@ describe("weekly check-in", () => {
     expect(base.checkins.current()?.evaluation?.status).toBe("on_track");
   });
 
-  it("two weeks are the same goal and within ten days", async () => {
+  it("two weeks are the same goal and within thirteen days", async () => {
     activeGoal();
     const goalId = base.goals.listCurrent()[0]!.id;
     const saves = async () => {
@@ -203,6 +203,18 @@ describe("weekly check-in", () => {
     await expect(createAgent({ ...base, model }).runTurn("79,5")).rejects.toThrow();
     expect(base.checkins.recent(1)).toEqual([]);
     expect(base.checkins.current()).toMatchObject({ status: "answered", answers: ANSWERS, summary: null, planIds: [] });
+  });
+
+  it("is done early in one message: opened, answered and closed in the same turn", async () => {
+    base.profiles.save({
+      goal: "Ganar fuerza", sex: "F", birthDate: "1992-04-10", heightCm: 168, weightKg: 61, activityLevel: "moderate",
+      experience: "beginner", trainingDays: ["mon", "thu"], equipment: ["mancuernas"], foodPreferences: ["legumbres"],
+      foodExclusions: [], weeklyFoodBudgetEur: 60, hasDietedBefore: false,
+    });
+    base.reminders.ensureCheckin(clock);
+    clock = new Date("2026-01-23T12:00:00Z");
+    await run([toolCallResult("move_checkin", {}), toolCallResult("record_checkin_answers", ANSWERS), ...consult, toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("ok")]);
+    expect(base.checkins.recent(1)[0]).toMatchObject({ date: "2026-01-23", status: "done", answers: ANSWERS });
   });
 
   it("refuses answers out of range or without an open check-in, and forgets one three days old", async () => {

@@ -250,7 +250,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         return reply(text);
       }
       if (command === "reminders") {
-        const text = remindersText(deps.reminders, settings);
+        const text = remindersText(deps.reminders, settings, now(), deps.timezone);
         remember("/recordatorios", text);
         return reply(text);
       }

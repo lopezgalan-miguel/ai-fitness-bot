@@ -33,9 +33,9 @@ export type CheckinToolDeps = {
   turnStartedAt: Date;
 };
 
-/** Two check-ins closer than this are not two weeks. */
+/** Two check-ins count as weeks in a row within these days: the user may move one of them. */
 const WEEK_MIN_DAYS = 5;
-const WEEK_MAX_DAYS = 10;
+const WEEK_MAX_DAYS = 13;
 const kg = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 
 /** The manager only hears of the check-in while there is one under way. */

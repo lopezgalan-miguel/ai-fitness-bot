@@ -300,6 +300,7 @@ export function createAgent(deps: AgentDeps): Agent {
         reminders: deps.reminders,
         settings: deps.settings,
         checkins: deps.checkins,
+        workouts: deps.workouts,
         progress: deps.progress,
         timezone,
         logger,

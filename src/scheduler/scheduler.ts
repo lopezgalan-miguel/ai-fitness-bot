@@ -2,13 +2,14 @@ import { formatReply } from "../agents/shared/speakers.ts";
 import type { OutgoingMessage } from "../channels/channel.ts";
 import { localIsoDate } from "../domain/dates.ts";
 import { missingProfileFields } from "../domain/profile.ts";
-import { isQuiet, lastDue, localTime, localTimeSchema, shiftDate, type QuietHours } from "../domain/schedule.ts";
+import { isQuiet, localTime, localTimeSchema, shiftDate, type QuietHours } from "../domain/schedule.ts";
 import type { Logger } from "../logger.ts";
 import type { SerialQueue } from "../queue.ts";
 import { openCheckin, type CheckinsRepo } from "../storage/repos/checkins-repo.ts";
 import type { MessageRepo } from "../storage/repos/message-repo.ts";
 import type { Reminder, RemindersRepo } from "../storage/repos/reminders-repo.ts";
 import type { SettingsRepo } from "../storage/repos/settings-repo.ts";
+import { lastDueOf } from "./moved-checkin.ts";
 import { checkinMessage, UNFINISHED_CHECKIN, REMINDER_NAMES, reminderMessage, type JobDeps, type NewCheckin, type ProactiveMessage } from "./jobs.ts";
 
 export const PAUSE_SETTING = "proactive_paused";
@@ -79,12 +80,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   let sending: Promise<void> = Promise.resolve();
 
   /** Send it, drop it for good, or leave it for a later tick. */
-  function decide(reminder: Reminder, due: Date, at: Date): "send" | "drop" | "wait" {
+  function decide(reminder: Reminder, due: Date, ignoreQuiet: boolean, at: Date): "send" | "drop" | "wait" {
     if (settings.get(PAUSE_SETTING) !== null) return "drop";
     const late = at.getTime() - due.getTime();
     const isCheckin = reminder.type === "checkin";
     if (late > (isCheckin ? CHECKIN_GRACE_MS : GRACE_MS)) return "drop";
-    const quiet = isQuiet(localTime(at, timezone), quietHours(settings)) && !(reminder.ignoreQuiet && late <= GRACE_MS);
+    const quiet = isQuiet(localTime(at, timezone), quietHours(settings)) && !(ignoreQuiet && late <= GRACE_MS);
     if (quiet) return isCheckin ? "wait" : "drop";
     return "send";
   }
@@ -104,8 +105,9 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     // It may have been changed, deleted or paused in the turn that was running.
     const reminder = reminders.get(id);
     if (reminder === null || !reminder.active || Date.parse(reminder.since) >= due.getTime()) return;
-    if (lastDue(reminder.schedule, at, timezone)?.getTime() !== due.getTime()) return;
-    const decision = decide(reminder, due, at);
+    const last = lastDueOf(reminder, settings, at, timezone);
+    if (last?.due.getTime() !== due.getTime()) return;
+    const decision = decide(reminder, due, last.ignoreQuiet, at);
     if (decision === "wait") return;
     const { type } = reminder;
     const message = decision === "drop" ? null : type === "checkin" ? weeklyCheckin(at) : reminderMessage(deps, reminder, at);
@@ -135,8 +137,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const at = now();
     const found = reminders.list().flatMap((reminder) => {
       if (!reminder.active || waiting.has(reminder.id)) return [];
-      const due = lastDue(reminder.schedule, at, timezone);
-      return due === null || due.getTime() <= Date.parse(reminder.since) ? [] : [{ id: reminder.id, due }];
+      const due = lastDueOf(reminder, settings, at, timezone)?.due;
+      return due === undefined || due.getTime() <= Date.parse(reminder.since) ? [] : [{ id: reminder.id, due }];
     });
     await Promise.all(
       found.map(async ({ id, due }) => {

@@ -3,13 +3,13 @@ import { z } from "zod";
 import { WEEKDAYS } from "../../../domain/profile.ts";
 import { isQuiet, localTimeSchema, type QuietHours, type Schedule } from "../../../domain/schedule.ts";
 import type { Logger } from "../../../logger.ts";
-import { reminderView } from "../../../scheduler/describe.ts";
+import { describeMoved, reminderView } from "../../../scheduler/describe.ts";
 import { PAUSE_SETTING, QUIET_SETTING, quietHours } from "../../../scheduler/scheduler.ts";
 import { DEFAULT_CHECKIN, REMINDER_TYPES, type RemindersRepo } from "../../../storage/repos/reminders-repo.ts";
 import type { SettingsRepo } from "../../../storage/repos/settings-repo.ts";
 import type { ToolResult } from "../../shared/types.ts";
 
-export type ReminderToolDeps = { reminders: RemindersRepo; settings: SettingsRepo; logger: Logger; turnStartedAt: Date };
+export type ReminderToolDeps = { reminders: RemindersRepo; settings: SettingsRepo; logger: Logger; timezone: string; turnStartedAt: Date };
 type View = ReturnType<typeof reminderView>;
 
 const MAX_REMINDERS = 20;
@@ -73,10 +73,16 @@ export function setReminder(deps: ReminderToolDeps, input: unknown): ToolResult<
   });
 }
 
-export function listReminders(deps: ReminderToolDeps): ToolResult<{ reminders: View[]; paused: boolean; quietHours: QuietHours }> {
+export function listReminders(deps: ReminderToolDeps): ToolResult<{
+  reminders: View[];
+  checkinMovedTo: string | null;
+  paused: boolean;
+  quietHours: QuietHours;
+}> {
   return run(deps, "list_reminders", () => ({
     ok: true,
     reminders: deps.reminders.list().map(reminderView),
+    checkinMovedTo: describeMoved(deps.settings, deps.turnStartedAt, deps.timezone),
     paused: deps.settings.get(PAUSE_SETTING) !== null,
     quietHours: quietHours(deps.settings),
   }));

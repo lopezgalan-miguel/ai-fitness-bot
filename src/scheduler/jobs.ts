@@ -87,7 +87,8 @@ function weekOf(deps: JobDeps, date: string, now: Date): CheckinWeek {
   };
 }
 
-const dayName = (date: string) => `${DAY_ES[weekdayOf(date)]} ${Number(date.slice(8))}`;
+/** "domingo 18". */
+export const dayName = (date: string) => `${DAY_ES[weekdayOf(date)]} ${Number(date.slice(8))}`;
 
 /** The week in two lines, for the user, the manager and the specialists alike. */
 export function weekLines(week: CheckinWeek): string[] {

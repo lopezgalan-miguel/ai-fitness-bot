@@ -220,6 +220,7 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
 | `save_price` | Guarda lo que cuesta un alimento: el precio del usuario o uno de la web con su URL, comprobado por código. El código calcula el precio por kilo | Sí |
 | `set_reminder`, `list_reminders`, `delete_reminder`, `set_quiet_hours` | Gestiona los recordatorios y la franja de silencio | Sí |
+| `move_checkin` | Adelanta o aplaza solo el próximo check-in, o lo abre en el momento | Sí |
 | `record_checkin_answers` | Guarda las respuestas del check-in y el peso en el perfil, y evalúa el objetivo de peso por código | Sí |
 | `save_checkin`, `get_recent_checkins` | Cierra el check-in con su resumen y sus ajustes, solo tras consultar al dietista y al entrenador, y consulta los anteriores | Sí |
 | `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
@@ -439,6 +440,7 @@ Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el ma
 ### Check-in semanal
 
 1. El programador lo lanza los domingos a las 9:00, o el día y la hora que elija el usuario. `/checkin` lo lanza a mano; si se cerró uno en los tres días anteriores, el automático no llega.
+   - El usuario puede avisar hablando de que ese día no le viene bien: `move_checkin` abre el check-in en el momento o lo mueve a otro día y hora, antes del siguiente. Sustituye solo al de esa semana; los demás no cambian.
 2. El código envía en un solo mensaje el resumen de los siete días completos anteriores (entrenos hechos frente a los previstos y media de las comidas registradas) y las preguntas: peso, adherencia, energía, hambre y sueño, del 1 al 5, y molestias.
 3. Con la respuesta, `record_checkin_answers` guarda el peso en el perfil y evalúa el objetivo. Las respuestas de varios mensajes se suman. Un check-in sin respuesta caduca a los tres días; uno cerrado sin peso lo admite durante ese plazo.
 4. En el mismo turno, el manager consulta al dietista y al entrenador, y al fisioterapeuta si hay molestias. El código adjunta los datos del check-in a las peticiones al dietista y al entrenador, para que ninguna cifra se pierda por el camino. Resume la semana y propone ajustes coordinados, o ninguno.
