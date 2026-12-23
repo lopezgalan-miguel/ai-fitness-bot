@@ -1,5 +1,5 @@
 {
-  "_instrucciones": "Plantilla. Cópiala a config/exercises.seed.json (fuera de git) y añade tus ejercicios en \"exercises\". Se carga al arrancar; los ejercicios que el entrenador añada hablando con el bot tienen prioridad y no se pisan. Las restricciones de una lesión se comprueban contra los grupos y los patrones de cada ejercicio, así que etiquétalos con cuidado. El bot ya trae un catálogo base sin máquinas (src/domain/base-exercises.ts): un ejercicio de tu lista manda sobre el de la base con el mismo nombre.",
+  "_instrucciones": "Plantilla. Cópiala a config/exercises.seed.json (fuera de git) y añade tus ejercicios en \"exercises\". Se carga al arrancar; los ejercicios que el entrenador añada hablando con el bot tienen prioridad y no se pisan. Las restricciones de una lesión se comprueban contra los grupos y los patrones de cada ejercicio, así que etiquétalos con cuidado. El bot ya trae un catálogo base (src/domain/base-exercises.ts): un ejercicio de tu lista manda sobre el de la base con el mismo nombre.",
   "_campos": {
     "name": "Nombre en español, único en la lista.",
     "aliases": "Otros nombres con los que lo escribes (opcional). Ni el nombre ni los alias pueden repetirse entre ejercicios.",
