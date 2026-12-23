@@ -183,7 +183,7 @@ describe("log_workout", () => {
     expect(result).toMatchObject({ ok: true, warnings: [expect.stringMatching(/Press banca.*Hombro derecho.*empuje horizontal/)] });
   });
 
-  it("without the author's criteria it logs and compares, but gives no suggestion", () => {
+  it("without the professional criteria it logs and compares, but gives no suggestion", () => {
     const { deps } = trainerFixture();
     const result = logWorkout({ ...deps, criteria: null }, { entries: [{ exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 }] });
     expect(result).toMatchObject({ ok: true, exercises: [{ comparison: { trend: "first" }, suggestion: null }] });
@@ -561,7 +561,7 @@ describe("save_plan (routine)", () => {
     expect(onInjuryRelated).toHaveBeenCalledOnce();
   });
 
-  it("explains that the author's criteria are missing, and rejects a malformed routine", () => {
+  it("explains that the professional criteria are missing, and rejects a malformed routine", () => {
     const { deps } = trainerFixture();
     expect(saveRoutine({ ...deps, criteria: null }, { plan: routine(), reason: "x" })).toEqual({
       ok: false,

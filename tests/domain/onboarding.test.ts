@@ -70,7 +70,7 @@ describe("onboardingStatus", () => {
     }
   });
 
-  it("says the goal is waiting for the author's criteria when they are missing", () => {
+  it("says the goal is waiting for the professional criteria when they are missing", () => {
     expect(onboardingStatus({ profile, phases, goals: [], criteriaAvailable: false }).missing).toEqual([
       "objetivo SMART (espera a los criterios profesionales)",
     ]);

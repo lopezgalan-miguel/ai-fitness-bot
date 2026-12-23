@@ -122,7 +122,7 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar a mano: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y `knowledge/criterios-*.md` (sus criterios profesionales); después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y `knowledge/criterios-*.md` (sus criterios profesionales); después basta con reiniciar el servicio (`docker compose restart`). Si el servidor se actualiza solo, cámbialos por pull request: con cambios locales, deja de actualizarse. Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/` y `copias/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
@@ -138,7 +138,7 @@ deploy/restore.sh copias/2026-01-15
 
 El script para el bot, pone la copia en su sitio y lo arranca. Lo que hubiera antes queda apartado en `data/antes-de-restaurar-<fecha>/`. Los archivos de la copia son del usuario del contenedor (UID 1000): si el tuyo es otro, ejecútalo con `sudo`.
 
-Los cambios que hagas a mano en `knowledge/persona.md` y los papeles de los agentes no van en la copia: esos archivos están en git.
+Los cambios que hagas a mano en `knowledge/` no van en la copia: esos archivos están en git.
 
 Las copias están en el mismo servidor, así que no te protegen si lo pierdes: llévate alguna fuera de vez en cuando. `/exportar` te envía todos tus datos en un JSON para consultarlos, pero el script no restaura desde él.
 

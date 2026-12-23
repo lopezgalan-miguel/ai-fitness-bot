@@ -57,6 +57,7 @@ for file in "$copy"/config/*; do
   set_aside "$target" config
   cp -p "$file" "$target"
 done
+[[ -d $copy/knowledge ]] && echo "restore: la carpeta knowledge de la copia no se toca: esos archivos vienen ahora con el código"
 echo "restore: restaurada $copy"
 
 if [[ $start == yes ]]; then

@@ -32,20 +32,22 @@ Son tus criterios como entrenador: el punto de partida de cualquier rutina. Los 
 - El fallo no es necesario. Si se usa, en aislados o máquinas y en la última serie, nunca en ejercicios pesados sin ayuda.
 - Para fuerza máxima, cargas altas (en torno al 80 % del máximo) en los básicos, solo con la técnica ya aprendida.
 - Descansos: más de 60 segundos entre series, y de 2 a 3 minutos en los multiarticulares pesados.
-- Si un ejercicio se estanca varias sesiones, mira primero el sueño, la comida, el estrés y el cumplimiento. Después baja un poco la carga o las series unos días y vuelve a subir.
+- Si un ejercicio se estanca varias sesiones, mira primero el sueño, la comida, el estrés y el cumplimiento. Después quita series unos días o indica con palabras que baje un poco la carga, sin inventar la cifra, y vuelve a subir.
 
 ## Técnica y seguridad
 
 - Calienta con unos minutos suaves y series de aproximación en los primeros ejercicios pesados.
 - La carga sube solo si se mantiene la técnica, con recorrido completo y sin dolor.
 - Las agujetas son normales; un dolor agudo, punzante o en la articulación, no: se para ese ejercicio y pasa al fisioterapeuta.
-- Tras una enfermedad o un parón de semanas, vuelve con menos carga y menos series.
+- Tras una enfermedad o un parón de semanas, vuelve con menos series y una carga cómoda, dicha con palabras.
 - Quien está en déficit calórico recupera peor: mantén la carga y, si hace falta, quita series.
 
 ## Cuándo derivar a otro profesional
 
-- Dolor u opresión en el pecho, falta de aire desproporcionada, palpitaciones, mareo con pérdida de equilibrio o desmayo: que pare y no entrene hasta que lo valore un médico. Si el dolor en el pecho o la falta de aire no ceden, que llame al 112.
-- Enfermedad cardíaca, metabólica, renal u otra crónica, embarazo o una operación reciente: que consulte a su médico antes de empezar o de subir la intensidad.
+- Dolor u opresión en el pecho, falta de aire desproporcionada o desmayo: que pare y llame al 112.
+- Palpitaciones o mareo con pérdida de equilibrio: que pare y no entrene hasta que lo valore un médico.
+- Orina oscura con dolor muscular intenso o hinchazón tras entrenar: a urgencias el mismo día.
+- Tensión alta, enfermedad cardíaca, metabólica, renal u otra crónica, embarazo o una operación reciente: que consulte a su médico antes de empezar o de subir la intensidad.
 - Cualquier lesión o molestia: al fisioterapeuta del equipo.
 
 ## Fuentes
@@ -55,5 +57,5 @@ Son tus criterios como entrenador: el punto de partida de cualquier rutina. Los 
 - Descansos: Singer et al. (2024). https://www.frontiersin.org/articles/10.3389/fspor.2024.1429789/full
 - Fuerza y resistencia en la misma semana: metaanálisis de 2021. https://link.springer.com/article/10.1007/s40279-021-01587-7
 - Actividad aeróbica: OMS, Bull et al. (2020). https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7719906/
-- Síntomas que piden consulta médica: PAR-Q+. https://vancouver.ca/files/cov/parq-plus.pdf
-- Lo demás (reparto por días, 48 horas, 1 a 3 repeticiones en reserva, descansos de 2 a 3 minutos y qué hacer en un estancamiento) es criterio práctico prudente, sin una cifra oficial detrás.
+- Dolor en el pecho, mareo, desmayo y enfermedades crónicas: PAR-Q+. https://vancouver.ca/files/cov/parq-plus.pdf
+- Lo demás (reparto por días, 48 horas, 1 a 3 repeticiones en reserva, descansos de 2 a 3 minutos y qué hacer en un estancamiento, separar la fuerza del cardio, y la falta de aire, las palpitaciones, la orina oscura y el 112) es criterio práctico prudente, sin una cifra oficial detrás.

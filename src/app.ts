@@ -53,7 +53,7 @@ const knowledgeDir = fileURLToPath(new URL("../knowledge", import.meta.url));
 const configFile = (name: string) => fileURLToPath(new URL(`../config/${name}`, import.meta.url));
 
 /**
- * The author's criteria to use, or null, with a warning in the log when they are missing or invalid,
+ * The professional criteria to use, or null, with a warning in the log when they are missing or invalid,
  * or when they lack the training section (an older criteria.json: nutrition works, routines wait).
  */
 export function reportCriteria(load: CriteriaLoad, logger: Logger): Criteria | null {
