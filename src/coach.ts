@@ -1,5 +1,6 @@
 import type { Agent } from "./agents/manager/agent.ts";
 import { userFacingError } from "./agents/shared/errors.ts";
+import { SpendLimitError, type Spend } from "./agents/shared/spend.ts";
 import { formatReply } from "./agents/shared/speakers.ts";
 import type { IncomingMessage, MessageHandler, OutgoingDocument, OutgoingMessage } from "./channels/channel.ts";
 import {
@@ -9,6 +10,7 @@ import {
   renderProfileTemplate,
   type FormResult,
 } from "./domain/profile-form.ts";
+import { localIsoDate } from "./domain/dates.ts";
 import { mergeProfile, missingProfileFields } from "./domain/profile.ts";
 import type { Logger } from "./logger.ts";
 import { SerialQueue } from "./queue.ts";
@@ -59,6 +61,9 @@ const CHECKIN_COMMAND = /^\/checkin(@\w+)?(\s|$)/;
 const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
 const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
 
+const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
+const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
+
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
 const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 
@@ -92,6 +97,10 @@ export type CoachDeps = {
   /** /checkin, /recordatorios and /pausa. */
   checkins: CheckinsRepo;
   reminders: RemindersRepo;
+  /** Each message starts its own count of tokens; /gasto. */
+  spend: Pick<Spend, "beginTurn" | "report">;
+  /** /exportar: everything stored about the user, as JSON. */
+  exportData: () => string;
   /** Shared with the scheduler, so its messages never land in the middle of a turn. */
   queue?: SerialQueue;
   now?: () => Date;
@@ -151,6 +160,9 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         error: error instanceof Error ? error.name : typeof error,
         statusCode: (error as { statusCode?: number }).statusCode,
       });
+      if (onError !== undefined && error instanceof SpendLimitError) {
+        return { text: `${prefix}He guardado tu perfil. ${userFacingError(error)}`, ...keyboardAfterTurn(force) };
+      }
       if (onError !== undefined) return { text: prefix + onError, ...keyboardAfterTurn(force) };
       return { text: prefix + userFacingError(error) };
     }
@@ -269,6 +281,23 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
   }
 
+  /** /exportar and /gasto without the model. The history keeps that they were asked for, not the data. */
+  function dataCommand(command: "/exportar" | "/gasto", prefix: string): OutgoingMessage {
+    try {
+      const documents = command === "/gasto" ? [] : [{ name: `datos-${localIsoDate(now(), deps.timezone)}.json`, content: Buffer.from(deps.exportData()) }];
+      const text =
+        command === "/gasto"
+          ? deps.spend.report()
+          : "Aquí tienes todos los datos que guardo de ti, en un archivo JSON. Incluye datos de salud y nuestra conversación: guárdalo en un sitio seguro.";
+      remember(command, text);
+      logger.info("data_command", { command });
+      return { text: prefix + formatReply("manager", text), ...(documents.length === 0 ? {} : { documents }), ...keyboardAfterTurn(false) };
+    } catch (error) {
+      logger.error("data_command_failed", { command, error: error instanceof Error ? error.name : typeof error });
+      return { text: prefix + userFacingError(error) };
+    }
+  }
+
   /** The dietitian's request for a meal photo: the vision estimate and the caption, as data. */
   function mealRequest(analysis: Extract<PhotoAnalysis, { kind: "meal" }>, caption: string): string {
     return [
@@ -350,6 +379,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
 
   return (msg) =>
     queue.run(async () => {
+      deps.spend.beginTurn();
       const form = readForm(msg);
       if (form === "not_a_form") return { text: "Ese archivo no es el formulario del perfil." };
       if (form !== null) return saveForm(form.source, form.result);
@@ -388,6 +418,8 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
       if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);
       if (PAUSE_COMMAND.test(text)) return proactiveCommand("pause", prefix);
+      if (EXPORT_COMMAND.test(text)) return dataCommand("/exportar", prefix);
+      if (SPEND_COMMAND.test(text)) return dataCommand("/gasto", prefix);
       return managerTurn(msg.text, prefix);
     });
 }

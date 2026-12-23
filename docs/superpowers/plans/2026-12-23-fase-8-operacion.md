@@ -2,11 +2,11 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-23-fase-8-operacion-design.md`. Sin dependencias nuevas. Test que falla primero en cada tarea.
 
-- [ ] **1. Gasto.** Migración 017 (`model_usage`), `UsageRepo`, `src/agents/shared/spend.ts` (`createSpend`, `SpendLimitError`), configuración, aviso al usuario.
-- [ ] **2. Copias.** `src/backup/backup.ts` (`createBackup`), `src/backup/nightly.ts` (hora, reintento, aviso, resumen de uso), montaje de `copias/`.
-- [ ] **3. Restaurar.** `deploy/restore.sh`.
-- [ ] **4. Comandos.** `/exportar` (`src/export.ts`) y `/gasto`.
-- [ ] **5. Aceptación y documentación.** Restaurar en una instalación limpia; el tope corta las llamadas de todo el equipo.
+- [x] **1. Gasto.** Migración 017 (`model_usage`), `UsageRepo`, `src/agents/shared/spend.ts` (`createSpend`, `SpendLimitError`), configuración, aviso al usuario.
+- [x] **2. Copias.** `src/backup/backup.ts` (`createBackup`), `src/backup/nightly.ts` (hora, reintento, aviso, resumen de uso), montaje de `copias/`.
+- [x] **3. Restaurar.** `deploy/restore.sh`.
+- [x] **4. Comandos.** `/exportar` (`src/export.ts`) y `/gasto`.
+- [x] **5. Aceptación y documentación.** Restaurar en una instalación limpia; el tope corta las llamadas de todo el equipo.
 
 ## Review Focus
 

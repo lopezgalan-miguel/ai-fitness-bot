@@ -1,13 +1,15 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Channel } from "../src/channels/channel.ts";
 import { WEEKDAYS } from "../src/domain/profile.ts";
+import { localIsoDate } from "../src/domain/dates.ts";
 import { localTime } from "../src/domain/schedule.ts";
 import { runCoach } from "../src/run.ts";
 import { openDatabase } from "../src/storage/db.ts";
 import { RemindersRepo } from "../src/storage/repos/reminders-repo.ts";
+import { UsageRepo } from "../src/storage/repos/usage-repo.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { createCoach, reportCriteria, reportPdfConfig } from "../src/app.ts";
 import { loadChatConfig } from "../src/config.ts";
@@ -91,6 +93,43 @@ describe("createCoach", () => {
     arrive();
     await Promise.all([tick, turn]);
     expect(answered).toBe(true);
+    db.close();
+    coach.close();
+  });
+});
+
+describe("createCoach: limits and copies", () => {
+  const setup = (extra: object) => {
+    const root = mkdtempSync(join(tmpdir(), "fitness-bot-"));
+    const dbPath = join(root, "bot.sqlite");
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath, ...extra };
+    const coach = createCoach({ config, userId: 1, logger: logged().logger, formUrl: null });
+    const db = openDatabase(dbPath);
+    new SettingsRepo(db, 1).set("profile_keyboard_shown", "x");
+    return { root, coach, db, today: localIsoDate(new Date(), config.timezone) };
+  };
+
+  it("no message nor photo reaches a model once the limit of the day is reached", async () => {
+    const { coach, db, today } = setup({ dailyCallLimit: 1 });
+    new UsageRepo(db, 1).begin(today, "manager");
+    const base = { userId: 1, chatId: 1, receivedAt: new Date() };
+    const text = async (msg: object) => ((await coach.handler({ ...base, text: "", ...msg })) as { text: string }).text;
+    expect(await text({ text: "hola" })).toMatch(/tope de 1 llamadas/);
+    expect(await text({ image: { data: new Uint8Array([1]), mediaType: "image/png" } })).toMatch(/tope de 1 llamadas/);
+    expect(await text({ text: "/gasto" })).toMatch(/1 de 1 llamadas/);
+    expect(new UsageRepo(db, 1).callsOn(today)).toBe(1);
+    db.close();
+    coach.close();
+  });
+
+  it("the copies start with the bot, and closing waits for them", async () => {
+    const backupDir = mkdtempSync(join(tmpdir(), "fitness-copias-"));
+    const { coach, db } = setup({ backupDir });
+    const scheduler = coach.scheduler(async () => {});
+    scheduler.start();
+    await scheduler.stop();
+    expect(readdirSync(backupDir)).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)]);
+    expect(readdirSync(join(backupDir, readdirSync(backupDir)[0]!))).toContain("coach.sqlite");
     db.close();
     coach.close();
   });

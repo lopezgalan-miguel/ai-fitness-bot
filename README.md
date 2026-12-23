@@ -6,7 +6,9 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 7 (proactividad): el bot también escribe por iniciativa propia, en hora de Madrid.
+Fase 8 (operación): copias nocturnas que se restauran con un script, `/exportar` con todos tus datos, tope diario de llamadas al modelo y `/gasto`.
+
+En la fase 7 llegó la proactividad: el bot también escribe por iniciativa propia, en hora de Madrid.
 
 - **Recordatorios** que pides hablando («avísame a las 7:30 los días de entreno»): el entreno del día, las comidas o lo que te falte por registrar. `/recordatorios` los lista y `/pausa` los corta y los reactiva. De 22:00 a 8:00 solo llegan los que pidas a una hora concreta de esa franja, que también puedes cambiar.
 - **Check-in semanal**, los domingos a las 9:00 o con `/checkin`: resume tus entrenos y tus comidas y te pregunta por el peso, la adherencia, la energía, el hambre, el sueño y las molestias. Si ese día no puedes, dilo («el domingo no estoy, hagámoslo ahora», «mejor el viernes a las 18:00») y se mueve solo el de esa semana. Con tu respuesta, el manager consulta al dietista y al entrenador y propone ajustes, o ninguno. El código dice si tu objetivo de peso va bien o está en riesgo. Los planes solo cambian si lo confirmas.
@@ -92,8 +94,8 @@ Requisitos: Docker con Docker Compose.
 4. Crea la carpeta de datos. En Linux, el contenedor corre con el usuario sin privilegios `node` (UID 1000), que debe poder escribir en ella:
 
    ```sh
-   mkdir -p data
-   sudo chown 1000:1000 data
+   mkdir -p data copias
+   sudo chown 1000:1000 data copias
    ```
 
 5. Copia las plantillas de criterios a sus nombres reales y rellénalas con los tuyos. Los archivos reales quedan fuera de git:
@@ -126,7 +128,25 @@ Para actualizar a mano: `git pull` y repite el paso 6. Las migraciones de la bas
 
 El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
-El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
+El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/` y `copias/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
+
+### Copias de seguridad
+
+Cada noche a las 4:00 el bot guarda una copia en `copias/AAAA-MM-DD/` y conserva las 14 últimas; si estaba apagado, la hace al arrancar. Lleva la base de datos y tus archivos que no están en git (`config/` y los criterios de `knowledge/`). El `.env` no se copia: guarda tus claves aparte. Si una copia falla, el bot te avisa por Telegram.
+
+Para restaurar una, en la misma instalación o en una nueva con su `.env`:
+
+```sh
+deploy/restore.sh copias/2026-01-15
+```
+
+El script para el bot, pone la copia en su sitio y lo arranca. Lo que hubiera antes queda apartado en `data/antes-de-restaurar-<fecha>/`. Los archivos de la copia son del usuario del contenedor (UID 1000): si el tuyo es otro, ejecútalo con `sudo`.
+
+Las copias están en el mismo servidor, así que no te protegen si lo pierdes: llévate alguna fuera de vez en cuando. `/exportar` te envía todos tus datos en un JSON para consultarlos, pero el script no restaura desde él.
+
+### Límites de gasto
+
+Entre todos los agentes, el bot hace como mucho 200 llamadas al modelo al día (`DAILY_CALL_LIMIT`). Al llegar, avisa y no llama más hasta medianoche; los avisos, `/hoy`, `/entreno`, `/pdf` y `/exportar` siguen funcionando. `/gasto` enseña lo que llevas. `MAX_TURN_TOKENS` corta un solo mensaje que se dispare.
 
 ### Actualización automática
 

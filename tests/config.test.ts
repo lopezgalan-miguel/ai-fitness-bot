@@ -42,7 +42,18 @@ describe("loadConfig", () => {
       usdaApiKey: null,
       braveSearchApiKey: null,
       offUserAgent: null,
+      dailyCallLimit: 200,
+      maxTurnTokens: 1_500_000,
+      backupDir: "copias",
     });
+  });
+
+  it("reads the limits and the folder of the copies (phase 8); the terminal chat makes none", () => {
+    const env = { ...validEnv, DAILY_CALL_LIMIT: "50", MAX_TURN_TOKENS: "200000", BACKUP_DIR: "/otra" };
+    expect(loadConfig(env)).toMatchObject({ dailyCallLimit: 50, maxTurnTokens: 200_000, backupDir: "/otra" });
+    expect(loadConfig({ ...validEnv, DAILY_CALL_LIMIT: "" }).dailyCallLimit).toBe(200);
+    expect(() => loadConfig({ ...validEnv, DAILY_CALL_LIMIT: "0" })).toThrow(/DAILY_CALL_LIMIT/);
+    expect(loadChatConfig(env)).toMatchObject({ dailyCallLimit: 50, backupDir: null });
   });
 
   it("reads the food sources and the specialists' step limit (phase 2)", () => {

@@ -11,6 +11,8 @@ coverage/
 # Datos del usuario: base de datos, copias y exportaciones
 data/
 backups/
+copias/*
+!copias/.gitkeep
 *.sqlite
 *.sqlite-*
 *.db

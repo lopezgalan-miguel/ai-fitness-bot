@@ -1,3 +1,4 @@
+import { SpendLimitError } from "../src/agents/shared/spend.ts";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Agent } from "../src/agents/manager/agent.ts";
 import { GENERIC_ERROR_REPLY } from "../src/agents/shared/errors.ts";
@@ -33,7 +34,7 @@ const msg = (text: string): IncomingMessage => ({
 let settings: SettingsRepo;
 let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
   typeof idlePhotoChannel
-> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders">;
+> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData">;
 let documents: DocumentsRepo;
 let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
@@ -496,5 +497,28 @@ describe("commands of the bot's own messages", () => {
     expect(await textOf(handler(msg("/recordatorios")))).toMatch(/en pausa/);
     expect(await textOf(handler(msg("/pausa")))).toMatch(/activos/);
     expect(settings.get("proactive_paused")).toBeNull();
+  });
+});
+
+describe("/exportar and /gasto", () => {
+  it("answer by code: a JSON file, and the calls of the day", async () => {
+    noticeAlreadyShown();
+    const agent: Agent = { runTurn: async () => { throw new Error("sin modelo"); } };
+    const handler = createCoachHandler({
+      ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger(),
+      spend: { beginTurn: () => {}, report: () => "Hoy: 4 de 200 llamadas." }, exportData: () => '{"tables":{}}',
+    });
+    const reply = (await handler(msg("/exportar"))) as { text: string; documents: { name: string; content: Uint8Array }[] };
+    expect(reply.documents[0]?.name).toBe("datos-2026-01-15.json");
+    expect(Buffer.from(reply.documents[0]!.content).toString("utf8")).toBe('{"tables":{}}');
+    expect(((await handler(msg("/gasto"))) as { text: string }).text).toContain("4 de 200 llamadas");
+  });
+
+  it("a form saved when the limit is reached: the user knows both things", async () => {
+    const agent: Agent = { runTurn: async () => { throw new SpendLimitError("daily", 200); } };
+    noticeAlreadyShown();
+    const handler = createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+    const reply = (await handler({ ...msg(""), attachment: { kind: "form", data: JSON.stringify({ goal: "Ganar fuerza" }) } })) as { text: string };
+    expect(reply.text).toMatch(/He guardado tu perfil[\s\S]*200 llamadas/);
   });
 });
