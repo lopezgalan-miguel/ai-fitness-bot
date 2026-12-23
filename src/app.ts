@@ -21,6 +21,8 @@ import { createUsdaClient } from "./foods/usda.ts";
 import type { Logger } from "./logger.ts";
 import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } from "./pdf/config.ts";
 import { createPdfService } from "./pdf/service.ts";
+import { SerialQueue } from "./queue.ts";
+import { createScheduler, type Scheduler, type SchedulerDeps } from "./scheduler/scheduler.ts";
 import { ProfileProgressSource } from "./progress/profile-source.ts";
 import { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "./storage/repos/reminders-repo.ts";
@@ -82,7 +84,12 @@ export function createCoach(opts: {
   logger: Logger;
   /** Profile form page for Telegram; the terminal chat has none. */
   formUrl: string | null;
-}): { handler: MessageHandler; close(): void } {
+}): {
+  handler: MessageHandler;
+  /** What the bot sends on its own, through the channel that `send` writes to. */
+  scheduler(send: SchedulerDeps["send"]): Scheduler;
+  close(): void;
+} {
   const { config, userId, logger, formUrl } = opts;
   const knowledge = loadManagerKnowledge(knowledgeDir);
   const dietitianKnowledge = loadDietitianKnowledge(knowledgeDir);
@@ -227,7 +234,11 @@ export function createCoach(opts: {
     timezone: config.timezone,
     logger,
   });
+  const queue = new SerialQueue();
   const handler = createCoachHandler({
+    queue,
+    checkins,
+    reminders,
     agent,
     settings,
     profiles,
@@ -244,5 +255,7 @@ export function createCoach(opts: {
     timezone: config.timezone,
     logger,
   });
-  return { handler, close: () => db.close() };
+  const scheduler = (send: SchedulerDeps["send"]) =>
+    createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, queue, send, timezone: config.timezone, logger });
+  return { handler, scheduler, close: () => db.close() };
 }

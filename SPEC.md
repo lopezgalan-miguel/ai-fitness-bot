@@ -91,7 +91,8 @@ Reglas:
 - El peso objetivo también tiene que ser saludable: nunca por debajo de `bodyComposition.minTargetBmi`. Perder peso hacia la salud se acepta aunque el objetivo siga en sobrepeso; ganar peso hasta `overweightBmi` o más solo se acepta con una medición de grasa corporal por debajo del umbral de obesidad, porque el IMC no distingue el músculo de la grasa.
 - Lo relevante se garantiza enlazando cada objetivo a la fase activa.
 - Los objetivos los propone el agente y los confirma el usuario; nunca se fijan solos.
-- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo.
+- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo. Un objetivo de peso está en riesgo si el ritmo que haría falta desde hoy supera el máximo de `criteria.json`, si ha llegado su fecha límite, o si el peso no se ha acercado al objetivo desde el check-in anterior. Por ahora solo se evalúa el de peso: los del dietista y del entrenador están por hacer.
+- El check-in informa, pero no cambia el estado guardado de un objetivo: el siguiente lo propone el manager y lo confirma el usuario.
 - Un objetivo en riesgo dos semanas seguidas obliga al agente responsable a proponer un ajuste del plan o del propio objetivo.
 
 Medir el objetivo corporal exige datos de peso antes de la integración con Corparex. En v1 el check-in semanal pide el peso y lo guarda en la implementación local de `ProgressSource`; Corparex la sustituirá.
@@ -129,7 +130,7 @@ ai-fitness-bot/
     web/                  búsqueda web: search.ts (interfaz), brave.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
-    scheduler/            scheduler.ts, jobs.ts
+    scheduler/            scheduler.ts, jobs.ts, describe.ts
     progress/             progress-source.ts, profile-source.ts
     pdf/                  render.ts, document.ts, config.ts, service.ts, templates/ (dieta, rutina)
   knowledge/              persona.md, manager.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
@@ -157,7 +158,7 @@ Ciclo de un mensaje:
 6. Se guardan el turno y las llamadas a herramientas; el canal envía la respuesta, troceada si supera los 4096 caracteres de Telegram.
 7. Ante un error, el usuario recibe un aviso breve y el detalle va al log.
 
-Los eventos del programador siguen el mismo ciclo desde el paso 4, con un mensaje interno en lugar de uno del usuario.
+Los mensajes del programador pasan por la misma cola, pero los redacta el código, sin modelo: no gastan tokens y llegan aunque falle el proveedor. Quedan en el historial tras una marca «[Aviso automático: …]», para que el manager entienda la respuesta del usuario.
 
 ## Modelo de datos
 
@@ -172,8 +173,8 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | `workout_sessions` | Fecha local (Europe/Madrid), día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
 | `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg (vacía si es con el peso corporal), RIR opcional | Una fila por serie |
 | `meals` | Fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada | Solo cuentan en los totales las confirmadas |
-| `checkins` | Fecha, respuestas, resumen de la semana, ajustes propuestos y aceptados | Uno por semana |
-| `reminders` | Tipo, expresión cron, texto, activo, última ejecución | El programador las carga al arrancar |
+| `checkins` | Fecha, estado (`asked`, `answered`, `done`, `skipped`), cifras de la semana, respuestas, evaluación del objetivo de peso, resumen, ajustes propuestos y borradores hechos con él | Uno automático por semana; `/checkin` puede añadir otro. Un ajuste de plan está aceptado si su borrador se activó |
+| `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`), expresión cron, texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
 | `messages` | Rol, contenido, fecha, tokens usados | Historial de conversación |
 | `conversation_summary` | Resumen rodante del historial antiguo | Una fila, se reescribe |
 | `settings` | Pares clave-valor: zona horaria, franja de silencio, pausa de recordatorios | — |
@@ -217,8 +218,9 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden. La tienen el dietista, el entrenador y, con límites, el fisioterapeuta (ver «Búsqueda web») | No |
 | `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
 | `save_price` | Guarda lo que cuesta un alimento: el precio del usuario o uno de la web con su URL, comprobado por código. El código calcula el precio por kilo | Sí |
-| `set_reminder`, `list_reminders`, `delete_reminder` | Gestiona los recordatorios | Sí |
-| `save_checkin`, `get_recent_checkins` | Guarda y consulta check-ins | Sí |
+| `set_reminder`, `list_reminders`, `delete_reminder`, `set_quiet_hours` | Gestiona los recordatorios y la franja de silencio | Sí |
+| `record_checkin_answers` | Guarda las respuestas del check-in y el peso en el perfil, y evalúa el objetivo de peso por código | Sí |
+| `save_checkin`, `get_recent_checkins` | Cierra el check-in con su resumen y sus ajustes, solo tras consultar al dietista y al entrenador, y consulta los anteriores | Sí |
 | `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
 
 Reglas comunes:
@@ -330,8 +332,8 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/entreno` | Sesión que toca según la rutina activa |
 | `/pdf` | PDF de la dieta y de la rutina activas |
 | `/checkin` | Lanza el check-in semanal a mano |
-| `/recordatorios` | Lista y edita los recordatorios |
-| `/pausa` | Silencia los mensajes proactivos hasta nueva orden |
+| `/recordatorios` | Lista los recordatorios; se cambian hablando |
+| `/pausa` | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
 | `/exportar` | Envía un JSON con todos los datos |
 
 ### Alta inicial
@@ -435,18 +437,21 @@ Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el ma
 
 ### Check-in semanal
 
-1. El programador lanza el evento el día y la hora configurados.
-2. El agente reúne con herramientas los entrenos hechos frente a los planificados, las medias de comidas registradas y el check-in anterior.
-3. Pregunta en un solo mensaje por el peso, la adherencia, la energía, el hambre, el sueño y las molestias.
-4. Con las respuestas, el manager consulta al dietista y al entrenador, resume la semana y propone ajustes coordinados, o ninguno.
-5. Cualquier cambio de plan pasa por borrador y confirmación; `save_checkin` cierra el flujo.
+1. El programador lo lanza los domingos a las 9:00, o el día y la hora que elija el usuario. `/checkin` lo lanza a mano; si se cerró uno en los tres días anteriores, el automático no llega.
+2. El código envía en un solo mensaje el resumen de los siete días completos anteriores (entrenos hechos frente a los previstos y media de las comidas registradas) y las preguntas: peso, adherencia, energía, hambre y sueño, del 1 al 5, y molestias.
+3. Con la respuesta, `record_checkin_answers` guarda el peso en el perfil y evalúa el objetivo. Un check-in sin respuesta caduca a los tres días.
+4. En el mismo turno, el manager consulta al dietista y al entrenador, y al fisioterapeuta si hay molestias. El código adjunta los datos del check-in a las peticiones al dietista y al entrenador, para que ninguna cifra se pierda por el camino. Resume la semana y propone ajustes coordinados, o ninguno.
+5. `save_checkin` cierra el flujo. El código lo rechaza si falta la respuesta del dietista o del entrenador, o si el objetivo lleva dos semanas seguidas en riesgo y no se propone ningún ajuste.
+6. Cualquier cambio de plan pasa por borrador y confirmación.
 
 ### Recordatorios
 
-- Tipos: entreno del día, comidas, registro pendiente y check-in.
-- Se crean y cambian hablando («avísame a las 7:30 los días de entreno») o con `/recordatorios`.
-- Hay una franja de silencio configurable en la que no se envía nada.
-- Tras una caída del proceso, los recordatorios vencidos se descartan; solo el check-in se recupera.
+- Tipos: entreno del día (no llega en descanso ni si ya se ha entrenado), comidas, registro pendiente (solo si falta algo por apuntar) y check-in. Salvo el check-in, no existe ninguno hasta que el usuario lo pide.
+- Se crean y cambian hablando («avísame a las 7:30 los días de entreno»).
+- La franja de silencio, de 22:00 a 8:00 por defecto, frena lo que el bot envía por su cuenta. Un aviso que el usuario pide a una hora concreta de esa franja sí llega.
+- El programador es propio y sin dependencias: cada 30 segundos mira qué ha vencido desde la última ejecución, en hora de Madrid. Los recordatorios tienen un margen de 5 minutos, que cubre el reinicio de un despliegue; pasado, se descartan.
+- Tras una caída, el check-in se recupera hasta 48 horas después, fuera del silencio.
+- Lo que vence durante una pausa no se envía al reactivar.
 
 ## Prompt, criterios y contexto
 
@@ -618,10 +623,10 @@ Estas decisiones son de Miguel y conviene cerrarlas antes de la fase indicada.
 - [x] Límites de `criteria.json` para validar que un objetivo es alcanzable, como el ritmo máximo de cambio de peso. Antes de la fase 1. Resuelto: rangos saludables (mínimo, valor por defecto y máximo), déficit diario máximo, mínimo de kcal para adultos, peso objetivo saludable y proteína sobre un peso de referencia (ver «Prompt, criterios y contexto»).
 - [ ] Valores de `criteria.json` y contenido de los dos archivos de criterios. Antes de la fase 2. En parte: el `criteria.json` local tiene valores tomados de la literatura, pendientes de revisión de Miguel; los archivos de criterios siguen por escribir.
 - [x] Lista inicial de alimentos comunes para `foods.seed.json`, con su precio por kilo y su grupo de intercambio. Durante la fase 2. Resuelto: Miguel encarga la lista a Claude, que la genera con `npm run foods:seed` desde USDA (73 alimentos, con precios aproximados de supermercados españoles de diciembre de 2026); Miguel la revisa.
-- [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3.
+- [ ] Catálogo inicial de ejercicios para `exercises.seed.json`, con sus grupos y patrones de movimiento, y contenido de `criterios-fisioterapia.md`. Durante la fase 3. En parte: Miguel encarga el catálogo a Claude (74 ejercicios, fuera de git); `criterios-fisioterapia.md` sigue por escribir.
 - [x] Presupuesto semanal de comida. Antes de la fase 2. Resuelto: es un dato del perfil (`weeklyFoodBudgetEur`) que el usuario da en el formulario.
 - [x] Diseño y cabecera de los PDF. Antes de la fase 4. Resuelto: en esta versión, sin marca (solo el título del documento), con el estilo de los informes de Corparex (banda de color con el título, Helvetica y tablas con encabezados de color) sobre una paleta neutra; nombre, subtítulo, logotipo y colores, opcionales, en `config/pdf.json` (ver «Generador de PDF»).
-- [ ] Día y hora del check-in semanal y franja de silencio. Antes de la fase 7.
+- [x] Día y hora del check-in semanal y franja de silencio. Antes de la fase 7. Resuelto: domingos a las 9:00 y silencio de 22:00 a 8:00 (Europe/Madrid); los dos se cambian hablando con el bot.
 - [ ] Dónde guarda Corparex los datos hoy y por qué vía los entregará al agente. Antes de la fase 9.
 - [x] Búsqueda en internet. Resuelto: fase propia después de la 5, con una API de búsqueda propia (Brave Search) detrás de una interfaz, para que funcione con cualquier modelo; solo para lo que el bot no obtiene con sus herramientas y algún precio suelto.
 

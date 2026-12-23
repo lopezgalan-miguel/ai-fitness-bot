@@ -82,6 +82,7 @@ export function idleTrainingChannel(db: DatabaseSync, userId: number) {
     messages: new MessageRepo(db, userId),
     plans: new PlansRepo(db, userId),
     workouts: new WorkoutsRepo(db, userId),
+    ...proactiveStores(db, userId),
     pdfs: pdfService(db, userId),
     timezone: "Europe/Madrid",
   };

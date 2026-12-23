@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { reportCriteria, reportPdfConfig } from "../src/app.ts";
+import { createCoach, reportCriteria, reportPdfConfig } from "../src/app.ts";
+import { loadChatConfig } from "../src/config.ts";
 import { DEFAULT_PDF_THEME } from "../src/pdf/config.ts";
 import { createLogger } from "../src/logger.ts";
 import { TEST_CRITERIA } from "./helpers/criteria.ts";
@@ -44,5 +45,18 @@ describe("reportPdfConfig", () => {
     const detail = "config/pdf.json no es válido. colors.primary: Usa un color hexadecimal de 6 cifras, como #334155";
     expect(reportPdfConfig({ ok: false, reason: "invalid", detail }, logger)).toBe(DEFAULT_PDF_THEME);
     expect(entries()).toEqual([expect.objectContaining({ level: "warn", msg: "pdf_config_invalid", detail })]);
+  });
+});
+
+describe("createCoach", () => {
+  it("connects the scheduler to the bot's own data: /recordatorios and the first tick see the same check-in", async () => {
+    const { logger, entries } = logged();
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath: ":memory:" };
+    const coach = createCoach({ config, userId: 111111111, logger, formUrl: null });
+    const scheduler = coach.scheduler(async () => {});
+    scheduler.start();
+    await scheduler.stop();
+    expect(entries()).toContainEqual(expect.objectContaining({ msg: "scheduler_started", reminders: 1 }));
+    coach.close();
   });
 });

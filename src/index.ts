@@ -30,10 +30,21 @@ const channel = new TelegramChannel({
   onPoll: () => writeHeartbeat(config.heartbeatPath),
 });
 
-installShutdown(process, () => channel.stop(), logger);
+// In a private chat, the chat's id is the user's.
+const scheduler = coach.scheduler((message) => channel.send(config.telegramAllowedUserId, message));
+
+installShutdown(
+  process,
+  async () => {
+    await scheduler.stop();
+    await channel.stop();
+  },
+  logger,
+);
 
 logger.info("starting", { timezone: config.timezone, models: config.models });
 try {
+  scheduler.start();
   await channel.start(coach.handler);
   logger.info("stopped");
 } catch (error) {
@@ -43,5 +54,6 @@ try {
   });
   process.exitCode = 1;
 } finally {
+  await scheduler.stop();
   coach.close();
 }

@@ -14,10 +14,10 @@
 
 ## Tareas
 
-- [ ] **1. Horario.** `src/domain/schedule.ts`: `Schedule {time, days}`, `toCron`, `fromCron`, `lastDue(schedule, now, tz)`, `QuietHours {from,to}`, `isQuiet(time, quiet)`, `localTime(now, tz)`. Tests: `tests/domain/schedule.test.ts` (cambios de hora incluidos).
-- [ ] **2. Almacenamiento.** Migración 016 (`reminders`, `checkins`), `RemindersRepo`, `CheckinsRepo`, `ProgressSource` y `ProfileProgressSource`. Tests: `tests/storage/`.
-- [ ] **3. Semana y objetivo.** `src/domain/checkin.ts`: `weekRange`, `plannedSessions`, `mealAverages`, `evaluateWeightGoal`. Tests con casos calculados a mano.
-- [ ] **4. Programador.** `src/scheduler/jobs.ts` (textos y condiciones) y `scheduler.ts` (vencidos, silencio, pausa, recuperación). `Channel.send` en Telegram y consola.
-- [ ] **5. Manager.** Herramientas de recordatorios y de check-in, sección «Check-in semanal», datos adjuntos a los especialistas, `prompt.md`.
-- [ ] **6. Comandos y arranque.** `/checkin`, `/recordatorios`, `/pausa`; `app.ts`, `index.ts`, `chat.ts`; cola compartida y parada ordenada.
-- [ ] **7. Aceptación y documentación.** `tests/acceptance/proactivity.test.ts`, `SPEC.md`, `README.md`.
+- [x] **1. Horario.** `src/domain/schedule.ts`: `Schedule {time, days}`, `toCron`, `fromCron`, `lastDue(schedule, now, tz)`, `QuietHours {from,to}`, `isQuiet(time, quiet)`, `localTime(now, tz)`. Tests: `tests/domain/schedule.test.ts` (cambios de hora incluidos).
+- [x] **2. Almacenamiento.** Migración 016 (`reminders`, `checkins`), `RemindersRepo`, `CheckinsRepo`, `ProgressSource` y `ProfileProgressSource`. Tests: `tests/storage/`.
+- [x] **3. Semana y objetivo.** `src/domain/checkin.ts`: `weekRange`, `plannedSessions`, `mealAverages`, `evaluateWeightGoal`. Tests con casos calculados a mano.
+- [x] **4. Programador.** `src/scheduler/jobs.ts` (textos y condiciones) y `scheduler.ts` (vencidos, silencio, pausa, recuperación). `Channel.send` en Telegram y consola.
+- [x] **5. Manager.** Herramientas de recordatorios y de check-in, sección «Check-in semanal», datos adjuntos a los especialistas, `prompt.md`.
+- [x] **6. Comandos y arranque.** `/checkin`, `/recordatorios`, `/pausa`; `app.ts`, `index.ts`, `chat.ts`; cola compartida y parada ordenada.
+- [x] **7. Aceptación y documentación.** `tests/acceptance/proactivity.test.ts`, `SPEC.md`, `README.md`.

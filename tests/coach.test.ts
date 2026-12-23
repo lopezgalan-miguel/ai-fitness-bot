@@ -16,7 +16,7 @@ import type { RoutinePlan } from "../src/domain/training.ts";
 import type { PdfService } from "../src/pdf/service.ts";
 import { DocumentsRepo } from "../src/storage/repos/documents-repo.ts";
 import { FoodsRepo } from "../src/storage/repos/foods-repo.ts";
-import { idlePhotoChannel, pdfService } from "./helpers/team.ts";
+import { idlePhotoChannel, pdfService, proactiveStores } from "./helpers/team.ts";
 import { compact, pdfText } from "./helpers/pdf-text.ts";
 import { dietStoredPlan, FOODS_SEED, routineStoredPlan } from "./pdf/fixtures.ts";
 
@@ -33,7 +33,7 @@ const msg = (text: string): IncomingMessage => ({
 let settings: SettingsRepo;
 let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
   typeof idlePhotoChannel
->;
+> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders">;
 let documents: DocumentsRepo;
 let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
@@ -72,6 +72,7 @@ beforeEach(() => {
   // Thursday 15 January 2026, midday in Madrid.
   training = {
     ...idlePhotoChannel(db, USER_ID),
+    ...proactiveStores(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
     plans: new PlansRepo(db, USER_ID),
     workouts: new WorkoutsRepo(db, USER_ID),
@@ -458,5 +459,40 @@ describe("/pdf", () => {
     expect(turns).toEqual(["/pdfs"]);
     profiles.save({});
     expect(await handler()(msg("/pdf"))).toMatchObject({ text: expect.stringContaining(FORM_BUTTON) });
+  });
+});
+
+describe("commands of the bot's own messages", () => {
+  const setup = () => {
+    noticeAlreadyShown();
+    const agent: Agent = { runTurn: async () => { throw new Error("sin modelo"); } };
+    return createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  };
+  const textOf = async (reply: ReturnType<ReturnType<typeof createCoachHandler>>) => ((await reply) as { text: string }).text;
+
+  it("/checkin opens it by hand, without the model, and leaves it in the history", async () => {
+    const handler = setup();
+    expect(await textOf(handler(msg("/checkin")))).toMatch(/^🧭 Manager\nToca el check-in semanal/);
+    expect(training.checkins.current()).toMatchObject({ date: "2026-01-15", status: "asked" });
+    expect(training.messages.unsummarized().map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("/checkin waits for the profile", async () => {
+    settings.set("profile_keyboard_shown", "2026-01-01T00:00:00.000Z");
+    profiles.save({ goal: "Ganar fuerza" });
+    expect(await textOf(setup()(msg("/checkin")))).toMatch(/perfil/);
+    expect(training.checkins.current()).toBeNull();
+  });
+
+  it("/recordatorios lists them and /pausa stops and restarts them all", async () => {
+    const handler = setup();
+    training.reminders.ensureCheckin();
+    const list = await textOf(handler(msg("/recordatorios")));
+    expect(list).toContain("- Check-in semanal: los domingos a las 09:00.");
+    expect(list).toContain("Silencio de 22:00 a 08:00");
+    expect(await textOf(handler(msg("/pausa")))).toMatch(/en pausa/);
+    expect(await textOf(handler(msg("/recordatorios")))).toMatch(/en pausa/);
+    expect(await textOf(handler(msg("/pausa")))).toMatch(/activos/);
+    expect(settings.get("proactive_paused")).toBeNull();
   });
 });

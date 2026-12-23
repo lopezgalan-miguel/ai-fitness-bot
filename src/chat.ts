@@ -38,9 +38,12 @@ const channel = new ConsoleChannel({
   userId: CHAT_USER_ID,
   documentDir: dirname(config.dbPath),
 });
+const scheduler = coach.scheduler((message) => channel.send(CHAT_USER_ID, message));
 process.once("SIGINT", () => void channel.stop());
 try {
+  scheduler.start();
   await channel.start(coach.handler);
 } finally {
+  await scheduler.stop();
   coach.close();
 }
