@@ -9,7 +9,6 @@ copias/
 *.sqlite-*
 *.db
 config/*.json
-knowledge/criterios-*.md
 
 # Compilación y herramientas
 node_modules/

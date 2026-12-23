@@ -1,6 +1,6 @@
 # ai-fitness-bot
 
-> **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado por y para su autor, dietista y entrenador personal, con sus propios criterios. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
+> **Aviso.** Este repositorio es un proyecto personal y una muestra de código. El agente está configurado por y para su autor, dietista y entrenador personal, con criterios redactados con IA a partir de guías públicas. No es un producto sanitario ni un servicio de asesoramiento nutricional, deportivo o médico, y no sustituye a un profesional. Las estimaciones de calorías y macros, sobre todo las hechas a partir de fotos, son aproximadas. Si lo despliegas, lo haces bajo tu responsabilidad: consulta a un profesional antes de cambiar tu dieta o tu entrenamiento, en especial si tienes una patología, tomas medicación, estás embarazada o eres menor de edad. El software se ofrece «tal cual», sin garantías.
 
 Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta una dieta y una rutina de entrenamiento, registra entrenos y comidas, y hace un seguimiento semanal.
 
@@ -48,9 +48,9 @@ Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rut
 - **Un solo usuario.** El bot atiende únicamente al ID de Telegram autorizado.
 - **Primero la entrevista.** Una dieta o una rutina a medida exige el perfil, las fases y el objetivo SMART; mientras falten, el bot avisa y ofrece una genérica.
 - **Los números los calcula el código.** El modelo conversa y decide qué herramienta usar; los requerimientos, los totales y las validaciones salen de funciones deterministas con tests.
-- **Los criterios profesionales son del autor.** Viven en archivos de configuración fuera del repositorio; aquí solo hay plantillas.
+- **Los criterios son de cada especialista.** Están en `knowledge/criterios-*.md`, con sus fuentes; el usuario es el paciente: da sus preferencias y el especialista decide.
 - **Agnóstico al modelo.** El proveedor y el modelo de lenguaje se eligen con variables de entorno.
-- **Datos fuera de git.** La base de datos, las claves y los criterios reales no se publican.
+- **Datos fuera de git.** La base de datos, las claves y los archivos reales de `config/` no se publican.
 
 ## Stack previsto
 
@@ -98,22 +98,18 @@ Requisitos: Docker con Docker Compose.
    sudo chown 1000:1000 data copias
    ```
 
-5. Copia las plantillas de criterios a sus nombres reales y rellénalas con los tuyos. Los archivos reales quedan fuera de git:
+5. Copia las plantillas de `config/` a sus nombres reales y rellénalas. Los archivos reales quedan fuera de git:
 
    ```sh
    cp config/criteria.example.json config/criteria.json
    cp config/foods.seed.example.json config/foods.seed.json
    cp config/exercises.seed.example.json config/exercises.seed.json
-   cp knowledge/criterios-nutricion.example.md knowledge/criterios-nutricion.md
-   cp knowledge/criterios-entrenamiento.example.md knowledge/criterios-entrenamiento.md
-   cp knowledge/criterios-fisioterapia.example.md knowledge/criterios-fisioterapia.md
    ```
 
-   - `config/criteria.json` lleva tus criterios como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. La sección `training` lleva el rango de series semanales por grupo muscular y la progresión: kg que se suben en tren superior y en tren inferior, y el rango de repeticiones por defecto; también la duración de una rutina en semanas (`routineDurationWeeks`, un rango con la duración media habitual de una rutina, no un criterio clínico) y cuántos ejercicios puede cambiar cada día una variación pequeña (`maxExerciseSwapsPerDay`). Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni valida dietas ni rutinas, y lo avisa en el log al arrancar (`criteria_unavailable`). La sección `training` es opcional: un `criteria.json` de la fase 2, sin ella, sigue valiendo para la nutrición (y la retirada de dietas fuera de rango), pero el entrenador no guarda rutinas ni sugiere cargas (los entrenos se registran igual) y el log lo avisa al arrancar (`criteria_training_missing`). Para activarla, cópiala de la plantilla y rellénala.
+   - `config/criteria.json` lleva los límites como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. La sección `training` lleva el rango de series semanales por grupo muscular y la progresión: kg que se suben en tren superior y en tren inferior, y el rango de repeticiones por defecto; también la duración de una rutina en semanas (`routineDurationWeeks`, un rango con la duración media habitual de una rutina, no un criterio clínico) y cuántos ejercicios puede cambiar cada día una variación pequeña (`maxExerciseSwapsPerDay`). Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni valida dietas ni rutinas, y lo avisa en el log al arrancar (`criteria_unavailable`). La sección `training` es opcional: un `criteria.json` de la fase 2, sin ella, sigue valiendo para la nutrición (y la retirada de dietas fuera de rango), pero el entrenador no guarda rutinas ni sugiere cargas (los entrenos se registran igual) y el log lo avisa al arrancar (`criteria_training_missing`). Para activarla, cópiala de la plantilla y rellénala.
    - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
      Puedes escribirla a mano o generarla desde USDA: copia `config/foods.seed.sources.example.json` a `config/foods.seed.sources.json` (fuera de git), pon por cada alimento su nombre en español y su identificador de USDA FoodData Central (`usdaFdcId`), más tus precios, grupos y secciones, y ejecuta `npm run foods:seed` con `USDA_API_KEY` en `.env`. El script trae de USDA los valores por 100 g y el peso de una pieza, calcula el rendimiento de los cocinados con el macro principal del alimento crudo y del cocinado, y escribe `config/foods.seed.json` citando el alimento de USDA de cada valor. Edita las fuentes, no la lista generada: los alimentos que añadas a mano a la lista y que no estén en las fuentes se conservan. Con la lista cargada, el bot resuelve esos alimentos sin consultar USDA ni traducir.
    - `config/exercises.seed.json` es tu catálogo de ejercicios: nombre, alias, grupo muscular principal, grupos secundarios y patrones de movimiento (las listas válidas están en la plantilla). Los patrones permiten al código rechazar los ejercicios que incumplen una lesión. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade hablando con el bot (`exercises_seed_loaded` o `exercises_seed_unavailable` en el log).
-   - `knowledge/criterios-fisioterapia.md` recoge cómo quieres que el fisioterapeuta trate las lesiones y molestias y qué restricciones propone en cada caso.
    - Opcional: `config/pdf.json` personaliza la cabecera de los PDF. Sin él, los PDF llevan solo su título («Dieta» o «Rutina»), sin marca y en colores neutros. Para usarlo, copia `config/pdf.example.json` a `config/pdf.json` (fuera de git) y añade los campos que quieras: `brandName` (nombre sobre el título), `subtitle`, `logoPath` (un PNG o JPEG, relativo a `config/`; también queda fuera de git) y `colors`, con colores hexadecimales que sustituyen a los neutros (los nombres están en la plantilla). Si el archivo no es válido, el bot arranca igual con los valores neutros y el log dice qué campo falla (`pdf_config_invalid`).
 
 6. Arranca el servicio:
@@ -126,13 +122,13 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar a mano: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y tus archivos de criterios; después basta con reiniciar el servicio (`docker compose restart`). Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y `knowledge/criterios-*.md` (sus criterios profesionales); después basta con reiniciar el servicio (`docker compose restart`). Si el servidor se actualiza solo, cámbialos por pull request: con cambios locales, deja de actualizarse. Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/` y `copias/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
 ### Copias de seguridad
 
-Cada noche a las 4:00 el bot guarda una copia en `copias/AAAA-MM-DD/` y conserva las 14 últimas; si estaba apagado, la hace al arrancar. Lleva la base de datos y tus archivos que no están en git (`config/` y los criterios de `knowledge/`). El `.env` no se copia: guarda tus claves aparte. Si una copia falla, el bot te avisa por Telegram.
+Cada noche a las 4:00 el bot guarda una copia en `copias/AAAA-MM-DD/` y conserva las 14 últimas; si estaba apagado, la hace al arrancar. Lleva la base de datos y tus archivos de `config/`. El `.env` no se copia: guarda tus claves aparte. Si una copia falla, el bot te avisa por Telegram.
 
 Para restaurar una, en la misma instalación o en una nueva con su `.env`:
 
@@ -142,7 +138,7 @@ deploy/restore.sh copias/2026-01-15
 
 El script para el bot, pone la copia en su sitio y lo arranca. Lo que hubiera antes queda apartado en `data/antes-de-restaurar-<fecha>/`. Los archivos de la copia son del usuario del contenedor (UID 1000): si el tuyo es otro, ejecútalo con `sudo`.
 
-Los cambios que hagas a mano en `knowledge/persona.md` y los papeles de los agentes no van en la copia: esos archivos están en git.
+Los cambios que hagas a mano en `knowledge/` no van en la copia: esos archivos están en git.
 
 Las copias están en el mismo servidor, así que no te protegen si lo pierdes: llévate alguna fuera de vez en cuando. `/exportar` te envía todos tus datos en un JSON para consultarlos, pero el script no restaura desde él.
 

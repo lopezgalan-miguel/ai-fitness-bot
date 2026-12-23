@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Energy balance of a phase; the dietitian turns it into a calorie target with the author's criteria. */
+/** Energy balance of a phase; the dietitian turns it into a calorie target with the professional criteria. */
 export const PHASE_ENERGY = ["deficit", "maintenance", "surplus"] as const;
 export type PhaseEnergy = (typeof PHASE_ENERGY)[number];
 

@@ -71,7 +71,7 @@ export function proteinReference(
   return { kg: atObesityBmi, basis: `peso con IMC ${body.obesityBmi} (obesidad por ${byFat ? "% de grasa" : "IMC"})` };
 }
 
-/** What the dietitian chooses for one user, inside the author's ranges. */
+/** What the dietitian chooses for one user, inside the healthy ranges. */
 export type NutritionSettings = { energyPct: number | null; proteinGPerKg: number; fatPctOfCalories: number };
 
 /** The dietitian's choice; anything left out takes the range's default. */
@@ -110,7 +110,7 @@ const REQUIRED = ["sex", "birthDate", "heightCm", "weightKg", "activityLevel"] a
 /**
  * Daily energy and macronutrient targets for the active phase. BMR and TDEE come from
  * corparex-formulas, so they match Corparex; every coefficient comes from the author's
- * criteria: the dietitian's choice inside the author's ranges, or each range's default. Protein is per kg
+ * criteria: the dietitian's choice inside the healthy ranges, or each range's default. Protein is per kg
  * of the reference weight (see `proteinReference`), fat a share of the calories, carbohydrates the rest.
  * Adults only; a deficit keeps to the maximum in kcal and to the adult minimum.
  */

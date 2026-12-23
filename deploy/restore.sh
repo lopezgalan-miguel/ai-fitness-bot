@@ -12,7 +12,7 @@ die() { echo "restore: $*" >&2; exit 1; }
 start=yes
 if [[ ${1:-} == --sin-arrancar ]]; then start=no; shift; fi
 [[ $# -eq 1 ]] || die "indica la carpeta de la copia, por ejemplo copias/2026-01-15"
-[[ -r $1/coach.sqlite && -d $1/config && -d $1/knowledge ]] || die "$1 no es una copia completa o no se puede leer"
+[[ -r $1/coach.sqlite && -d $1/config ]] || die "$1 no es una copia completa o no se puede leer"
 copy=$(cd "$1" && pwd)
 # Before touching anything: a damaged copy must not replace a database that works.
 python3 -I - "$copy/coach.sqlite" 2> /dev/null <<'PY' || die "la base de datos de la copia está dañada, o falta python3 para comprobarla"
@@ -49,15 +49,15 @@ cp -p "$copy/coach.sqlite" data/.restaurando
 # -wal and -shm belong to the old database: with the restored one they would corrupt it.
 for file in coach.sqlite coach.sqlite-wal coach.sqlite-shm; do set_aside "data/$file" ""; done
 mv data/.restaurando data/coach.sqlite
-for folder in config knowledge; do
-  for file in "$copy/$folder"/*; do
-    [[ -f $file ]] || continue
-    target=$folder/$(basename "$file")
-    cmp -s "$file" "$target" && continue
-    set_aside "$target" "$folder"
-    cp -p "$file" "$target"
-  done
+# Only config: the knowledge folder of older copies is now in git, and changing it would stop update.sh.
+for file in "$copy"/config/*; do
+  [[ -f $file ]] || continue
+  target=config/$(basename "$file")
+  cmp -s "$file" "$target" && continue
+  set_aside "$target" config
+  cp -p "$file" "$target"
 done
+[[ -d $copy/knowledge ]] && echo "restore: la carpeta knowledge de la copia no se toca: esos archivos vienen ahora con el código"
 echo "restore: restaurada $copy"
 
 if [[ $start == yes ]]; then

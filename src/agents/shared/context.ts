@@ -8,11 +8,12 @@ import type { StoredMessage } from "../../storage/repos/message-repo.ts";
  * What an agent knows before each turn:
  * - `persona`: tone and rules shared by every agent (knowledge/persona.md, edited by the author);
  * - `prompt`: the agent's technical instructions (its prompt.md, versioned with the code);
- * - `criteria`: the author's criteria for its area, optional because the real files stay out of git.
+ * - `criteria`: the professional criteria of its area (knowledge/criterios-*.md), which the specialist adapts to the user;
+ *   the manager has none.
  */
 export type AgentKnowledge = {
   persona: string;
-  /** The agent's role in the author's words: the manager's voice (manager.md), a specialist's role (dietista.md, …). */
+  /** The agent's role in plain words: the manager's voice (manager.md), a specialist's role (dietista.md, …). */
   role?: string | null;
   prompt: string;
   criteria: string | null;
@@ -84,7 +85,7 @@ export function buildInstructions({ knowledge, sections, now, timezone }: Instru
     knowledge.persona,
     ...(knowledge.role ? [knowledge.role] : []),
     knowledge.prompt,
-    ...(knowledge.criteria === null ? [] : [render({ title: "Criterios del autor", body: knowledge.criteria })]),
+    ...(knowledge.criteria === null ? [] : [render({ title: "Criterios profesionales", body: knowledge.criteria })]),
   ];
   const dynamic = [...sections.map(render), render({ title: "Fecha y hora", body: `${localNow} (${timezone}).` })];
   return { stable: stable.join("\n\n"), dynamic: dynamic.join("\n\n") };

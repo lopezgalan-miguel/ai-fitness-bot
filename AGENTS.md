@@ -14,7 +14,7 @@ Equipo de agentes de preparación física por Telegram, para un único usuario: 
 ## Principios que no se rompen
 
 - Los números los calcula el código: requerimientos, totales y validaciones salen de funciones puras en `src/domain/` con tests. El modelo nunca hace aritmética nutricional.
-- Los criterios profesionales son del autor. No rellenes `config/criteria.json`, `config/foods.seed.json` ni los archivos de criterios con valores propios: entrega solo las plantillas `.example` vacías.
+- Los criterios profesionales son de cada especialista, no del usuario, que es el paciente. Viven en `knowledge/criterios-*.md`, en git, se redactan a partir de guías reconocidas y citan sus fuentes; el especialista los adapta a cada persona dentro de los límites de `config/criteria.json`. No inventes valores ni fuentes: lo que sea criterio práctico se dice. En `config/` solo van a git las plantillas `.example`.
 - Ningún plan se activa sin confirmación explícita del usuario.
 - El bot solo atiende al `TELEGRAM_ALLOWED_USER_ID`.
 - `src/agents/shared/model.ts` es el único archivo que conoce los proveedores del modelo de lenguaje.
@@ -26,7 +26,7 @@ Equipo de agentes de preparación física por Telegram, para un único usuario: 
 
 ## Repositorio público
 
-- Este repositorio es público. Nunca entran en git: `.env`, `data/`, los criterios reales, la lista real de alimentos, logs ni capturas con datos reales.
+- Este repositorio es público. Nunca entran en git: `.env`, `data/`, los valores reales de `config/`, la lista real de alimentos, logs ni capturas con datos reales.
 - Los tests y los ejemplos usan un perfil ficticio, nunca datos del autor.
 - No escribas claves, tokens ni identificadores reales en el código, los tests o la documentación.
 - El `README.md` conserva el aviso de salud al principio.

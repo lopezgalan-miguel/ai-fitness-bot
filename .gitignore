@@ -17,14 +17,11 @@ copias/*
 *.sqlite-*
 *.db
 
-# Criterios, alimentos y ejercicios reales del autor (en el repo solo van las plantillas .example)
+# Valores numéricos, alimentos y ejercicios reales del autor (en el repo solo van las plantillas .example)
 config/criteria.json
 config/foods.seed.json
 config/foods.seed.sources.json
 config/exercises.seed.json
-knowledge/criterios-nutricion.md
-knowledge/criterios-entrenamiento.md
-knowledge/criterios-fisioterapia.md
 
 # Logs
 logs/

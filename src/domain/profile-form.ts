@@ -198,7 +198,7 @@ const FIELDS: Field[] = [
   {
     key: "otherNotes",
     label: "Otros datos",
-    hint: "algo duradero que importe para la dieta o el entreno: turnos de trabajo, una intolerancia con matices…",
+    hint: "algo duradero que importe para la dieta o el entreno: una enfermedad, medicación, embarazo, turnos de trabajo…",
     read: text,
     write: writeText,
   },

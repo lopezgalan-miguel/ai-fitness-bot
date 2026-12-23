@@ -25,7 +25,7 @@ export function onboardingStatus(input: {
   const activePhase = input.phases?.activePhase;
   const confirmed = input.goals.some((g) => g.status === "active" && g.phaseIndex === activePhase);
   if (!confirmed) {
-    missing.push(input.criteriaAvailable ? "objetivo SMART confirmado de la fase activa" : "objetivo SMART (espera a los criterios del autor)");
+    missing.push(input.criteriaAvailable ? "objetivo SMART confirmado de la fase activa" : "objetivo SMART (espera a los criterios profesionales)");
   }
   return { complete: missing.length === 0, missing };
 }

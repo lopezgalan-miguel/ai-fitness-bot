@@ -143,7 +143,7 @@ export function checkWeightGoal(input: {
     ok: false,
     error:
       `Ritmo de ${losing ? "pérdida" : "ganancia"} de ${weeklyRatePct.toFixed(2)} % del peso por semana ` +
-      `(${weeklyRateKg} kg); el máximo del autor es ${maxWeeklyRatePct} %. Para esa fecha, el objetivo más ` +
+      `(${weeklyRateKg} kg); el máximo saludable es ${maxWeeklyRatePct} %. Para esa fecha, el objetivo más ` +
       `cercano posible es ${closestTargetKg} kg; para ese peso, la fecha más temprana es ${earliestDeadline}.`,
     weeklyRatePct,
     maxWeeklyRatePct,

@@ -34,13 +34,12 @@ describe("restoring a copy", () => {
 
   beforeEach(async () => {
     const root = mkdtempSync(join(tmpdir(), "fitness-restore-"));
-    for (const folder of ["config", "knowledge", "copias"]) mkdirSync(join(root, folder));
+    for (const folder of ["config", "copias"]) mkdirSync(join(root, folder));
     writeFileSync(join(root, "config/criteria.json"), "criterios");
-    writeFileSync(join(root, "knowledge/criterios-nutricion.md"), "propio");
     const db = openDatabase(join(root, "coach.sqlite"));
     new ProfileRepo(db, USER_ID).save({ goal: "Ganar fuerza", weightKg: 61 });
     idleTrainingTeam(db, USER_ID).reminders.ensureCheckin(now);
-    await createBackup({ db, dir: join(root, "copias"), configDir: join(root, "config"), knowledgeDir: join(root, "knowledge") }, "2026-01-15");
+    await createBackup({ db, dir: join(root, "copias"), configDir: join(root, "config") }, "2026-01-15");
     original = exportData(db, USER_ID, now);
     copy = join(root, "copias/2026-01-15");
     // A clean installation: what git clone leaves.
@@ -58,7 +57,6 @@ describe("restoring a copy", () => {
     expect(exportData(db, USER_ID, now)).toBe(original);
     expect(JSON.parse(original).tables.reminders).toHaveLength(1);
     expect(readFileSync(join(app, "config/criteria.json"), "utf8")).toBe("criterios");
-    expect(readFileSync(join(app, "knowledge/criterios-nutricion.md"), "utf8")).toBe("propio");
     db.close();
   });
 
@@ -71,6 +69,14 @@ describe("restoring a copy", () => {
     expect(readdirSync(join(app, "data", aside)).sort()).toEqual(["coach.sqlite", "coach.sqlite-wal", "config"]);
     expect(readFileSync(join(app, "data", aside, "config/criteria.json"), "utf8")).toBe("anteriores");
     expect(existsSync(join(app, "data/coach.sqlite-wal"))).toBe(false);
+  });
+
+  it("leaves alone the criteria that come with the code, even with a copy from when they were not in git", () => {
+    mkdirSync(join(copy, "knowledge"));
+    writeFileSync(join(copy, "knowledge/criterios-nutricion.md"), "de la copia");
+    writeFileSync(join(app, "knowledge/criterios-nutricion.md"), "del repositorio");
+    expect(restore(copy).status).toBe(0);
+    expect(readFileSync(join(app, "knowledge/criterios-nutricion.md"), "utf8")).toBe("del repositorio");
   });
 
   it("refuses what is not a copy, without touching anything", () => {

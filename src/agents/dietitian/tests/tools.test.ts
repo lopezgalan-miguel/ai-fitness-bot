@@ -10,7 +10,7 @@ import {
 import { dietFixture, mixRef, weekOf } from "./fixtures.ts";
 
 describe("calculate_requirements", () => {
-  it("uses the profile, the active phase and the author's criteria", () => {
+  it("uses the profile, the active phase and the professional criteria", () => {
     const { deps } = dietFixture();
     expect(calculateRequirementsTool(deps)).toMatchObject({
       ok: true,
@@ -44,11 +44,11 @@ describe("calculate_requirements", () => {
     });
   });
 
-  it("explains that the author's criteria are missing", () => {
+  it("explains that the professional criteria are missing", () => {
     const { deps } = dietFixture();
     expect(calculateRequirementsTool({ ...deps, criteria: null })).toEqual({
       ok: false,
-      error: expect.stringMatching(/criterios del autor/),
+      error: expect.stringMatching(/criterios profesionales/),
     });
   });
 });
