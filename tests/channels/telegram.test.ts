@@ -384,3 +384,14 @@ describe("TelegramChannel: forms, files and keyboards", () => {
     });
   });
 });
+
+describe("send", () => {
+  it("writes to a chat without a message to answer, splitting a long text", async () => {
+    const telegram = createFakeTelegram();
+    const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: createLogger("error", () => {}), botConfig: telegram.botConfig });
+    await channel.send(ALLOWED_USER_ID, { text: "Hora de comer" });
+    await channel.send(ALLOWED_USER_ID, { text: `${"a".repeat(4000)}\n${"b".repeat(4000)}` });
+    expect(telegram.sent().map((c) => c.payload.chat_id)).toEqual([ALLOWED_USER_ID, ALLOWED_USER_ID, ALLOWED_USER_ID]);
+    expect(telegram.sent()[0]?.payload.text).toBe("Hora de comer");
+  });
+});

@@ -28,6 +28,8 @@ const MAX_TEXT_FILE_BYTES = 20_000;
 
 /** Telegram shows "typing…" for about 5 s per request, so it is renewed while the turn runs. */
 const TYPING_INTERVAL_MS = 4_000;
+const SEND_TIMEOUT_MS = 30_000;
+type ApiSignal = Parameters<Bot["api"]["sendMessage"]>[3];
 
 export type TelegramChannelOptions = {
   token: string;
@@ -140,17 +142,7 @@ export class TelegramChannel implements Channel {
         clearInterval(typing);
       }
       if (reply === null) return;
-      const { text, keyboard, documents = [] } = asOutgoing(reply);
-      const chunks = splitMessage(text);
-      for (const [i, chunk] of chunks.entries()) {
-        // The keyboard goes with the last chunk, the one the user reads last.
-        const markup = i === chunks.length - 1 ? replyMarkup(keyboard) : undefined;
-        await ctx.reply(chunk, markup === undefined ? {} : { reply_markup: markup });
-      }
-      for (const document of documents) {
-        const bytes = typeof document.content === "string" ? Buffer.from(document.content, "utf8") : document.content;
-        await ctx.replyWithDocument(new InputFile(bytes, document.name));
-      }
+      await this.deliver(msg.chatId, asOutgoing(reply));
     };
     const base = (ctx: Context & { from: { id: number }; chat: { id: number }; message: { date: number } }) => ({
       userId: ctx.from.id,
@@ -204,6 +196,26 @@ export class TelegramChannel implements Channel {
     });
 
     this.bot.on("message", (ctx) => ctx.reply(NON_TEXT_REPLY));
+  }
+
+  private async deliver(chatId: number, { text, keyboard, documents = [] }: OutgoingMessage, timeoutMs?: number): Promise<void> {
+    // grammY types its signals with a polyfill of the standard one.
+    const signal = () => (timeoutMs === undefined ? undefined : (AbortSignal.timeout(timeoutMs) as unknown as ApiSignal));
+    const chunks = splitMessage(text);
+    for (const [i, chunk] of chunks.entries()) {
+      // The keyboard goes with the last chunk, the one the user reads last.
+      const markup = i === chunks.length - 1 ? replyMarkup(keyboard) : undefined;
+      await this.bot.api.sendMessage(chatId, chunk, markup === undefined ? {} : { reply_markup: markup }, signal());
+    }
+    for (const document of documents) {
+      const bytes = typeof document.content === "string" ? Buffer.from(document.content, "utf8") : document.content;
+      await this.bot.api.sendDocument(chatId, new InputFile(bytes, document.name), {}, signal());
+    }
+  }
+
+  /** With a time limit: it holds the queue of the turns while it waits for Telegram. */
+  async send(chatId: number, message: OutgoingMessage): Promise<void> {
+    await this.deliver(chatId, message, SEND_TIMEOUT_MS);
   }
 
   async start(handler: MessageHandler): Promise<void> {

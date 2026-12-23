@@ -1,6 +1,7 @@
 import { localIsoDate } from "../../domain/dates.ts";
 import { WEEKDAYS } from "../../domain/profile.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
+import { weekdayOf } from "../../domain/schedule.ts";
 import { cautionLabel, INTENSITY_LABELS, sessionForToday, type RoutineDay, type Weekday } from "../../domain/training.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
@@ -10,12 +11,6 @@ export type TodayWorkoutDeps = { plans: PlansRepo; workouts: WorkoutsRepo; timez
 
 export const NO_ROUTINE_REPLY =
   "Todavía no tienes una rutina activa. Si quieres, pídeme que te prepare una y se la encargo al entrenador.";
-
-/** The weekday of a local date (AAAA-MM-DD), as stored in the routine. */
-function weekdayOf(date: string): Weekday {
-  // getUTCDay: 0 is Sunday; WEEKDAYS starts on Monday.
-  return WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7] as Weekday;
-}
 
 /** The physio's caution of an exercise or activity, after its line. */
 const cautionSuffix = (caution: string | undefined) => (caution === undefined ? "" : `. Cuidado: ${caution}`);

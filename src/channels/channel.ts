@@ -36,5 +36,7 @@ export const asOutgoing = (reply: OutgoingMessage | string): OutgoingMessage =>
 export interface Channel {
   /** Starts receiving messages; resolves once the channel has stopped. */
   start(handler: MessageHandler): Promise<void>;
+  /** Writes to a chat on the bot's own initiative: reminders and check-ins. */
+  send(chatId: number, message: OutgoingMessage): Promise<void>;
   stop(): Promise<void>;
 }

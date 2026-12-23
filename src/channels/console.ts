@@ -97,6 +97,10 @@ export class ConsoleChannel implements Channel {
     output.write("\n");
   }
 
+  async send(_chatId: number, message: OutgoingMessage): Promise<void> {
+    this.print(message);
+  }
+
   async stop(): Promise<void> {
     this.stopRequested = true;
     this.closeReader?.();
