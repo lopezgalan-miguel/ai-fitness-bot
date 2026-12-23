@@ -6,6 +6,7 @@ import { localIsoDate } from "../../domain/dates.ts";
 import { weeklyPace, type Goal } from "../../domain/goals.ts";
 import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
+import { evolutionLines, fullHistory } from "../../progress/evolution.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources } from "../shared/web-search.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
@@ -99,6 +100,7 @@ export function createDietitian(deps: DietitianDeps) {
       const tools = createDietitianTools({ ...deps, web, generic: options.generic === true }, (id) => {
         draftPlanId = id;
       });
+      const evolution = evolutionLines(await fullHistory(deps.progress, deps.now()));
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
         sections: [
@@ -106,6 +108,7 @@ export function createDietitian(deps: DietitianDeps) {
           phaseSection(deps.goalPhases.get()),
           goalSection(deps.goals.listCurrent(), deps.profiles.get(), localIsoDate(deps.now(), deps.timezone)),
           dietSection(deps.plans),
+          ...(evolution.length === 0 ? [] : [{ title: "Evolución corporal", body: evolution.join("\n") }]),
         ],
         now: deps.now(),
         timezone: deps.timezone,

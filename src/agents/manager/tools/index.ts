@@ -9,6 +9,9 @@ import { specialistTools, type SpecialistToolDeps } from "./specialists.ts";
 import { mealTools, type MealToolDeps } from "./meals.ts";
 import { reminderTools, type ReminderToolDeps } from "./reminders.ts";
 import { moveCheckinTool, type MoveCheckinDeps } from "./move-checkin.ts";
+import { localIsoDate } from "../../../domain/dates.ts";
+import { dateProfileChange } from "../../../progress/record.ts";
+import { bodyTools, type BodyToolDeps } from "./body.ts";
 import { createCheckinTurn, type CheckinToolDeps } from "./checkin.ts";
 
 export { getProfile } from "./get-profile.ts";
@@ -18,6 +21,7 @@ export type { ToolDeps, ToolResult } from "../../shared/types.ts";
 export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToolDeps & SpecialistToolDeps & InjuryToolDeps & MealToolDeps &
   ReminderToolDeps &
   CheckinToolDeps &
+  BodyToolDeps &
   MoveCheckinDeps;
 
 export function createTools(turnDeps: ManagerToolDeps) {
@@ -29,7 +33,9 @@ export function createTools(turnDeps: ManagerToolDeps) {
   };
   return {
     get_profile: getProfileTool(deps),
-    update_profile: updateProfileTool(deps),
+    update_profile: updateProfileTool(deps, (given) =>
+      dateProfileChange(deps, given, { today: localIsoDate(deps.turnStartedAt, deps.timezone), now: deps.turnStartedAt }),
+    ),
     get_goal_phases: getGoalPhasesTool(deps),
     set_goal_phases: setGoalPhasesTool(deps),
     ...goalTools(deps),
@@ -40,5 +46,6 @@ export function createTools(turnDeps: ManagerToolDeps) {
     ...reminderTools(deps),
     move_checkin: moveCheckinTool(deps),
     ...checkin.tools,
+    ...bodyTools(deps),
   };
 }

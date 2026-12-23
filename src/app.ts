@@ -28,7 +28,8 @@ import { DEFAULT_PDF_THEME, loadPdfConfig, type PdfTheme, type PdfConfigLoad } f
 import { createPdfService } from "./pdf/service.ts";
 import { SerialQueue } from "./queue.ts";
 import { createScheduler, type Scheduler, type SchedulerDeps } from "./scheduler/scheduler.ts";
-import { ProfileProgressSource } from "./progress/profile-source.ts";
+import { BodyProgressSource } from "./progress/body-source.ts";
+import { MeasurementsRepo } from "./storage/repos/measurements-repo.ts";
 import { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "./storage/repos/reminders-repo.ts";
 import { DocumentsRepo } from "./storage/repos/documents-repo.ts";
@@ -155,6 +156,10 @@ export function createCoach(opts: {
   // Cached USDA foods from before the units: their portions are read once, in the background.
   if (usda !== null) void fillCachedUsdaUnitWeights({ foods, usda, logger });
 
+  const checkins = new CheckinsRepo(db, userId);
+  const measurements = new MeasurementsRepo(db, userId);
+  const progress = new BodyProgressSource(measurements);
+
   const dietitian = createDietitian({
     model: metered("dietitian"),
     knowledge: dietitianKnowledge,
@@ -165,6 +170,7 @@ export function createCoach(opts: {
     foods,
     plans,
     meals,
+    progress,
     lookup: createLookup({ foods, usda, off, translator, logger }),
     prices,
     foodPrices,
@@ -209,7 +215,6 @@ export function createCoach(opts: {
 
   const messages = new MessageRepo(db, userId);
   const settings = new SettingsRepo(db, userId);
-  const checkins = new CheckinsRepo(db, userId);
   const reminders = new RemindersRepo(db, userId);
   reminders.ensureCheckin();
   const agent = createAgent({
@@ -226,7 +231,8 @@ export function createCoach(opts: {
     reminders,
     settings,
     checkins,
-    progress: new ProfileProgressSource(checkins),
+    progress,
+    measurements,
     dietitian,
     trainer,
     physio,
@@ -245,6 +251,8 @@ export function createCoach(opts: {
     profiles,
     injuries,
     documents: new DocumentsRepo(db, userId),
+    measurements,
+    progress,
     criteria,
     theme: reportPdfConfig(loadPdfConfig(configFile("pdf.json")), logger),
     timezone: config.timezone,
@@ -256,6 +264,7 @@ export function createCoach(opts: {
     spend,
     exportData: () => exportData(db, userId, new Date()),
     checkins,
+    measurements,
     reminders,
     agent,
     settings,

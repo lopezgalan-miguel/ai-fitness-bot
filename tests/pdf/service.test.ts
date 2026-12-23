@@ -12,6 +12,8 @@ import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
+import { BodyProgressSource } from "../../src/progress/body-source.ts";
+import { MeasurementsRepo } from "../../src/storage/repos/measurements-repo.ts";
 import { TEST_CRITERIA } from "../helpers/criteria.ts";
 import { compact, pdfText } from "../helpers/pdf-text.ts";
 import { dietStoredPlan, FOODS_SEED, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
@@ -30,6 +32,8 @@ function setup(extra: Partial<PdfServiceDeps> = {}) {
     profiles: new ProfileRepo(db, USER_ID),
     injuries: new InjuriesRepo(db, USER_ID),
     documents: new DocumentsRepo(db, USER_ID),
+    measurements: new MeasurementsRepo(db, USER_ID),
+    progress: new BodyProgressSource(new MeasurementsRepo(db, USER_ID)),
     criteria: TEST_CRITERIA,
     theme: DEFAULT_PDF_THEME,
     timezone: "Europe/Madrid",

@@ -9,6 +9,7 @@ import type { Profile } from "../src/domain/profile.ts";
 import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { createLogger } from "../src/logger.ts";
 import { openDatabase } from "../src/storage/db.ts";
+import { BODY_PAUSE_SETTING } from "../src/progress/record.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { MessageRepo } from "../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
@@ -34,7 +35,7 @@ const msg = (text: string): IncomingMessage => ({
 let settings: SettingsRepo;
 let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
   typeof idlePhotoChannel
-> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData">;
+> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData" | "measurements">;
 let documents: DocumentsRepo;
 let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
@@ -538,5 +539,48 @@ describe("/exportar and /gasto", () => {
     const reply = (await handler(msg("sí, actívala"))) as { text: string; documents: { name: string }[] };
     expect(reply.text).toMatch(/200 llamadas[\s\S]*sí está activ/);
     expect(reply.documents.map((d) => d.name)).toEqual([`plan-${id}.pdf`]);
+  });
+});
+
+describe("body report", () => {
+  const handlerWith = (agent: Agent) => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+
+  it("/informe sends it by code and leaves it in the history", async () => {
+    noticeAlreadyShown();
+    const reply = (await handlerWith({ runTurn: async () => { throw new Error("no model"); } })(msg("/informe"))) as { text: string; documents: { name: string }[] };
+    expect(reply.documents.map((d) => d.name)).toEqual(["informe-corporal-2026-01-15.pdf"]);
+    expect(training.messages.unsummarized()).toHaveLength(2);
+  });
+
+  it("/informe does not send it while it is paused", async () => {
+    noticeAlreadyShown();
+    settings.set(BODY_PAUSE_SETTING, "1");
+    const reply = (await handlerWith(echoAgent)(msg("/informe"))) as { text: string; documents?: unknown };
+    expect(reply.documents).toBeUndefined();
+    expect(reply.text).toContain("en pausa");
+  });
+
+  it("the weight of the form gets its date, only if it changes", async () => {
+    noticeAlreadyShown();
+    const form = (weightKg: number) => msg(renderProfileTemplate({ ...complete, weightKg }));
+    await handlerWith(echoAgent)(form(61));
+    expect(training.measurements.list()).toEqual([]);
+    await handlerWith(echoAgent)(form(60));
+    expect(training.measurements.list()).toEqual([{ date: "2026-01-15", weightKg: 60 }]);
+  });
+
+  it("goes with the reply of the turn that asks for it", async () => {
+    noticeAlreadyShown();
+    const reply = await handlerWith({ runTurn: async () => ({ text: "Guardado.", speaker: "manager", bodyReport: true }) })(msg("cintura 80"));
+    expect(reply).toMatchObject({ text: `${M}Guardado.`, documents: [{ name: "informe-corporal-2026-01-15.pdf" }] });
+  });
+
+  it("a failure to prepare it does not lose the reply", async () => {
+    noticeAlreadyShown();
+    training.pdfs = pdfService(db, USER_ID, { render: async () => { throw new Error("sin memoria"); } });
+    const reply = (await handlerWith({ runTurn: async () => ({ text: "Guardado.", speaker: "manager", bodyReport: true }) })(msg("cintura 80"))) as { text: string; documents?: unknown };
+    expect(reply.text).toContain("Guardado.");
+    expect(reply.text).toContain("/informe");
+    expect(reply.documents).toBeUndefined();
   });
 });

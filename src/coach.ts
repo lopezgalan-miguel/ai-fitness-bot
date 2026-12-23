@@ -17,6 +17,8 @@ import { SerialQueue } from "./queue.ts";
 import { remindersText } from "./scheduler/describe.ts";
 import { checkinMessage } from "./scheduler/jobs.ts";
 import { PAUSE_SETTING, recordCheckin } from "./scheduler/scheduler.ts";
+import type { MeasurementsRepo } from "./storage/repos/measurements-repo.ts";
+import { BODY_PAUSE_SETTING, dateProfileChange } from "./progress/record.ts";
 import type { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
 import type { RemindersRepo } from "./storage/repos/reminders-repo.ts";
 import type { ProfileRepo } from "./storage/repos/profile-repo.ts";
@@ -62,6 +64,7 @@ const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
 const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
 
 const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
+const BODY_COMMAND = /^\/informe(@\w+)?(\s|$)/;
 const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
@@ -70,6 +73,8 @@ const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 /** After the reply of a turn that activated a plan whose PDF could not be prepared. */
 export const PDF_FAILED_NOTE =
   "No he podido preparar el PDF del plan, pero el plan sí está activo. Pídemelo más tarde con /pdf.";
+/** After a turn that was going to send the body report and could not prepare it. */
+export const BODY_FAILED_NOTE = "No he podido preparar el PDF de tu informe corporal. Pídemelo más tarde con /informe.";
 export const NO_ACTIVE_PLANS_REPLY =
   "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
 const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
@@ -96,6 +101,8 @@ export type CoachDeps = {
   meals: MealsRepo;
   /** /checkin, /recordatorios and /pausa. */
   checkins: CheckinsRepo;
+  /** The weight of the form, with its date. */
+  measurements: MeasurementsRepo;
   reminders: RemindersRepo;
   /** Each message starts its own count of tokens; /gasto. */
   spend: Pick<Spend, "beginTurn" | "report">;
@@ -176,11 +183,42 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
     // A plan activated in the turn: its PDF goes with the reply. If it fails, the plan stays active.
     const { documents, failed } = await plansPdfs((reply.activatedPlanIds ?? []).map((id) => ({ id })), "activation");
-    const note = failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`;
+    const body = reply.bodyReport === true ? await bodyReport() : null;
+    if (body !== null && body !== "failed") documents.push(body);
+    const note = (failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`) + (body === "failed" ? `\n\n${BODY_FAILED_NOTE}` : "");
     return {
       text: prefix + formatReply(reply.speaker, reply.text) + note,
       ...(documents.length === 0 ? {} : { documents }),
       ...keyboardAfterTurn(force),
+    };
+  }
+
+  /** The body report. "failed" is logged, never fatal to the reply; null if the profile lacks data. */
+  async function bodyReport(): Promise<OutgoingDocument | "failed" | null> {
+    try {
+      return await deps.pdfs.bodyReport();
+    } catch (error) {
+      logger.error("pdf_failed", { trigger: "body", error: error instanceof Error ? error.name : typeof error, detail: error instanceof Error ? error.message : undefined });
+      return "failed";
+    }
+  }
+
+  /** /informe without the model. */
+  async function bodyCommand(prefix: string): Promise<OutgoingMessage> {
+    const paused = deps.settings.get(BODY_PAUSE_SETTING) !== null;
+    const report = paused ? null : await bodyReport();
+    const text = paused
+      ? "Tu informe corporal está en pausa: ahora mismo medir tu cuerpo no te ayudaría. Si tu situación ha cambiado, cuéntamelo."
+      : report === null
+        ? "Para tu informe corporal necesito tu sexo, fecha de nacimiento, altura y peso: escribe /start y te enseño el formulario."
+        : report === "failed"
+          ? "No he podido preparar tu informe corporal; inténtalo de nuevo en un rato."
+          : "Aquí tienes tu informe corporal. Para actualizarlo, dime tu cintura, tu cadera y tu peso.";
+    remember("/informe", text);
+    return {
+      text: prefix + formatReply("manager", text),
+      ...(report === null || report === "failed" ? {} : { documents: [report] }),
+      ...keyboardAfterTurn(false),
     };
   }
 
@@ -377,7 +415,16 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     if (fields.length === 0 && injuries === undefined) {
       return { text: errors.length === 0 ? "El formulario no trae cambios: tu perfil sigue igual." : problems.trimEnd() };
     }
-    if (fields.length > 0) profiles.save(mergeProfile(profiles.get(), patch));
+    if (fields.length > 0) {
+      // The form comes filled in: only a weight that changes is a weight of today.
+      const before = profiles.get();
+      profiles.save(mergeProfile(before, patch));
+      dateProfileChange(
+        deps,
+        { weightKg: patch.weightKg === before?.weightKg ? undefined : patch.weightKg, bodyFatPct: patch.bodyFatPct === before?.bodyFatPct ? undefined : patch.bodyFatPct },
+        { today: localIsoDate(now(), deps.timezone), now: now() },
+      );
+    }
     // If the summary fails, the user must still know the form arrived, or they send it again. It stays
     // in the history: the injuries are nowhere else until the manager sends them to the physio.
     const saved = (error: unknown) => {
@@ -430,6 +477,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
+      if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
       if (TODAY_COMMAND.test(text)) return today(prefix);
       if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
       if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);

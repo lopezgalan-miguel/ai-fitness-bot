@@ -28,6 +28,7 @@ import { withSources, type WebSources } from "../shared/web-search.ts";
 import { checkinSection } from "./tools/checkin.ts";
 import { createTools } from "./tools/index.ts";
 import type { ProgressSource } from "../../progress/progress-source.ts";
+import type { MeasurementsRepo } from "../../storage/repos/measurements-repo.ts";
 import type { CheckinsRepo } from "../../storage/repos/checkins-repo.ts";
 import type { RemindersRepo } from "../../storage/repos/reminders-repo.ts";
 import type { SettingsRepo } from "../../storage/repos/settings-repo.ts";
@@ -229,6 +230,9 @@ const READ_ONLY_TOOLS = new Set([
   "get_progress",
 ]);
 
+/** The tools whose reply carries the body report. */
+const BODY_TOOLS = new Set(["save_body_measurements", "send_body_report"]);
+
 export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
@@ -247,6 +251,7 @@ export type AgentDeps = {
   settings: SettingsRepo;
   checkins: CheckinsRepo;
   progress: ProgressSource;
+  measurements: MeasurementsRepo;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -264,9 +269,9 @@ export type AgentDeps = {
 
 /**
  * The reply of a turn and who prepared it: a specialist when it answered in this turn. `activatedPlanIds`:
- * the plans that `activate_plan` activated in the turn, from code, so their PDF goes with the reply.
+ * the plans that `activate_plan` activated in the turn, from code, so their PDF goes with the reply. `bodyReport`: the body report goes with it.
  */
-export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[] };
+export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[]; bodyReport?: true };
 export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
 function roleOf(message: ModelMessage): StoredMessageInput["role"] {
@@ -302,6 +307,7 @@ export function createAgent(deps: AgentDeps): Agent {
         checkins: deps.checkins,
         workouts: deps.workouts,
         progress: deps.progress,
+        measurements: deps.measurements,
         timezone,
         logger,
         now,
@@ -429,6 +435,7 @@ export function createAgent(deps: AgentDeps): Agent {
         text: webSources.reduce(withSources, aboutInjury ? withProfessionalAdvice(final) : final),
         speaker,
         ...(activatedPlanIds.length === 0 ? {} : { activatedPlanIds }),
+        ...(toolResults.some((r) => BODY_TOOLS.has(r.toolName) && (r.output as { report?: unknown }).report === true) ? { bodyReport: true as const } : {}),
       };
     },
   };

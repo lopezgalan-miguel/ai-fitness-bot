@@ -1,7 +1,7 @@
 import { Document, Image, Page, renderToBuffer, StyleSheet, Text, View, type DocumentProps, type TextProps } from "@react-pdf/renderer";
 import { createElement as h, type ReactElement } from "react";
 import { DEFAULT_PDF_THEME, type PdfTheme } from "./config.ts";
-import type { PdfBlock, PdfChecklist, PdfDocumentModel, PdfParagraph, PdfSection, PdfTable } from "./document.ts";
+import type { PdfBars, PdfBlock, PdfChecklist, PdfDocumentModel, PdfParagraph, PdfSection, PdfStat, PdfStats, PdfTable } from "./document.ts";
 import { buildDietDocument, type DietPdfData } from "./templates/diet.ts";
 import { buildRoutineDocument, type RoutinePdfData } from "./templates/routine.ts";
 
@@ -108,6 +108,23 @@ function stylesOf({ colors }: PdfTheme) {
     checkBox: { width: 9, height: 9, borderWidth: 1, borderColor: colors.text, marginRight: 8 },
     checkLabel: { flex: 1, fontSize: 9.5 },
     checkDetail: { fontSize: 9.5, fontWeight: "bold" },
+    stats: { flexDirection: "row", gap: 8, marginBottom: 8 },
+    stat: { flex: 1, backgroundColor: colors.card, borderRadius: 10, borderWidth: 1, borderColor: colors.border, padding: 12 },
+    statStrong: { backgroundColor: colors.primary, borderColor: colors.primary },
+    statLabel: { fontSize: 8, fontWeight: "bold", color: colors.muted, marginBottom: 6 },
+    statRow: { flexDirection: "row", alignItems: "baseline" },
+    statValue: { fontSize: 22, fontWeight: "bold", color: colors.text },
+    statUnit: { fontSize: 10, color: colors.muted, marginLeft: 4 },
+    statNote: { fontSize: 8, color: colors.muted, marginTop: 4 },
+    onPrimary: { color: colors.onPrimary },
+    badgeRow: { flexDirection: "row", marginTop: 6 },
+    badge: { borderRadius: 9, paddingVertical: 3, paddingHorizontal: 9, fontSize: 8, fontWeight: "bold" },
+    bar: { paddingHorizontal: 12, paddingBottom: 10 },
+    barHead: { flexDirection: "row", alignItems: "baseline", marginBottom: 5 },
+    barName: { fontSize: 9.5, fontWeight: "bold", marginRight: 6 },
+    barDetail: { fontSize: 9.5 },
+    barTrack: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: "hidden" },
+    barFill: { height: 8, borderRadius: 4 },
     footer: { position: "absolute", left: 32, right: 32, bottom: 18, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 5 },
     footerNotice: { fontSize: 6.5, color: colors.muted, lineHeight: 1.3 },
     footerLine: { flexDirection: "row", justifyContent: "space-between", marginTop: 3 },
@@ -170,15 +187,72 @@ function paragraph(styles: Styles, block: PdfParagraph, key: number): ReactEleme
   return text(style, block.text, key);
 }
 
-const blockElement = (styles: Styles, block: PdfBlock, key: number) =>
-  block.kind === "table" ? table(styles, block, key) : block.kind === "checklist" ? checklist(styles, block, key) : paragraph(styles, block, key);
+/** Background and text of a badge: a meaning, so the theme does not change them. */
+const TONES = {
+  good: { backgroundColor: "#E1F5EE", color: "#0F6E56" },
+  warning: { backgroundColor: "#FAEEDA", color: "#854F0B" },
+  bad: { backgroundColor: "#FCEBEB", color: "#A32D2D" },
+  info: { backgroundColor: "#E6F1FB", color: "#185FA5" },
+} as const;
+
+function stat(styles: Styles, item: PdfStat, key: number): ReactElement {
+  const on = item.strong === true ? [styles.onPrimary] : [];
+  return h(
+    View,
+    { key, style: [styles.stat, ...(item.strong === true ? [styles.statStrong] : [])] },
+    text([styles.statLabel, ...on], item.label),
+    h(View, { style: styles.statRow }, text([styles.statValue, ...on], item.value), item.unit === undefined ? null : text([styles.statUnit, ...on], item.unit)),
+    item.badge === undefined ? null : h(View, { style: styles.badgeRow }, text([styles.badge, TONES[item.badge.tone]], item.badge.text.toLocaleUpperCase("es-ES"))),
+    item.note === undefined ? null : text([styles.statNote, ...on], item.note),
+  );
+}
+
+const stats = (styles: Styles, block: PdfStats, key: number) =>
+  h(View, { key, style: styles.stats, wrap: false }, block.items.map((item, i) => stat(styles, item, i)));
+
+function bars(styles: Styles, theme: PdfTheme, block: PdfBars, key: number): ReactElement {
+  const fills = [theme.colors.primary, theme.colors.muted];
+  return h(
+    View,
+    { key, style: styles.card, wrap: false },
+    text(styles.cardTitle, block.title),
+    block.items.map((item, i) =>
+      h(
+        View,
+        { key: i, style: styles.bar },
+        h(View, { style: styles.barHead }, text(styles.barName, item.name), text(styles.barDetail, item.detail)),
+        h(
+          View,
+          { style: styles.barTrack },
+          h(View, { style: [styles.barFill, { width: `${Math.max(0, Math.min(100, item.pct))}%`, backgroundColor: fills[i % fills.length] }] }),
+        ),
+        item.note === undefined ? null : text(styles.statNote, item.note),
+      ),
+    ),
+  );
+}
+
+function blockElement(styles: Styles, theme: PdfTheme, block: PdfBlock, key: number): ReactElement {
+  switch (block.kind) {
+    case "table":
+      return table(styles, block, key);
+    case "checklist":
+      return checklist(styles, block, key);
+    case "stats":
+      return stats(styles, block, key);
+    case "bars":
+      return bars(styles, theme, block, key);
+    case "paragraph":
+      return paragraph(styles, block, key);
+  }
+}
 
 /** Blocks that may split across pages: long tables and lists. A short one moves whole to the next page. */
 const MAX_UNSPLIT_ROWS = 25;
 const splits = (block: PdfBlock) =>
   (block.kind === "table" && block.rows.length > MAX_UNSPLIT_ROWS) || (block.kind === "checklist" && block.items.length > MAX_UNSPLIT_ROWS);
 
-function section(styles: Styles, value: PdfSection, key: number): ReactElement {
+function section(styles: Styles, theme: PdfTheme, value: PdfSection, key: number): ReactElement {
   const header = h(View, { style: styles.sectionHeader }, h(View, { style: styles.sectionDot }), text(styles.sectionTitle, value.title));
   const blocks = value.blocks;
   // Runs of blocks that move to the next page together: the title never stays alone at the bottom of
@@ -192,7 +266,7 @@ function section(styles: Styles, value: PdfSection, key: number): ReactElement {
     groups[groups.length - 1]!.blocks.push(...closing.blocks);
   }
   const elements = groups.flatMap((group, g) => {
-    const children = [...(group.header ? [header] : []), ...group.blocks.map((i) => blockElement(styles, blocks[i]!, i))];
+    const children = [...(group.header ? [header] : []), ...group.blocks.map((i) => blockElement(styles, theme, blocks[i]!, i))];
     const first = group.blocks[0];
     // A lone block lays out as it is; a long first block lets its title go with it, splitting.
     if (children.length === 1 || (first !== undefined && splits(blocks[first]!))) return children;
@@ -229,7 +303,7 @@ function documentElement(model: PdfDocumentModel, theme: PdfTheme): ReactElement
           h(View, { key: i, style: styles.metaItem }, text(styles.metaLabel, item.label.toLocaleUpperCase("es-ES")), text(styles.metaValue, item.value)),
         ),
       ),
-      model.sections.map((value, i) => section(styles, value, i)),
+      model.sections.map((value, i) => section(styles, theme, value, i)),
       h(
         View,
         { style: styles.footer, fixed: true },

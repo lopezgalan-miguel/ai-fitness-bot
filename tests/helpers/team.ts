@@ -3,7 +3,8 @@ import { createPriceResolver } from "../../src/foods/prices.ts";
 import { createLogger } from "../../src/logger.ts";
 import { DEFAULT_PDF_THEME } from "../../src/pdf/config.ts";
 import { createPdfService, type PdfServiceDeps } from "../../src/pdf/service.ts";
-import { ProfileProgressSource } from "../../src/progress/profile-source.ts";
+import { BodyProgressSource } from "../../src/progress/body-source.ts";
+import { MeasurementsRepo } from "../../src/storage/repos/measurements-repo.ts";
 import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "../../src/storage/repos/reminders-repo.ts";
 import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
@@ -21,9 +22,11 @@ import { WorkoutsRepo } from "../../src/storage/repos/workouts-repo.ts";
 /** Reminders, check-ins and what they need, over a test database. */
 export function proactiveStores(db: DatabaseSync, userId: number) {
   const checkins = new CheckinsRepo(db, userId);
+  const measurements = new MeasurementsRepo(db, userId);
   return {
     checkins,
-    progress: new ProfileProgressSource(checkins),
+    measurements,
+    progress: new BodyProgressSource(measurements),
     reminders: new RemindersRepo(db, userId),
     settings: new SettingsRepo(db, userId),
     spend: { beginTurn: () => {}, report: () => "" },
@@ -56,6 +59,8 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
     profiles: new ProfileRepo(db, userId),
     injuries: new InjuriesRepo(db, userId),
     documents: new DocumentsRepo(db, userId),
+    measurements: new MeasurementsRepo(db, userId),
+    progress: new BodyProgressSource(new MeasurementsRepo(db, userId)),
     criteria: null,
     theme: DEFAULT_PDF_THEME,
     timezone: "Europe/Madrid",

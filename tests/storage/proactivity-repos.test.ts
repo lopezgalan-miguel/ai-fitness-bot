@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ProfileProgressSource } from "../../src/progress/profile-source.ts";
 import { openDatabase } from "../../src/storage/db.ts";
 import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "../../src/storage/repos/reminders-repo.ts";
@@ -65,17 +64,5 @@ describe("CheckinsRepo", () => {
     const second = repo.open("2026-01-18", week, at("2026-01-18T08:00:00Z"));
     expect(repo.current()?.id).toBe(second);
     expect(repo.recent(5)).toEqual([]);
-  });
-
-  it("gives the weights to the progress source, and only those", async () => {
-    const repo = new CheckinsRepo(db, USER_ID);
-    for (const [date, weightKg] of [["2026-01-04", 80], ["2026-01-11", undefined], ["2026-01-18", 79.2]] as const) {
-      const id = repo.open(date, week, at(`${date}T08:00:00Z`));
-      repo.recordAnswers(id, weightKg === undefined ? { energy: 3 } : { weightKg }, null, at(`${date}T09:00:00Z`));
-    }
-    const progress = new ProfileProgressSource(repo);
-    expect(await progress.getLatest()).toEqual({ date: "2026-01-18", weightKg: 79.2 });
-    expect(await progress.getHistory(at("2026-01-01T00:00:00Z"), at("2026-01-10T00:00:00Z"))).toEqual([{ date: "2026-01-04", weightKg: 80 }]);
-    expect(await new ProfileProgressSource(new CheckinsRepo(db, OTHER)).getLatest()).toBeNull();
   });
 });

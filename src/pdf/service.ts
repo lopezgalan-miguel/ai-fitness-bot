@@ -1,4 +1,6 @@
 import type { StoredDietPlan } from "../agents/dietitian/tools/index.ts";
+import { currentBody } from "../domain/body.ts";
+import { localIsoDate } from "../domain/dates.ts";
 import type { Criteria } from "../domain/criteria.ts";
 import type { PriceResolver } from "../foods/prices.ts";
 import { planFoods, planShopping, type PlanShopping } from "../foods/shopping.ts";
@@ -8,7 +10,11 @@ import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
 import type { InjuriesRepo } from "../storage/repos/injuries-repo.ts";
 import type { PlansRepo, PlanType, StoredPlan } from "../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
+import type { MeasurementsRepo } from "../storage/repos/measurements-repo.ts";
+import type { ProgressSource } from "../progress/progress-source.ts";
+import { fullHistory } from "../progress/evolution.ts";
 import type { PdfTheme } from "./config.ts";
+import { buildBodyDocument } from "./templates/body.ts";
 import { buildDocument, renderDocument, type PdfData } from "./render.ts";
 
 export type PdfServiceDeps = {
@@ -18,6 +24,8 @@ export type PdfServiceDeps = {
   profiles: ProfileRepo;
   injuries: InjuriesRepo;
   documents: DocumentsRepo;
+  measurements: MeasurementsRepo;
+  progress: ProgressSource;
   /** For the default duration of an older routine; null while config/criteria.json is missing. */
   criteria: Criteria | null;
   theme: PdfTheme;
@@ -34,6 +42,8 @@ export type PdfFile = { name: string; content: Uint8Array; type: PlanType; planI
 export type PdfService = {
   /** The PDF of a stored plan, rendered by code (no model) and recorded in `documents`. Throws if it cannot. */
   forPlan(planId: number, trigger: DocumentTrigger): Promise<PdfFile>;
+  /** The body report of today, by code. null if the profile lacks the sex, the birth date, the height or the weight. */
+  bodyReport(): Promise<{ name: string; content: Uint8Array } | null>;
   /** The active diet and routine, those that exist, the diet first. */
   activePlans(): StoredPlan[];
 };
@@ -88,6 +98,17 @@ export function createPdfService(deps: PdfServiceDeps): PdfService {
       deps.documents.record({ type: stored.type, planId: stored.id, planVersion: stored.version, fileName: name, trigger }, generatedAt);
       deps.logger.info("pdf_generated", { type: stored.type, version: stored.version, trigger, bytes: content.byteLength });
       return { name, content, type: stored.type, planId: stored.id, version: stored.version };
+    },
+    async bodyReport() {
+      const generatedAt = now();
+      const { timezone } = deps;
+      const current = currentBody(deps.profiles.get(), deps.measurements.list(), localIsoDate(generatedAt, timezone));
+      if (current === null) return null;
+      const history = await fullHistory(deps.progress, generatedAt);
+      const model = buildBodyDocument({ current, history, generatedAt, timezone });
+      const content = await render(model, deps.theme);
+      deps.logger.info("pdf_generated", { type: "body", bytes: content.byteLength });
+      return { name: model.fileName, content };
     },
     activePlans() {
       return (["diet", "training"] as const).map((type) => deps.plans.getActive(type)).filter((p): p is StoredPlan => p !== null);

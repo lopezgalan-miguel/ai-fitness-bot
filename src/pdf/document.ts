@@ -1,3 +1,5 @@
+import type { Tone } from "../domain/body.ts";
+
 /**
  * The content of a PDF, before any layout: sections with tables, checklists and paragraphs, all text.
  * The templates build it from a stored plan with code (no model); the renderer only lays it out.
@@ -9,7 +11,13 @@ export type PdfTable = { kind: "table"; title?: string; columns: PdfColumn[]; ro
 export type PdfParagraph = { kind: "paragraph"; text: string; style?: "muted" | "caution" };
 /** Items to tick off, each with an empty box: the shopping list. */
 export type PdfChecklist = { kind: "checklist"; title: string; items: { label: string; detail: string }[] };
-export type PdfBlock = PdfTable | PdfParagraph | PdfChecklist;
+/** Cards side by side, each with one figure. `strong`: on the color of the band. */
+export type PdfBadge = { text: string; tone: Tone };
+export type PdfStat = { label: string; value: string; unit?: string; note?: string; badge?: PdfBadge; strong?: boolean };
+export type PdfStats = { kind: "stats"; items: PdfStat[] };
+/** Shares of a whole, each with its bar. */
+export type PdfBars = { kind: "bars"; title: string; items: { name: string; detail: string; pct: number; note?: string }[] };
+export type PdfBlock = PdfTable | PdfParagraph | PdfChecklist | PdfStats | PdfBars;
 /** `newPage`: the section starts on a page of its own, to print it alone. */
 export type PdfSection = { title: string; blocks: PdfBlock[]; newPage?: boolean };
 

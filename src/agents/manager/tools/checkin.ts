@@ -9,9 +9,11 @@ import {
 } from "../../../domain/checkin.ts";
 import type { Criteria } from "../../../domain/criteria.ts";
 import { localIsoDate } from "../../../domain/dates.ts";
-import { mergeProfile } from "../../../domain/profile.ts";
 import { shiftDate } from "../../../domain/schedule.ts";
 import type { Logger } from "../../../logger.ts";
+import type { MeasurementsRepo } from "../../../storage/repos/measurements-repo.ts";
+import { recordBody } from "../../../progress/record.ts";
+import { evolutionLines, fullHistory } from "../../../progress/evolution.ts";
 import type { ProgressSource } from "../../../progress/progress-source.ts";
 import { weekLines } from "../../../scheduler/jobs.ts";
 import { closedWithoutWeight, openCheckin, type Checkin, type CheckinsRepo } from "../../../storage/repos/checkins-repo.ts";
@@ -24,6 +26,7 @@ import type { ToolResult } from "../../shared/types.ts";
 export type CheckinToolDeps = {
   checkins: CheckinsRepo;
   progress: ProgressSource;
+  measurements: MeasurementsRepo;
   profiles: ProfileRepo;
   goals: GoalsRepo;
   plans: PlansRepo;
@@ -112,7 +115,8 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         return no("record_checkin_answers", `Respuestas no válidas. ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
       }
       const given = parsed.data;
-      const answers: CheckinAnswers = { ...current.answers, ...given };
+      const measured = deps.measurements.list().find((m) => m.date === today)?.weightKg;
+      const answers: CheckinAnswers = { ...(measured === undefined ? {} : { weightKg: measured }), ...current.answers, ...given };
       const earlier = deps.checkins.answered().filter((c) => c.date <= shiftDate(today, -WEEK_MIN_DAYS));
       const evaluation = evaluate(answers.weightKg, earlier);
       const before = earlier.at(-1);
@@ -122,7 +126,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         before.evaluation.goalId === evaluation.goalId &&
         before.date >= shiftDate(today, -WEEK_MAX_DAYS);
       // Only a weight given now: an earlier one may have been corrected in the profile since.
-      if (given.weightKg !== undefined) deps.profiles.save(mergeProfile(deps.profiles.get(), { weightKg: given.weightKg }));
+      if (given.weightKg !== undefined) recordBody(deps, today, { weightKg: given.weightKg }, { today, now: deps.turnStartedAt });
       deps.checkins.recordAnswers(current.id, answers, evaluation, deps.turnStartedAt);
       const closed = current.status === "done";
       active = closed ? null : { id: current.id, brief: briefOf(current, answers, evaluation), mustAdjust };
@@ -180,7 +184,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
 
   const progress = () =>
     guarded("get_progress", async () => {
-      const history = await deps.progress.getHistory(new Date(0), deps.turnStartedAt);
+      const history = await fullHistory(deps.progress, deps.turnStartedAt);
       const weights = history.flatMap(({ date, weightKg }) => (weightKg === undefined ? [] : [{ date, weightKg }]));
       const [first, last] = [weights[0], weights.at(-1)];
       deps.logger.info("tool_called", { tool: "get_progress", ok: true });
@@ -189,6 +193,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         weights: weights.slice(-12),
         changeKg: first === undefined || last === undefined ? null : Math.round((last.weightKg - first.weightKg) * 10) / 10,
         since: first?.date ?? null,
+        evolution: evolutionLines(history),
       };
     });
 
@@ -239,7 +244,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         execute: async (input) => recent(input),
       }),
       get_progress: tool({
-        description: "Los pesos de los check-ins, con su fecha, y el cambio total en kg calculado por código.",
+        description: "Los pesos de los check-ins y de las medidas, con su fecha, y la evolución del peso, la cintura, la cadera y la grasa medida, calculada por código.",
         inputSchema: z.object({}),
         execute: async () => progress(),
       }),

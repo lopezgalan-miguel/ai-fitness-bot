@@ -20,7 +20,7 @@ export function spendLimitOf(error: unknown): SpendLimitError | null {
   return RetryError.isInstance(error) ? spendLimitOf(error.lastError) : null;
 }
 
-const STILL_WORKS = "Mientras tanto funcionan /hoy, /entreno, /pdf, /recordatorios, /exportar y tus avisos.";
+const STILL_WORKS = "Mientras tanto funcionan /hoy, /entreno, /pdf, /informe, /recordatorios, /exportar y tus avisos.";
 
 function limitReply({ kind, limit }: SpendLimitError): string {
   return kind === "daily"
