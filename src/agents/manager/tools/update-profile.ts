@@ -4,7 +4,8 @@ import { mergeProfile, missingProfileFields, profileSchema, type Profile } from 
 import type { ProfileView } from "./get-profile.ts";
 import type { ToolDeps, ToolResult } from "../../shared/types.ts";
 
-export function updateProfile(deps: ToolDeps, patch: Record<string, unknown>): ToolResult<ProfileView> {
+/** `dated` keeps the weight and the fat with today's date, for the evolution. */
+export function updateProfile(deps: ToolDeps, patch: Record<string, unknown>, dated: (profile: Profile) => void = () => {}): ToolResult<ProfileView> {
   const fields = Object.keys(patch);
   const parsedPatch = profileSchema.safeParse(patch);
   if (!parsedPatch.success) {
@@ -15,6 +16,7 @@ export function updateProfile(deps: ToolDeps, patch: Record<string, unknown>): T
   try {
     const profile = mergeProfile(deps.profiles.get(), parsedPatch.data);
     deps.profiles.save(profile);
+    dated(parsedPatch.data);
     deps.logger.info("tool_called", { tool: "update_profile", ok: true, fields });
     return { ok: true, profile, missing: missingProfileFields(profile) };
   } catch (error) {
@@ -51,12 +53,12 @@ export const profileInput = z
   })
   .partial();
 
-export const updateProfileTool = (deps: ToolDeps) =>
+export const updateProfileTool = (deps: ToolDeps, dated: (profile: Profile) => void) =>
   tool({
     description:
       "Guarda en el perfil los datos que el usuario ha dado. Envía solo los campos nuevos o " +
       "corregidos; los demás se conservan. Las listas se sustituyen enteras. Fechas en AAAA-MM-DD, " +
       "altura en cm, peso en kg, presupuesto semanal de comida en euros, días de entreno como mon…sun.",
     inputSchema: profileInput,
-    execute: async (patch) => updateProfile(deps, patch),
+    execute: async (patch) => updateProfile(deps, patch, dated),
   });

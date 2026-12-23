@@ -9,9 +9,10 @@ import {
 } from "../../../domain/checkin.ts";
 import type { Criteria } from "../../../domain/criteria.ts";
 import { localIsoDate } from "../../../domain/dates.ts";
-import { mergeProfile } from "../../../domain/profile.ts";
 import { shiftDate } from "../../../domain/schedule.ts";
 import type { Logger } from "../../../logger.ts";
+import type { MeasurementsRepo } from "../../../storage/repos/measurements-repo.ts";
+import { recordBody } from "../../../progress/record.ts";
 import { evolutionLines, fullHistory } from "../../../progress/evolution.ts";
 import type { ProgressSource } from "../../../progress/progress-source.ts";
 import { weekLines } from "../../../scheduler/jobs.ts";
@@ -25,6 +26,7 @@ import type { ToolResult } from "../../shared/types.ts";
 export type CheckinToolDeps = {
   checkins: CheckinsRepo;
   progress: ProgressSource;
+  measurements: MeasurementsRepo;
   profiles: ProfileRepo;
   goals: GoalsRepo;
   plans: PlansRepo;
@@ -113,7 +115,8 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         return no("record_checkin_answers", `Respuestas no válidas. ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
       }
       const given = parsed.data;
-      const answers: CheckinAnswers = { ...current.answers, ...given };
+      const measured = deps.measurements.list().find((m) => m.date === today)?.weightKg;
+      const answers: CheckinAnswers = { ...(measured === undefined ? {} : { weightKg: measured }), ...current.answers, ...given };
       const earlier = deps.checkins.answered().filter((c) => c.date <= shiftDate(today, -WEEK_MIN_DAYS));
       const evaluation = evaluate(answers.weightKg, earlier);
       const before = earlier.at(-1);
@@ -123,7 +126,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         before.evaluation.goalId === evaluation.goalId &&
         before.date >= shiftDate(today, -WEEK_MAX_DAYS);
       // Only a weight given now: an earlier one may have been corrected in the profile since.
-      if (given.weightKg !== undefined) deps.profiles.save(mergeProfile(deps.profiles.get(), { weightKg: given.weightKg }));
+      if (given.weightKg !== undefined) recordBody(deps, today, { weightKg: given.weightKg }, { today, now: deps.turnStartedAt });
       deps.checkins.recordAnswers(current.id, answers, evaluation, deps.turnStartedAt);
       const closed = current.status === "done";
       active = closed ? null : { id: current.id, brief: briefOf(current, answers, evaluation), mustAdjust };

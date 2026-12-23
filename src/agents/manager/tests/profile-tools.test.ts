@@ -104,6 +104,7 @@ describe("createTools", () => {
       "get_recent_checkins",
       "list_reminders",
       "move_checkin",
+      "pause_body_report",
       "propose_goal",
       "record_checkin_answers",
       "save_body_measurements",

@@ -1,33 +1,25 @@
-import type { CheckinsRepo } from "../storage/repos/checkins-repo.ts";
 import type { MeasurementsRepo } from "../storage/repos/measurements-repo.ts";
 import type { BodySnapshot, ProgressSource } from "./progress-source.ts";
 
-/** The weights of the check-ins and the user's measurements, by date. On the same day the measurement wins. */
+/** What the user has weighed and measured, by date: the check-in, the profile and the measurements write there. */
 export class BodyProgressSource implements ProgressSource {
-  private readonly checkins: CheckinsRepo;
   private readonly measurements: MeasurementsRepo;
 
-  constructor(checkins: CheckinsRepo, measurements: MeasurementsRepo) {
-    this.checkins = checkins;
+  constructor(measurements: MeasurementsRepo) {
     this.measurements = measurements;
   }
 
   private all(): BodySnapshot[] {
-    const byDate = new Map<string, BodySnapshot>();
-    for (const { date, answers } of this.checkins.answered()) {
-      if (answers?.weightKg !== undefined) byDate.set(date, { date, weightKg: answers.weightKg });
-    }
-    for (const { date, weightKg, waistCm, hipCm, bodyFatPct } of this.measurements.list()) {
+    return this.measurements.list().map(({ date, weightKg, waistCm, hipCm, bodyFatPct }) => {
       const perimetersCm = { ...(waistCm === undefined ? {} : { waist: waistCm }), ...(hipCm === undefined ? {} : { hip: hipCm }) };
-      byDate.set(date, {
-        ...(byDate.get(date) ?? { date }),
+      return {
+        date,
         ...(weightKg === undefined ? {} : { weightKg }),
         ...(bodyFatPct === undefined ? {} : { bodyFatPct }),
         ...(Object.keys(perimetersCm).length === 0 ? {} : { perimetersCm }),
         ...(waistCm === undefined || hipCm === undefined ? {} : { waistHipRatio: Math.round((waistCm / hipCm) * 100) / 100 }),
-      });
-    }
-    return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+      };
+    });
   }
 
   async getLatest(): Promise<BodySnapshot | null> {

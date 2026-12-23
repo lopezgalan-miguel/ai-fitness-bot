@@ -122,6 +122,7 @@ function stylesOf({ colors }: PdfTheme) {
     bar: { paddingHorizontal: 12, paddingBottom: 10 },
     barHead: { flexDirection: "row", alignItems: "baseline", marginBottom: 5 },
     barName: { fontSize: 9.5, fontWeight: "bold", marginRight: 6 },
+    barDetail: { fontSize: 9.5 },
     barTrack: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: "hidden" },
     barFill: { height: 8, borderRadius: 4 },
     footer: { position: "absolute", left: 32, right: 32, bottom: 18, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 5 },
@@ -219,7 +220,7 @@ function bars(styles: Styles, theme: PdfTheme, block: PdfBars, key: number): Rea
       h(
         View,
         { key: i, style: styles.bar },
-        h(View, { style: styles.barHead }, text(styles.barName, item.name), text(styles.cell, item.detail)),
+        h(View, { style: styles.barHead }, text(styles.barName, item.name), text(styles.barDetail, item.detail)),
         h(
           View,
           { style: styles.barTrack },

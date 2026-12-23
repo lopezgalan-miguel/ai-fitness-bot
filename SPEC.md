@@ -506,10 +506,10 @@ Las instrucciones de cada agente se envían en dos partes. La parte fija (person
 
 Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectarla, el bot reutiliza su informe en PDF y sus fórmulas (decisión del 23 de diciembre de 2026).
 
-- `ProgressSource` sigue siendo el único punto por el que el agente lee la evolución. `BodyProgressSource` une los pesos del check-in y las medidas de `body_measurements` (cintura, cadera, peso y % de grasa medido, una fila por día); en el mismo día manda la medida.
-- `src/domain/body.ts` calcula IMC, gasto en reposo y diario (con `corparex-formulas`), grasa estimada (fórmula de Palafolls, con IMC y cintura), masa magra e índices de cintura. Una medición de grasa del usuario tiene prioridad sobre la estimación, que siempre se presenta como tal.
+- `ProgressSource` sigue siendo el único punto por el que el agente lee la evolución. `body_measurements` (cintura, cadera, peso y % de grasa medido, una fila por día) es el único registro con fechas: escriben en él el check-in, el perfil, el formulario y las medidas, y manda lo último que se dio. El perfil guarda siempre el valor más reciente.
+- `src/domain/body.ts` calcula IMC, gasto en reposo y diario (con `corparex-formulas`), grasa estimada (fórmula de Palafolls, con IMC y cintura), masa magra e índices de cintura. Una medición de grasa del usuario de los últimos 60 días tiene prioridad sobre la estimación. La estimación se presenta como tal y no se califica: sale alta en casi cualquier persona con peso normal.
 - La masa magra es el peso menos la grasa, para que sumen 100 %. El rango saludable de grasa depende del sexo y la edad (Gallagher et al., 2000), y el índice cintura-altura usa los tramos de NICE.
-- El informe llega al guardar medidas, al pedirlo y con `/informe`, sin modelo. La cintura y la cadera cuentan durante 14 días. No se registra en `documents`: se regenera desde los datos.
+- El informe llega al guardar medidas, al pedirlo y con `/informe`, sin modelo. La cintura y la cadera cuentan durante 14 días. Con embarazo o señales de un trastorno alimentario, el manager lo pone en pausa y el código no guarda medidas ni envía el informe, tampoco con `/informe`. No se registra en `documents`: se regenera desde los datos.
 - El dietista recibe la evolución en su contexto, calculada por código.
 
 ## Seguridad y privacidad

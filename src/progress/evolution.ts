@@ -14,7 +14,7 @@ export function changeOf(history: BodySnapshot[], value: (snapshot: BodySnapshot
   });
   const [first, last] = [points[0], points.at(-1)];
   if (first === undefined || last === undefined || points.length < 2) return null;
-  return { from: first.value, to: last.value, change: Math.round((last.value - first.value) * 10) / 10, since: first.date, until: last.date };
+  return { from: first.value, to: last.value, change: Math.round((last.value - first.value) * 10) / 10 || 0, since: first.date, until: last.date };
 }
 
 const es = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });

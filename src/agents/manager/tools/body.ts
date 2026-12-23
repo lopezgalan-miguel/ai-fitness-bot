@@ -2,22 +2,25 @@ import { tool } from "ai";
 import { z } from "zod";
 import { currentBody, measurementSchema, missingForReport } from "../../../domain/body.ts";
 import { existingIsoDate, localIsoDate } from "../../../domain/dates.ts";
-import { mergeProfile } from "../../../domain/profile.ts";
 import type { Logger } from "../../../logger.ts";
 import { evolutionLines, fullHistory } from "../../../progress/evolution.ts";
+import { BODY_PAUSE_SETTING, recordBody } from "../../../progress/record.ts";
 import type { ProgressSource } from "../../../progress/progress-source.ts";
 import type { MeasurementsRepo } from "../../../storage/repos/measurements-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import type { SettingsRepo } from "../../../storage/repos/settings-repo.ts";
 
 export type BodyToolDeps = {
   profiles: ProfileRepo;
   measurements: MeasurementsRepo;
   progress: ProgressSource;
+  settings: SettingsRepo;
   timezone: string;
   logger: Logger;
   turnStartedAt: Date;
 };
 
+const PAUSED = "Las medidas y el informe están en pausa por su salud: no los guardes ni los envíes. Explícaselo con cuidado.";
 const NAMES = { sex: "sexo", birthDate: "fecha de nacimiento", heightCm: "altura", weightKg: "peso" } as const;
 
 /** `report: true` makes the code attach the PDF to the reply. The log never carries the figures. */
@@ -28,6 +31,7 @@ export async function saveBodyMeasurements(deps: BodyToolDeps, input: { date?: s
     return { ok: false as const, error };
   };
   try {
+    if (deps.settings.get(BODY_PAUSE_SETTING) !== null) return no(PAUSED);
     const { date: given, ...measures } = input;
     const today = localIsoDate(deps.turnStartedAt, deps.timezone);
     const date = existingIsoDate.safeParse(given ?? today);
@@ -37,13 +41,7 @@ export async function saveBodyMeasurements(deps: BodyToolDeps, input: { date?: s
     if (!parsed.success) {
       return no(`Medidas no válidas. ${parsed.error.issues.map((i) => `${i.path.join(".") || "medidas"}: ${i.message}`).join("; ")}`);
     }
-    deps.measurements.save(date.data, parsed.data, deps.turnStartedAt);
-    const { weightKg, bodyFatPct } = parsed.data;
-    if (date.data === today && (weightKg !== undefined || bodyFatPct !== undefined)) {
-      deps.profiles.save(
-        mergeProfile(deps.profiles.get(), { ...(weightKg === undefined ? {} : { weightKg }), ...(bodyFatPct === undefined ? {} : { bodyFatPct }) }),
-      );
-    }
+    recordBody(deps, date.data, parsed.data, { today, now: deps.turnStartedAt });
     const profile = deps.profiles.get();
     const missing = missingForReport(profile);
     const current = currentBody(profile, deps.measurements.list(), today);
@@ -57,10 +55,20 @@ export async function saveBodyMeasurements(deps: BodyToolDeps, input: { date?: s
 }
 
 export function sendBodyReport(deps: BodyToolDeps) {
+  const paused = deps.settings.get(BODY_PAUSE_SETTING) !== null;
   const missing = missingForReport(deps.profiles.get());
-  deps.logger.info("tool_called", { tool: "send_body_report", ok: missing.length === 0 });
+  deps.logger.info("tool_called", { tool: "send_body_report", ok: !paused && missing.length === 0 });
+  if (paused) return { ok: false as const, error: PAUSED };
   if (missing.length > 0) return { ok: false as const, error: `Falta en el perfil: ${missing.map((field) => NAMES[field]).join(", ")}.` };
   return { ok: true as const, report: true };
+}
+
+/** By code, so that /informe respects it too: it does not go through the model. */
+export function pauseBodyReport(deps: BodyToolDeps, { paused }: { paused: boolean }) {
+  if (paused) deps.settings.set(BODY_PAUSE_SETTING, deps.turnStartedAt.toISOString());
+  else deps.settings.delete(BODY_PAUSE_SETTING);
+  deps.logger.info("tool_called", { tool: "pause_body_report", ok: true });
+  return { ok: true as const, paused };
 }
 
 // The input schema is loose on purpose: the real validation, in Spanish, is inside the function.
@@ -82,5 +90,12 @@ export const bodyTools = (deps: BodyToolDeps) => ({
     description: "Envía con esta respuesta el informe corporal en PDF con los últimos datos, cuando el usuario lo pide sin dar medidas nuevas.",
     inputSchema: z.object({}),
     execute: async () => sendBodyReport(deps),
+  }),
+  pause_body_report: tool({
+    description:
+      "Pone en pausa las medidas y el informe corporal, también /informe, con embarazo, posparto reciente o señales de un trastorno de la " +
+      "conducta alimentaria. Con paused: false los reactiva, solo cuando esa situación ha terminado.",
+    inputSchema: z.object({ paused: z.boolean() }),
+    execute: async (input) => pauseBodyReport(deps, input),
   }),
 });

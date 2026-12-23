@@ -158,7 +158,7 @@ export function createCoach(opts: {
 
   const checkins = new CheckinsRepo(db, userId);
   const measurements = new MeasurementsRepo(db, userId);
-  const progress = new BodyProgressSource(checkins, measurements);
+  const progress = new BodyProgressSource(measurements);
 
   const dietitian = createDietitian({
     model: metered("dietitian"),
@@ -264,6 +264,7 @@ export function createCoach(opts: {
     spend,
     exportData: () => exportData(db, userId, new Date()),
     checkins,
+    measurements,
     reminders,
     agent,
     settings,

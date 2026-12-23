@@ -35,7 +35,8 @@ export type BodyMetrics = {
   bmi: Labelled;
   bmr: { kcal: number; formula: BMRFormula };
   tdee: { kcal: number; factor: number } | null;
-  fat: { pct: number; kg: number; measured: boolean; label: string; tone: Tone; range: { min: number; max: number } } | null;
+  /** `badge` only for a measurement: the estimate runs so high that it would call almost everyone's fat high. */
+  fat: { pct: number; kg: number; measured: boolean; badge: { label: string; tone: Tone; min: number; max: number } | null } | null;
   lean: { pct: number; kg: number } | null;
   waistHip: (Labelled & { threshold: number }) | null;
   waistHeight: Labelled | null;
@@ -50,9 +51,16 @@ export function healthyFatRange(sex: Sex, age: number): { min: number; max: numb
   return { min, max };
 }
 
-/** Body fat, in %, from the BMI and the waist (Palafolls formula). An estimate: a measurement goes first. */
-export function estimateFatPct(bmi: number, waistCm: number, sex: Sex): number {
-  return (bmi / waistCm) * 10 + bmi + (sex === "M" ? 0 : 10);
+/** Body fat, in %, from the BMI and the waist (Palafolls formula). null if no body can have it. */
+export function estimateFatPct(bmi: number, waistCm: number, sex: Sex): number | null {
+  const pct = round((bmi / waistCm) * 10 + bmi + (sex === "M" ? 0 : 10), 1);
+  return pct < 3 || pct > 70 ? null : pct;
+}
+
+function classifyFat(pct: number, { min, max }: { min: number; max: number }): { label: string; tone: Tone } {
+  if (pct < min) return { label: "Baja", tone: "info" };
+  if (pct < max) return { label: "Saludable", tone: "good" };
+  return { label: "Alta", tone: "warning" };
 }
 
 function classifyBmi(bmi: number): { label: string; tone: Tone } {
@@ -71,20 +79,22 @@ function classifyWaistHeight(ratio: number): { label: string; tone: Tone } {
 
 /**
  * Everything the body report says, as in Corparex. Lean mass is the weight minus the fat, so both
- * always add up to the weight. Each value is classified before rounding.
+ * always add up to the weight. Each value is classified as it is shown.
  */
 export function bodyMetrics(input: BodyInput): BodyMetrics {
   const { sex, age, heightCm, weightKg, waistCm, hipCm, activityLevel } = input;
-  const bmi = calcBMI(weightKg, heightCm);
+  const exactBmi = calcBMI(weightKg, heightCm);
+  const bmi = round(exactBmi, 1);
   const bmr = calcBMR({ sex, age, weight: weightKg, heightCm });
   const tdee = activityLevel === undefined ? null : calcTDEE(bmr.value, activityLevel);
   const measured = input.bodyFatPct !== undefined;
-  const fatPct = input.bodyFatPct ?? (waistCm === undefined ? null : estimateFatPct(bmi, waistCm, sex));
+  const fatPct = input.bodyFatPct ?? (waistCm === undefined ? null : estimateFatPct(exactBmi, waistCm, sex));
   const range = healthyFatRange(sex, age);
   const threshold = sex === "M" ? 0.9 : 0.85;
-  const waistHip = waistCm === undefined || hipCm === undefined ? null : waistCm / hipCm;
+  const waistHip = waistCm === undefined || hipCm === undefined ? null : round(waistCm / hipCm, 2);
+  const waistHeight = waistCm === undefined ? null : round(waistCm / heightCm, 2);
   return {
-    bmi: { value: round(bmi, 1), ...classifyBmi(bmi) },
+    bmi: { value: bmi, ...classifyBmi(bmi) },
     bmr: { kcal: Math.round(bmr.value), formula: bmr.formula },
     tdee: tdee === null ? null : { kcal: Math.round(tdee.value), factor: tdee.factor },
     fat:
@@ -94,23 +104,18 @@ export function bodyMetrics(input: BodyInput): BodyMetrics {
             pct: round(fatPct, 1),
             kg: round((fatPct / 100) * weightKg, 1),
             measured,
-            range,
-            ...(fatPct < range.min
-              ? { label: "Baja", tone: "info" as const }
-              : fatPct < range.max
-                ? { label: "Saludable", tone: "good" as const }
-                : { label: "Alta", tone: "warning" as const }),
+            badge: measured ? { ...classifyFat(fatPct, range), ...range } : null,
           },
     lean: fatPct === null ? null : { pct: round(100 - fatPct, 1), kg: round((1 - fatPct / 100) * weightKg, 1) },
     waistHip:
       waistHip === null
         ? null
         : {
-            value: round(waistHip, 2),
+            value: waistHip,
             threshold,
             ...(waistHip < threshold ? { label: "Saludable", tone: "good" as const } : { label: "Riesgo aumentado", tone: "warning" as const }),
           },
-    waistHeight: waistCm === undefined ? null : { value: round(waistCm / heightCm, 2), ...classifyWaistHeight(waistCm / heightCm) },
+    waistHeight: waistHeight === null ? null : { value: waistHeight, ...classifyWaistHeight(waistHeight) },
   };
 }
 
@@ -120,31 +125,35 @@ type ReportField = (typeof REPORT_FIELDS)[number];
 /** What the profile lacks for a body report. */
 export const missingForReport = (profile: Profile | null): ReportField[] => REPORT_FIELDS.filter((field) => profile?.[field] === undefined);
 
-/** Days a waist or a hip still describes the body of today. */
+/** Days a weight, a waist or a hip still describes the body of today. */
 export const MEASURE_DAYS = 14;
+/** The same for a fat measurement: it changes slowly and is not taken every week. */
+const FAT_DAYS = 60;
 type Dated = { date: string } & Measures;
 
 /**
- * The body of today: the weight of the profile, which the check-in and today's measurements update, with
- * the latest waist and hip if they are recent. null while the profile lacks something.
+ * The body of today: the weight of the profile, which is always the latest one, with the latest waist, hip
+ * and measured fat if they are recent. null while the profile lacks something.
  */
 export function currentBody(profile: Profile | null, measurements: Dated[], today: string) {
-  const { sex, birthDate, heightCm, weightKg, activityLevel, bodyFatPct } = profile ?? {};
+  const { sex, birthDate, heightCm, weightKg, activityLevel } = profile ?? {};
   if (sex === undefined || birthDate === undefined || heightCm === undefined || weightKg === undefined) return null;
-  const recent = measurements.filter(({ date }) => date >= shiftDate(today, -MEASURE_DAYS));
-  const latest = (key: "waistCm" | "hipCm") => {
-    const found = recent.findLast((m) => m[key] !== undefined);
-    return found === undefined ? null : { date: found.date, cm: found[key]! };
+  const latest = (key: keyof Measures, days: number) => {
+    const found = measurements.findLast((m) => m[key] !== undefined);
+    return found === undefined || found.date < shiftDate(today, -days) ? null : { date: found.date, value: found[key]! };
   };
-  const [waist, hip] = [latest("waistCm"), latest("hipCm")];
+  const [waist, hip, fat] = [latest("waistCm", MEASURE_DAYS), latest("hipCm", MEASURE_DAYS), latest("bodyFatPct", FAT_DAYS)];
+  const weighed = measurements.findLast((m) => m.weightKg !== undefined);
+  /** null: a weight of the profile from before weights had a date. */
+  const weightDate = weighed?.weightKg === weightKg ? weighed.date : null;
   const age = ageOn(birthDate, today);
   const metrics = bodyMetrics({
     sex, age, heightCm, weightKg,
     ...(activityLevel === undefined ? {} : { activityLevel }),
-    ...(waist === null ? {} : { waistCm: waist.cm }),
-    ...(hip === null ? {} : { hipCm: hip.cm }),
-    ...(bodyFatPct === undefined ? {} : { bodyFatPct }),
+    ...(waist === null ? {} : { waistCm: waist.value }),
+    ...(hip === null ? {} : { hipCm: hip.value }),
+    ...(fat === null ? {} : { bodyFatPct: fat.value }),
   });
-  return { sex, age, heightCm, weightKg, waist, hip, metrics };
+  return { sex, age, heightCm, weightKg, weightDate, weightIsOld: weightDate !== null && weightDate < shiftDate(today, -MEASURE_DAYS), waist, hip, fat, metrics };
 }
 export type CurrentBody = NonNullable<ReturnType<typeof currentBody>>;

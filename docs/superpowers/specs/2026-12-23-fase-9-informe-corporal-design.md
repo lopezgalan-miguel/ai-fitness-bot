@@ -7,13 +7,12 @@ Aprobado por Miguel el 23 de diciembre de 2026. Corparex no guarda datos ni est�
 ## Medidas
 
 - `save_body_measurements` (manager): cintura, cadera, peso y % de grasa medido, con fecha. Una fila por día; repetir la fecha la completa o la corrige.
-- El peso y la grasa medida de hoy pasan también al perfil. Los de una fecha anterior, no.
-- `ProgressSource` une las medidas con los pesos del check-in; en el mismo día manda la medida.
+- Es el único registro con fechas: también escriben en él el check-in, el perfil y el formulario. Manda lo último que se dio, y el perfil guarda el valor más reciente.
 
 ## Cálculo, en `src/domain/body.ts`
 
 - IMC, metabolismo basal y gasto diario: `corparex-formulas`, como hasta ahora.
-- Grasa estimada: fórmula de Palafolls (IMC, cintura y sexo). Una medición del usuario tiene prioridad.
+- Grasa estimada: fórmula de Palafolls (IMC, cintura y sexo). Una medición del usuario de los últimos 60 días tiene prioridad. La estimación no se califica: con peso normal sale alta casi siempre.
 - Masa magra: el peso menos la grasa. Corparex usa otra fórmula y las dos no suman 100 %.
 - La cintura y la cadera cuentan en el informe durante 14 días; después se piden de nuevo.
 
@@ -29,7 +28,7 @@ Aprobado por Miguel el 23 de diciembre de 2026. Corparex no guarda datos ni est�
 - Llega al guardar medidas, al pedirlo (`send_body_report`) y con `/informe`, sin modelo.
 - Desde la segunda fecha, una tabla de evolución con el cambio total.
 - No se registra en `documents`, que es de planes: se regenera desde las medidas.
-- Sin informe ni medidas con embarazo o señales de un trastorno alimentario (regla del prompt).
+- Sin informe ni medidas con embarazo o señales de un trastorno alimentario: el manager lo pone en pausa y lo comprueba el código.
 
 ## Fuera
 

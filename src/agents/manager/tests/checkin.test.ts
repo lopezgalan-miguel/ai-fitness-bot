@@ -236,11 +236,32 @@ describe("weekly check-in", () => {
 });
 
 describe("get_progress", () => {
-  it("gives the weights of the check-ins and the change, by code", async () => {
+  it("gives the weights and the change, by code", async () => {
     for (const [date, weightKg] of [["2026-01-04", 80.2], ["2026-01-11", 79.5]] as const) {
-      base.checkins.recordAnswers(base.checkins.open(date, WEEK), { weightKg }, null);
+      base.measurements.save(date, { weightKg });
     }
     const { model } = await run([toolCallResult("get_progress", {}), textResult("ok")]);
     expect(outputs(model, 1)).toContain('"changeKg":-0.7');
+  });
+});
+
+describe("one record of the weight", () => {
+  const turn = (calls: Parameters<typeof toolCallResult>[]) =>
+    createAgent({ ...base, model: scriptedModel([...calls.map((c) => toolCallResult(...c)), textResult("Hecho.")]) }).runTurn("hola");
+
+  it("the last weight given wins, whichever tool stores it", async () => {
+    base.checkins.open("2026-01-18", WEEK, clock);
+    await turn([["save_body_measurements", { weightKg: 80, waistCm: 90 }]]);
+    await turn([["record_checkin_answers", { weightKg: 79 }]]);
+    expect(base.measurements.list()).toEqual([{ date: "2026-01-18", weightKg: 79, waistCm: 90 }]);
+    await turn([["update_profile", { weightKg: 78 }]]);
+    expect(base.measurements.list()).toEqual([{ date: "2026-01-18", weightKg: 78, waistCm: 90 }]);
+    expect(base.profiles.get()?.weightKg).toBe(78);
+  });
+
+  it("the check-in takes the weight measured the same day", async () => {
+    base.checkins.open("2026-01-18", WEEK, clock);
+    await turn([["save_body_measurements", { weightKg: 79, waistCm: 90 }], ["record_checkin_answers", { energy: 3 }]]);
+    expect(base.checkins.current()?.answers).toEqual({ energy: 3, weightKg: 79 });
   });
 });

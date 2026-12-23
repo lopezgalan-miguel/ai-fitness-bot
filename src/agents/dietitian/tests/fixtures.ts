@@ -1,5 +1,4 @@
 import { BodyProgressSource } from "../../../progress/body-source.ts";
-import { CheckinsRepo } from "../../../storage/repos/checkins-repo.ts";
 import { MeasurementsRepo } from "../../../storage/repos/measurements-repo.ts";
 import { DAYS, type DietPlan } from "../../../domain/diet.ts";
 import { createLookup } from "../../../foods/lookup.ts";
@@ -82,7 +81,7 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     foods,
     plans: new PlansRepo(db, USER_ID),
     meals: new MealsRepo(db, USER_ID),
-    progress: new BodyProgressSource(new CheckinsRepo(db, USER_ID), new MeasurementsRepo(db, USER_ID)),
+    progress: new BodyProgressSource(new MeasurementsRepo(db, USER_ID)),
     lookup: createLookup({ foods, usda: null, off: null, logger }),
     prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), saved: foodPrices, source: null }),
     foodPrices,

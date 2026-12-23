@@ -25,14 +25,16 @@ describe("body report", () => {
       expect(text, phrase).toContain(compact(phrase));
     }
     expect(text).not.toContain("Evolución");
+    expect(text).not.toContain("ALTA");
+    expect(text).not.toContain(compact("Rango saludable"));
     expect(pdfPageTexts(file.content)).toHaveLength(1);
   });
 
   it("uses the user's own fat measurement and says so", async () => {
-    const { measurements, service } = setup({ bodyFatPct: 18 });
-    measurements.save("2026-01-15", { waistCm: 90 });
+    const { measurements, service } = setup();
+    measurements.save("2026-01-10", { waistCm: 90, bodyFatPct: 18 });
     const text = await textOf(service);
-    expect(text).toContain(compact("Medición tuya"));
+    expect(text).toContain(compact("Medición del 10 de enero de 2026"));
     expect(text).not.toContain(compact("Estimación"));
   });
 
@@ -50,6 +52,29 @@ describe("body report", () => {
     measurements.save("2026-01-15", { weightKg: 80, waistCm: 90 });
     const text = await textOf(service);
     for (const phrase of ["Evolución", "82 kg", "93 cm", "Cambio", "-2 kg", "-3 cm"]) expect(text, phrase).toContain(compact(phrase));
+  });
+
+  it("an old fat measurement does not describe the body of today", async () => {
+    const { measurements, service } = setup({ bodyFatPct: 32 });
+    measurements.save("2025-01-15", { bodyFatPct: 32 });
+    measurements.save("2026-01-15", { waistCm: 90, weightKg: 80 });
+    expect(await textOf(service)).toContain(compact("Grasa corporal estimada"));
+  });
+
+  it("dates the weight, and asks for a new one when it is old", async () => {
+    const { measurements, service } = setup();
+    measurements.save("2025-07-01", { weightKg: 80 });
+    measurements.save("2026-01-15", { waistCm: 90 });
+    const text = await textOf(service);
+    expect(text).toContain(compact("Del 1 de julio de 2025"));
+    expect(text).toContain(compact("Pésate"));
+    expect(text).not.toContain("Cambio");
+  });
+
+  it("the change is the total one, also with more dates than rows", async () => {
+    const { measurements, service } = setup();
+    for (let i = 0; i < 14; i++) measurements.save(new Date(Date.UTC(2025, 9, 5 + 7 * i)).toISOString().slice(0, 10), { weightKg: 90 - i });
+    expect(await textOf(service)).toContain(compact("-13 kg"));
   });
 
   it("gives nothing without the data of the profile", async () => {

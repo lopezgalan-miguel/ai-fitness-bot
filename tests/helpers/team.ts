@@ -26,7 +26,7 @@ export function proactiveStores(db: DatabaseSync, userId: number) {
   return {
     checkins,
     measurements,
-    progress: new BodyProgressSource(checkins, measurements),
+    progress: new BodyProgressSource(measurements),
     reminders: new RemindersRepo(db, userId),
     settings: new SettingsRepo(db, userId),
     spend: { beginTurn: () => {}, report: () => "" },
@@ -60,7 +60,7 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
     injuries: new InjuriesRepo(db, userId),
     documents: new DocumentsRepo(db, userId),
     measurements: new MeasurementsRepo(db, userId),
-    progress: new BodyProgressSource(new CheckinsRepo(db, userId), new MeasurementsRepo(db, userId)),
+    progress: new BodyProgressSource(new MeasurementsRepo(db, userId)),
     criteria: null,
     theme: DEFAULT_PDF_THEME,
     timezone: "Europe/Madrid",

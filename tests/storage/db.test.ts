@@ -65,6 +65,25 @@ describe("openDatabase", () => {
     expect(columns()).toContain("routine_day");
   });
 
+  it("brings the weights of the check-ins to the measurements", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.filter((m) => m.version < 18)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(m.version, "x");
+    }
+    db.exec(`INSERT INTO checkins (user_id, date, status, week, answers, asked_at) VALUES
+      (1, '2026-01-04', 'done', '{}', '{"weightKg":80}', 'x'), (1, '2026-01-11', 'done', '{}', '{"energy":3}', 'x'),
+      (1, '2026-01-18', 'skipped', '{}', NULL, 'x'), (1, '2026-01-25', 'done', '{}', '{"weightKg":79}', 'x'),
+      (1, '2026-01-25', 'answered', '{}', '{"weightKg":78.5}', 'x'), (2, '2026-01-04', 'done', '{}', '{"weightKg":60}', 'x')`);
+    expect(migrate(db)).toEqual([18]);
+    expect(db.prepare("SELECT user_id, date, weight_kg FROM body_measurements ORDER BY user_id, date").all().map((r) => ({ ...r }))).toEqual([
+      { user_id: 1, date: "2026-01-04", weight_kg: 80 },
+      { user_id: 1, date: "2026-01-25", weight_kg: 78.5 },
+      { user_id: 2, date: "2026-01-04", weight_kg: 60 },
+    ]);
+  });
+
   it("creates the parent folder and keeps data across reopenings", () => {
     const path = join(mkdtempSync(join(tmpdir(), "coach-")), "nested", "coach.sqlite");
     const first = openDatabase(path);
