@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { foodKey, type Food, type FoodRef } from "./foods.ts";
+import { isExcludedFood, type Food, type FoodRef } from "./foods.ts";
 
 export const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type Day = (typeof DAYS)[number];
@@ -194,12 +194,9 @@ export function findAlternatives(input: {
 }): Alternative[] {
   const { original, grams, candidates, exclusions, macroTolerancePct } = input;
   const target = itemTotals(original, grams);
-  const excluded = exclusions.map(foodKey).filter((k) => k !== "");
-  const isExcluded = (food: Food) =>
-    [food.name, ...food.aliases].map(foodKey).some((key) => excluded.some((ex) => key.includes(ex)));
 
   return candidates
-    .filter((food) => food.ref !== original.ref && food.per100g.kcal > 0 && !isExcluded(food))
+    .filter((food) => food.ref !== original.ref && food.per100g.kcal > 0 && !isExcludedFood(food, exclusions))
     .map((food) => {
       const altGrams = Math.round((target.kcal / food.per100g.kcal) * 100);
       const alt = itemTotals(food, altGrams);

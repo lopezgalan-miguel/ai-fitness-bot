@@ -14,7 +14,7 @@ describe("exportData", () => {
     const data = JSON.parse(text);
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'").all();
     expect(Object.keys(data.tables).sort()).toEqual(tables.map((t) => String(t.name)).sort());
-    expect(data).toMatchObject({ exportedAt: "2026-01-15T12:00:00.000Z", schemaVersion: 18 });
+    expect(data).toMatchObject({ exportedAt: "2026-01-15T12:00:00.000Z", schemaVersion: 19 });
     expect(data.tables.messages[0].content).toEqual({ role: "user", content: "[hola" });
     expect(text).toContain("Ganar fuerza");
     expect(text).not.toContain("Otra persona");

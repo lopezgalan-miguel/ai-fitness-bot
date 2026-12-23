@@ -86,6 +86,8 @@ export function dietFixture(opts: { smartGoal?: boolean; phases?: boolean } = {}
     prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), saved: foodPrices, source: null }),
     foodPrices,
     criteria: TEST_CRITERIA,
+    // One invented food fills the whole week in these tests: the frequencies have their own in food-rules.test.ts.
+    foodRules: null,
     logger,
     timezone: "Europe/Madrid",
     now: () => TODAY,

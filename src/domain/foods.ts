@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
+import { FOOD_GROUPS, type FoodGroup } from "./food-groups.ts";
 
 export const FOOD_SOURCES = ["own", "usda", "off"] as const;
 export type FoodSource = (typeof FOOD_SOURCES)[number];
@@ -14,6 +15,12 @@ export function parseFoodRef(ref: string): { source: FoodSource; id: string } | 
 /** Name key for matching: lower case, no accents, single spaces. */
 export function foodKey(name: string): string {
   return name.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+/** Whether the user excludes a food, by a word of its name or an alias («pollo» is not in «repollo»), singular or plural. */
+export function isExcludedFood(food: Pick<Food, "name" | "aliases">, exclusions: string[]): boolean {
+  const excluded = exclusions.map((exclusion) => foodKey(exclusion).replace(/s$/, "")).filter((key) => key !== "");
+  return [food.name, ...food.aliases].map(foodKey).some((key) => excluded.some((ex) => ` ${key}`.includes(` ${ex}`)));
 }
 
 export const per100gSchema = z
@@ -40,6 +47,10 @@ export type Food = {
   per100g: Per100g;
   pricePerKg: number | null;
   exchangeGroup: string | null;
+  /** What it is, for the weekly frequencies; null until someone classifies it. */
+  foodGroup: FoodGroup | null;
+  /** The kind of food for the variety (pasta, arroz); null: the first word of its name. */
+  foodFamily: string | null;
   shopSection: string | null;
   /** For a cooked own food: the raw own food it is bought as, and cooked grams per raw gram. */
   rawFood: { name: string; cookedYield: number } | null;
@@ -63,6 +74,8 @@ export const seedFoodSchema = z
     per100g: per100gSchema,
     pricePerKg: z.number().positive().max(1000).optional(),
     exchangeGroup: text.optional(),
+    foodGroup: z.enum(FOOD_GROUPS).optional(),
+    foodFamily: text.optional(),
     shopSection: text.optional(),
     cookedFrom: z.object({ food: text, yield: z.number().min(0.2).max(5) }).strict().optional(),
     openPricesCategory: z.string().regex(/^[a-z]{2}:[a-z0-9-]+$/, "Formato como en:bananas").optional(),

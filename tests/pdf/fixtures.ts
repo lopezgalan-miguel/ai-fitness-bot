@@ -21,6 +21,8 @@ const food = (ref: string, name: string, per100g: Food["per100g"], extra: Partia
   per100g,
   pricePerKg: null,
   exchangeGroup: null,
+  foodGroup: null,
+  foodFamily: null,
   shopSection: null,
   rawFood: null,
   openPricesCategory: null,
