@@ -18,11 +18,10 @@ describe("plannedSessions", () => {
     ...(sessionsPerWeek === undefined ? {} : { sessionsPerWeek }),
   });
 
-  it("counts the weekdays of the routine since it was active", () => {
+  it("counts the weekdays of the routine, unknown if it started within the week", () => {
     expect(plannedSessions(plan(["mon", "wed", "fri"]), "2026-01-01", range)).toBe(3);
-    // Active from Wednesday 14: Wednesday and Friday.
-    expect(plannedSessions(plan(["mon", "wed", "fri"]), "2026-01-14", range)).toBe(2);
-    expect(plannedSessions(plan(["mon"]), "2026-01-18", range)).toBe(0);
+    // Active from Wednesday 14: what was done before followed another routine, or none.
+    expect(plannedSessions(plan(["mon", "wed", "fri"]), "2026-01-14", range)).toBeNull();
   });
 
   it("takes the sessions a week of a rotation, unknown if it started within the week", () => {
@@ -60,13 +59,14 @@ describe("evaluateWeightGoal", () => {
 
   it("is at risk if it has not come closer since the previous check-in", () => {
     expect(evaluateWeightGoal({ goal, weightKg: 79, previousKg: 79, today, limits })).toMatchObject({ status: "at_risk", reasons: [expect.stringMatching(/79 kg/)] });
+    expect(evaluateWeightGoal({ goal, weightKg: 79.5, previousKg: 79.2, today, limits }).reasons[0]).toContain("de 79,2 kg a 79,5 kg");
     expect(evaluateWeightGoal({ goal, weightKg: 79, previousKg: null, today, limits }).status).toBe("on_track");
   });
 
   it("is at risk if the pace needed is over the author's maximum, or the deadline is over", () => {
     // 3 kg of 79 in 2 weeks: 1.8987 % a week, over 1 %.
     expect(evaluateWeightGoal({ goal: { ...goal, deadline: "2026-02-01" }, weightKg: 79, previousKg: 80, today, limits })).toMatchObject({
-      status: "at_risk", weeklyRatePct: 1.8987, reasons: [expect.stringMatching(/1 %/)],
+      status: "at_risk", weeklyRatePct: 1.8987, reasons: [expect.stringMatching(/1,9 % semanal; el máximo saludable es 1 %/)],
     });
     expect(evaluateWeightGoal({ goal: { ...goal, deadline: today }, weightKg: 79, previousKg: 80, today, limits })).toMatchObject({
       status: "at_risk", weeklyRatePct: null, reasons: [expect.stringMatching(/fecha límite/)],
@@ -83,6 +83,10 @@ describe("evaluateWeightGoal", () => {
   it("a goal of keeping the weight is only at risk by the pace needed to go back", () => {
     const keep = { ...goal, targetValue: 80 };
     expect(evaluateWeightGoal({ goal: keep, weightKg: 80.3, previousKg: 80, today, limits }).status).toBe("on_track");
+    // At the deadline it is kept if a week at a healthy pace (1 %) covers the difference: 0.8 kg of 80.8, not 2 of 82.
+    expect(evaluateWeightGoal({ goal: { ...keep, deadline: today }, weightKg: 80, previousKg: 80, today, limits }).status).toBe("achieved");
+    expect(evaluateWeightGoal({ goal: { ...keep, deadline: today }, weightKg: 80.8, previousKg: 80, today, limits }).status).toBe("achieved");
+    expect(evaluateWeightGoal({ goal: { ...keep, deadline: today }, weightKg: 82, previousKg: 80, today, limits }).status).toBe("at_risk");
     expect(evaluateWeightGoal({ goal: { ...keep, deadline: "2026-01-25" }, weightKg: 82, previousKg: 80, today, limits }).status).toBe("at_risk");
   });
 });

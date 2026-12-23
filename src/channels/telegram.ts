@@ -1,6 +1,7 @@
 import { Bot, BotError, InputFile, Keyboard, type BotConfig, type Context } from "grammy";
 import type { Logger } from "../logger.ts";
 import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, type OutgoingMessage } from "./channel.ts";
+import { SerialQueue } from "../queue.ts";
 import { splitMessage } from "./split.ts";
 
 export const NON_TEXT_REPLY = "Por ahora entiendo mensajes de texto y fotos.";
@@ -73,6 +74,8 @@ export class TelegramChannel implements Channel {
   private readonly downloadFile: (filePath: string) => Promise<string>;
   private readonly downloadBinary: (filePath: string) => Promise<Uint8Array>;
   private installed = false;
+  /** One message at a time: a reminder never lands between the parts of a long reply. */
+  private readonly outbox = new SerialQueue();
 
   constructor({ token, allowedUserId, logger, botConfig, onPoll, downloadFile, downloadBinary }: TelegramChannelOptions) {
     this.logger = logger;
@@ -198,7 +201,11 @@ export class TelegramChannel implements Channel {
     this.bot.on("message", (ctx) => ctx.reply(NON_TEXT_REPLY));
   }
 
-  private async deliver(chatId: number, { text, keyboard, documents = [] }: OutgoingMessage, timeoutMs?: number): Promise<void> {
+  private deliver(chatId: number, message: OutgoingMessage, timeoutMs?: number): Promise<void> {
+    return this.outbox.run(() => this.write(chatId, message, timeoutMs));
+  }
+
+  private async write(chatId: number, { text, keyboard, documents = [] }: OutgoingMessage, timeoutMs?: number): Promise<void> {
     // grammY types its signals with a polyfill of the standard one.
     const signal = () => (timeoutMs === undefined ? undefined : (AbortSignal.timeout(timeoutMs) as unknown as ApiSignal));
     const chunks = splitMessage(text);

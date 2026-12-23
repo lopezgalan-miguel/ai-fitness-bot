@@ -6,6 +6,7 @@ import { createCoach } from "./app.ts";
 import { ConsoleChannel } from "./channels/console.ts";
 import { ConfigError, loadChatConfig, type CoreConfig } from "./config.ts";
 import { createLogger } from "./logger.ts";
+import { runCoach } from "./run.ts";
 import { applyProcessTimezone } from "./timezone.ts";
 
 /** A fixed, fictitious user: the chat never touches the bot's real data. */
@@ -38,12 +39,6 @@ const channel = new ConsoleChannel({
   userId: CHAT_USER_ID,
   documentDir: dirname(config.dbPath),
 });
-const scheduler = coach.scheduler((message) => channel.send(CHAT_USER_ID, message));
-process.once("SIGINT", () => void channel.stop());
-try {
-  scheduler.start();
-  await channel.start(coach.handler);
-} finally {
-  await scheduler.stop();
-  coach.close();
-}
+const running = runCoach({ coach, channel, chatId: CHAT_USER_ID });
+process.once("SIGINT", () => void running.stop());
+await running.done;

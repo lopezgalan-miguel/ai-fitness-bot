@@ -386,6 +386,22 @@ describe("TelegramChannel: forms, files and keyboards", () => {
 });
 
 describe("send", () => {
+  it("does not land between the parts of another message, and gives up on Telegram after a while", async () => {
+    const signals: unknown[] = [];
+    const telegram = createFakeTelegram(async (call) => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      return { ok: true, result: { message_id: 1, date: 0, chat: { id: 1, type: "private" }, text: call.payload.text } };
+    });
+    const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: createLogger("error", () => {}), botConfig: telegram.botConfig });
+    channel.bot.api.config.use((prev, method, payload, signal) => (signals.push(signal), prev(method, payload, signal)));
+    channel.install(async () => `${"a".repeat(4000)}\n${"b".repeat(4000)}`);
+    const reply = channel.bot.handleUpdate(messageUpdate({ text: "hola" }));
+    await vi.waitFor(() => expect(telegram.sent().length).toBeGreaterThan(0));
+    await Promise.all([reply, channel.send(ALLOWED_USER_ID, { text: "Aviso" })]);
+    expect(telegram.sent().map((c) => String(c.payload.text)[0])).toEqual(["a", "b", "A"]);
+    expect(signals.at(-1)).toBeInstanceOf(AbortSignal);
+  });
+
   it("writes to a chat without a message to answer, splitting a long text", async () => {
     const telegram = createFakeTelegram();
     const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: createLogger("error", () => {}), botConfig: telegram.botConfig });

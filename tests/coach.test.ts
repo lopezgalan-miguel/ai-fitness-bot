@@ -487,7 +487,9 @@ describe("commands of the bot's own messages", () => {
   it("/recordatorios lists them and /pausa stops and restarts them all", async () => {
     const handler = setup();
     training.reminders.ensureCheckin();
+    training.reminders.save({ type: "workout", schedule: { time: "07:30", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, text: null, ignoreQuiet: true });
     const list = await textOf(handler(msg("/recordatorios")));
+    expect(list).toContain("- Entreno: los días de entreno a las 07:30.");
     expect(list).toContain("- Check-in semanal: los domingos a las 09:00.");
     expect(list).toContain("Silencio de 22:00 a 08:00");
     expect(await textOf(handler(msg("/pausa")))).toMatch(/en pausa/);

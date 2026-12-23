@@ -14,7 +14,7 @@ import { shiftDate } from "../../../domain/schedule.ts";
 import type { Logger } from "../../../logger.ts";
 import type { ProgressSource } from "../../../progress/progress-source.ts";
 import { weekLines } from "../../../scheduler/jobs.ts";
-import type { Checkin, CheckinsRepo } from "../../../storage/repos/checkins-repo.ts";
+import { closedWithoutWeight, openCheckin, type Checkin, type CheckinsRepo } from "../../../storage/repos/checkins-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import type { PlansRepo } from "../../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
@@ -33,40 +33,32 @@ export type CheckinToolDeps = {
   turnStartedAt: Date;
 };
 
-/** Days a check-in waits for its answer; later, a new one makes more sense. */
-const OPEN_DAYS = 3;
 /** Two check-ins closer than this are not two weeks. */
 const WEEK_MIN_DAYS = 5;
 const WEEK_MAX_DAYS = 10;
 const kg = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 
-/** The check-in waiting for an answer or for its end, unless it is too old. */
-export function openCheckin(checkins: CheckinsRepo, today: string): Checkin | null {
-  const current = checkins.current();
-  return current !== null && current.date >= shiftDate(today, -OPEN_DAYS) ? current : null;
-}
-
 /** The manager only hears of the check-in while there is one under way. */
-export function checkinSection(deps: Pick<CheckinToolDeps, "checkins" | "plans" | "timezone">, now: Date): Section[] {
+export function checkinSection(deps: Pick<CheckinToolDeps, "checkins" | "timezone">, now: Date): Section[] {
   const current = openCheckin(deps.checkins, localIsoDate(now, deps.timezone));
   if (current === null) return [];
   const state =
     current.answers === null
       ? "Esperando la respuesta del usuario."
-      : `Sin cerrar. Respuestas ya dadas: ${JSON.stringify(current.answers)}. Para terminarlo, repite record_checkin_answers con ellas y sigue los pasos.`;
-  return [{ title: "Check-in semanal", body: [`Check-in del ${current.date} (semana del ${current.week.from} al ${current.week.to}).`, ...weekLines(current.week, deps.plans), state].join("\n") }];
+      : `Sin cerrar. Respuestas ya dadas: ${JSON.stringify(current.answers)}. Para terminarlo, llama a record_checkin_answers con lo que añada ahora (o repite una) y sigue los pasos.`;
+  return [{ title: "Check-in semanal", body: [`Check-in del ${current.date} (semana del ${current.week.from} al ${current.week.to}).`, ...weekLines(current.week), state].join("\n") }];
 }
 
 const STATUS_ES: Record<GoalEvaluation["status"], string> = { achieved: "cumplido", on_track: "en curso", at_risk: "en riesgo" };
 
 /** The data every specialist gets with a request of the check-in: written by code, so no figure is lost on the way. */
-function briefOf(deps: CheckinToolDeps, current: Checkin, answers: CheckinAnswers, evaluation: GoalEvaluation | null): string {
+function briefOf(current: Checkin, answers: CheckinAnswers, evaluation: GoalEvaluation | null): string {
   const scores = ([["adherence", "adherencia"], ["energy", "energía"], ["hunger", "hambre"], ["sleep", "sueño"]] as const).flatMap(([key, name]) =>
     answers[key] === undefined ? [] : [`${name} ${answers[key]}`],
   );
   return [
     `Datos del check-in semanal, calculados por el código (del ${current.week.from} al ${current.week.to}):`,
-    ...weekLines(current.week, deps.plans),
+    ...weekLines(current.week),
     ...(answers.weightKg === undefined ? [] : [`- Peso de hoy: ${kg.format(answers.weightKg)} kg.`]),
     ...(scores.length === 0 ? [] : [`- Del 1 (muy bajo) al 5 (muy alto): ${scores.join(", ")}.`]),
     ...(answers.discomfort === undefined ? [] : [`- Molestias que cuenta: «${answers.discomfort}».`]),
@@ -103,20 +95,24 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
   function evaluate(weightKg: number | undefined, earlier: Checkin[]): GoalEvaluation | null {
     const goal = deps.goals.listCurrent().find((g) => g.status === "active" && g.metric === "weight");
     if (goal === undefined || weightKg === undefined || deps.criteria === null) return null;
-    const settled = goal.confirmedAt !== null && localIsoDate(new Date(goal.confirmedAt), deps.timezone) <= shiftDate(today, -WEEK_MIN_DAYS);
-    const previousKg = earlier.findLast((c) => c.answers?.weightKg !== undefined)?.answers?.weightKg ?? (settled ? goal.startValue : null);
+    // A weight from before the goal says nothing about it: then its starting weight counts, once it has had time.
+    const since = localIsoDate(new Date(goal.confirmedAt ?? goal.proposedAt), deps.timezone);
+    const weighed = earlier.findLast((c) => c.answers?.weightKg !== undefined && c.date >= since);
+    const previousKg = weighed?.answers?.weightKg ?? (since <= shiftDate(today, -WEEK_MIN_DAYS) ? goal.startValue : null);
     return evaluateWeightGoal({ goal, weightKg, previousKg, today, limits: deps.criteria.goals });
   }
 
   const recordAnswers = (input: unknown) =>
     guarded("record_checkin_answers", () => {
-      const current = openCheckin(deps.checkins, today);
+      const late = (input as CheckinAnswers | null)?.weightKg === undefined ? null : closedWithoutWeight(deps.checkins, today);
+      const current = openCheckin(deps.checkins, today) ?? late;
       if (current === null) return no("record_checkin_answers", "No hay ningún check-in abierto: el usuario puede lanzarlo con /checkin.");
       const parsed = checkinAnswersSchema.safeParse(input);
       if (!parsed.success) {
         return no("record_checkin_answers", `Respuestas no válidas. ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
       }
-      const answers = parsed.data;
+      const given = parsed.data;
+      const answers: CheckinAnswers = { ...current.answers, ...given };
       const earlier = deps.checkins.answered().filter((c) => c.date <= shiftDate(today, -WEEK_MIN_DAYS));
       const evaluation = evaluate(answers.weightKg, earlier);
       const before = earlier.at(-1);
@@ -125,14 +121,17 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         before?.evaluation?.status === "at_risk" &&
         before.evaluation.goalId === evaluation.goalId &&
         before.date >= shiftDate(today, -WEEK_MAX_DAYS);
-      if (answers.weightKg !== undefined) deps.profiles.save(mergeProfile(deps.profiles.get(), { weightKg: answers.weightKg }));
+      // Only a weight given now: an earlier one may have been corrected in the profile since.
+      if (given.weightKg !== undefined) deps.profiles.save(mergeProfile(deps.profiles.get(), { weightKg: given.weightKg }));
       deps.checkins.recordAnswers(current.id, answers, evaluation, deps.turnStartedAt);
-      active = { id: current.id, brief: briefOf(deps, current, answers, evaluation), mustAdjust };
+      const closed = current.status === "done";
+      active = closed ? null : { id: current.id, brief: briefOf(current, answers, evaluation), mustAdjust };
       consulted.clear();
       deps.logger.info("tool_called", { tool: "record_checkin_answers", ok: true, goal: evaluation?.status ?? null });
       return {
         ok: true as const,
-        week: weekLines(current.week, deps.plans),
+        closed,
+        week: weekLines(current.week),
         goal: evaluation,
         mustAdjust,
         previous: before === undefined ? null : { date: before.date, answers: before.answers, summary: before.summary },
@@ -169,7 +168,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
         ok: true as const,
         checkins: deps.checkins.recent(limit).map(({ date, answers, evaluation, summary, adjustments, planIds: drafts, week }) => ({
           date,
-          week: weekLines(week, deps.plans),
+          week: weekLines(week),
           answers,
           goal: evaluation,
           summary,
@@ -211,7 +210,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
     tools: {
       record_checkin_answers: tool({
         description:
-          "Guarda lo que el usuario responde al check-in semanal, y su peso en el perfil. Envía solo lo que ha dicho. Devuelve la " +
+          "Guarda lo que el usuario responde al check-in semanal, y su peso en el perfil. Envía solo lo que ha dicho: se suma a lo anterior. Un check-in ya cerrado admite el peso que faltaba (closed: true). Devuelve la " +
           "semana, el check-in anterior y cómo va el objetivo de peso (achieved, on_track o at_risk), calculado por código.",
         inputSchema: z.object({
           weightKg: z.number().optional(),

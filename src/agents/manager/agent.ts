@@ -323,7 +323,7 @@ export function createAgent(deps: AgentDeps): Agent {
           planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
           mealSection(meals),
-          ...checkinSection({ checkins: deps.checkins, plans, timezone }, turnStartedAt),
+          ...checkinSection({ checkins: deps.checkins, timezone }, turnStartedAt),
           ...(retired.length === 0
             ? []
             : [
@@ -360,6 +360,7 @@ export function createAgent(deps: AgentDeps): Agent {
         plans.discardDraftsSince(turnStartedAt);
         workouts.discardSince(turnStartedAt);
         meals.discardPendingSince(turnStartedAt);
+        deps.checkins.reopenSince(turnStartedAt);
         throw error;
       }
 

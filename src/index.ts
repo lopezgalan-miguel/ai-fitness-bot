@@ -3,6 +3,7 @@ import { TelegramChannel } from "./channels/telegram.ts";
 import { ConfigError, loadConfig, type Config } from "./config.ts";
 import { writeHeartbeat } from "./health.ts";
 import { createLogger } from "./logger.ts";
+import { runCoach } from "./run.ts";
 import { installShutdown } from "./shutdown.ts";
 import { applyProcessTimezone } from "./timezone.ts";
 
@@ -30,22 +31,12 @@ const channel = new TelegramChannel({
   onPoll: () => writeHeartbeat(config.heartbeatPath),
 });
 
-// In a private chat, the chat's id is the user's.
-const scheduler = coach.scheduler((message) => channel.send(config.telegramAllowedUserId, message));
-
-installShutdown(
-  process,
-  async () => {
-    await scheduler.stop();
-    await channel.stop();
-  },
-  logger,
-);
-
 logger.info("starting", { timezone: config.timezone, models: config.models });
+// In a private chat, the chat's id is the user's.
+const running = runCoach({ coach, channel, chatId: config.telegramAllowedUserId });
+installShutdown(process, running.stop, logger);
 try {
-  scheduler.start();
-  await channel.start(coach.handler);
+  await running.done;
   logger.info("stopped");
 } catch (error) {
   logger.error("fatal", {
@@ -53,7 +44,4 @@ try {
     detail: error instanceof Error ? error.message : undefined,
   });
   process.exitCode = 1;
-} finally {
-  await scheduler.stop();
-  coach.close();
 }

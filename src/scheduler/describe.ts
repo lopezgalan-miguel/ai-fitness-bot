@@ -13,10 +13,14 @@ export function describeSchedule({ time, days }: Schedule): string {
   return `los ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} y ${names.at(-1)}`} a las ${time}`;
 }
 
+/** An everyday workout reminder only arrives when there is something to train. */
+const when = ({ type, schedule }: Pick<Reminder, "type" | "schedule">) =>
+  type === "workout" && schedule.days.length === 7 ? `los días de entreno a las ${schedule.time}` : describeSchedule(schedule);
+
 export const reminderView = ({ id, type, schedule, text, active }: Reminder) => ({
   id,
   type,
-  when: describeSchedule(schedule),
+  when: when({ type, schedule }),
   ...(text === null ? {} : { text }),
   active,
 });
@@ -25,7 +29,7 @@ export const reminderView = ({ id, type, schedule, text, active }: Reminder) => 
 export function remindersText(reminders: RemindersRepo, settings: SettingsRepo): string {
   const { from, to } = quietHours(settings);
   const active = reminders.list().filter((reminder) => reminder.active);
-  const lines = active.map(({ type, schedule, text }) => `- ${TITLES[type]}: ${describeSchedule(schedule)}${text === null ? "" : ` («${text}»)`}.`);
+  const lines = active.map(({ type, schedule, text }) => `- ${TITLES[type]}: ${when({ type, schedule })}${text === null ? "" : ` («${text}»)`}.`);
   return [
     ...(settings.get(PAUSE_SETTING) === null ? [] : ["Los avisos están en pausa: escribe /pausa para reactivarlos.", ""]),
     ...(lines.length === 0 ? ["No tienes ningún aviso activo."] : ["Tus avisos:", ...lines]),

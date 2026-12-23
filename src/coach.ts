@@ -244,10 +244,10 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (command === "checkin") {
         if (!profileComplete()) return reply("Antes del check-in necesito tu perfil completo: escribe /start y te enseño el formulario.");
         const at = now();
-        const checkin = checkinMessage(deps, at);
-        recordCheckin(deps, checkin, "/checkin", at);
+        const { text, checkin } = checkinMessage(deps, at);
+        recordCheckin(deps, text, checkin, "/checkin", at);
         logger.info("checkin_opened", {});
-        return reply(checkin.text);
+        return reply(text);
       }
       if (command === "reminders") {
         const text = remindersText(deps.reminders, settings);

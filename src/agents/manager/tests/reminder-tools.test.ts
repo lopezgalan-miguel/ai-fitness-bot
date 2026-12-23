@@ -13,7 +13,7 @@ beforeEach(() => {
 
 describe("set_reminder", () => {
   it("creates one, every day unless told otherwise", () => {
-    expect(setReminder(deps, { type: "workout", time: "18:00" })).toMatchObject({ ok: true, reminder: { type: "workout", when: "todos los días a las 18:00" } });
+    expect(setReminder(deps, { type: "workout", time: "18:00" })).toMatchObject({ ok: true, reminder: { type: "workout", when: "los días de entreno a las 18:00" } });
     expect(setReminder(deps, { type: "meal", time: "14:00", days: ["sat", "mon"], text: "A comer" })).toMatchObject({
       ok: true, reminder: { when: "los lunes y sábados a las 14:00", text: "A comer" },
     });

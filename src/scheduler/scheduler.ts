@@ -5,11 +5,11 @@ import { missingProfileFields } from "../domain/profile.ts";
 import { isQuiet, lastDue, localTime, localTimeSchema, shiftDate, type QuietHours } from "../domain/schedule.ts";
 import type { Logger } from "../logger.ts";
 import type { SerialQueue } from "../queue.ts";
-import type { CheckinsRepo } from "../storage/repos/checkins-repo.ts";
+import { openCheckin, type CheckinsRepo } from "../storage/repos/checkins-repo.ts";
 import type { MessageRepo } from "../storage/repos/message-repo.ts";
 import type { Reminder, RemindersRepo } from "../storage/repos/reminders-repo.ts";
 import type { SettingsRepo } from "../storage/repos/settings-repo.ts";
-import { checkinMessage, REMINDER_NAMES, reminderMessage, type JobDeps, type ProactiveMessage } from "./jobs.ts";
+import { checkinMessage, UNFINISHED_CHECKIN, REMINDER_NAMES, reminderMessage, type JobDeps, type NewCheckin, type ProactiveMessage } from "./jobs.ts";
 
 export const PAUSE_SETTING = "proactive_paused";
 export const QUIET_SETTING = "quiet_hours";
@@ -34,7 +34,8 @@ export function quietHours(settings: SettingsRepo): QuietHours {
 /** Opens the check-in and leaves its message in the history. Without sending it: for /checkin and the scheduler. */
 export function recordCheckin(
   deps: { checkins: CheckinsRepo; messages: MessageRepo },
-  { text, date, week }: ReturnType<typeof checkinMessage>,
+  text: string,
+  { date, week }: NewCheckin,
   asked: string,
   now: Date,
 ): void {
@@ -88,11 +89,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     return "send";
   }
 
-  function checkinNeeded(at: Date): boolean {
-    if (missingProfileFields(deps.profiles.get()).length > 0) return false;
+  function weeklyCheckin(at: Date): ProactiveMessage | null {
+    if (missingProfileFields(deps.profiles.get()).length > 0) return null;
     const today = localIsoDate(at, timezone);
+    const current = openCheckin(checkins, today);
+    if (current?.status === "answered") return UNFINISHED_CHECKIN;
     const last = checkins.recent(1)[0];
-    return checkins.current()?.date !== today && (last === undefined || last.date < shiftDate(today, -RECENT_CHECKIN_DAYS));
+    if (current?.date === today || (last !== undefined && last.date >= shiftDate(today, -RECENT_CHECKIN_DAYS))) return null;
+    return checkinMessage(deps, at);
   }
 
   async function deliver(id: number, due: Date, at: Date): Promise<void> {
@@ -100,11 +104,11 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     // It may have been changed, deleted or paused in the turn that was running.
     const reminder = reminders.get(id);
     if (reminder === null || !reminder.active || Date.parse(reminder.since) >= due.getTime()) return;
+    if (lastDue(reminder.schedule, at, timezone)?.getTime() !== due.getTime()) return;
     const decision = decide(reminder, due, at);
     if (decision === "wait") return;
     const { type } = reminder;
-    const checkin = decision === "send" && type === "checkin" && checkinNeeded(at) ? checkinMessage(deps, at) : null;
-    const message: ProactiveMessage | null = decision === "drop" || type === "checkin" ? checkin : reminderMessage(deps, reminder, at);
+    const message = decision === "drop" ? null : type === "checkin" ? weeklyCheckin(at) : reminderMessage(deps, reminder, at);
     if (message === null) {
       reminders.markRun(id, due);
       logger.info("proactive_skipped", { type, reason: decision === "drop" ? "late_quiet_or_paused" : "nothing_to_say" });
@@ -121,7 +125,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     failing.delete(id);
     reminders.markRun(id, due);
     const marker = `[Aviso automático: ${REMINDER_NAMES[type]}]`;
-    if (checkin !== null) recordCheckin(deps, checkin, marker, at);
+    if (message.checkin !== undefined) recordCheckin(deps, message.text, message.checkin, marker, at);
     else rememberProactive(messages, marker, message.text, at);
     logger.info("proactive_sent", { type });
   }

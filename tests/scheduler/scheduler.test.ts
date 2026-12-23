@@ -126,6 +126,41 @@ describe("reminders", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("changed, turned off or deleted in the turn that was running do not go out at the old time", async () => {
+    const input = (time: string): ReminderInput => ({ type: "meal", text: null, ignoreQuiet: false, schedule: { time, days: [...ALL] } });
+    const turnStart = new Date("2026-01-15T12:59:50Z");
+    for (const change of [
+      (id: number) => deps.reminders.update(id, input("15:00"), turnStart),
+      (id: number) => deps.reminders.markRun(id, new Date("2026-01-15T13:00:00Z")),
+      (id: number) => void deps.reminders.delete(id),
+    ]) {
+      const { id } = deps.reminders.save(input("14:00"), turnStart);
+      let finish = () => {};
+      const turn = deps.queue.run(() => new Promise<void>((resolve) => (finish = resolve)));
+      clock = new Date("2026-01-15T13:00:10Z");
+      const tick = createScheduler(deps).tick();
+      await new Promise((resolve) => setImmediate(resolve));
+      change(id);
+      finish();
+      await Promise.all([turn, tick]);
+      expect(sent).toEqual([]);
+      deps.reminders.delete(id);
+    }
+  });
+
+  it("stopping waits for a message on its way, so it is recorded", async () => {
+    const { id } = add({});
+    let arrive = () => {};
+    const scheduler = createScheduler({ ...deps, send: () => new Promise<void>((resolve) => (arrive = resolve)) });
+    clock = new Date("2026-01-15T13:00:10Z");
+    void scheduler.tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    const stopping = scheduler.stop();
+    arrive();
+    await stopping;
+    expect(deps.reminders.get(id)?.since).toBe("2026-01-15T13:00:00.000Z");
+  });
+
   it("respect the quiet hours unless the user asked for that time", async () => {
     add({ time: "23:00", text: "callado" });
     add({ time: "23:00", text: "pedido", ignoreQuiet: true });
@@ -236,8 +271,18 @@ describe("weekly check-in", () => {
     expect(lines.filter((l) => l.includes("proactive_send_failed"))).toHaveLength(2);
   });
 
+  it("does not throw away one answered but not closed: it asks to finish it", async () => {
+    const week = { from: "2026-01-10", to: "2026-01-16", strengthSessions: 0, activities: 0, plannedSessions: null, meals: null, target: null };
+    const id = deps.checkins.open("2026-01-17", week);
+    deps.checkins.recordAnswers(id, { weightKg: 61 }, null);
+    await tickAt("2026-01-18T08:00:10Z");
+    await tickAt("2026-01-18T08:00:40Z");
+    expect(sent).toEqual([expect.stringMatching(/a medias/)]);
+    expect(deps.checkins.current()).toMatchObject({ id, status: "answered" });
+  });
+
   it("does not come if one was finished in the last three days, or the profile is incomplete", async () => {
-    const week = { from: "2026-01-09", to: "2026-01-15", strengthSessions: 0, activities: 0, plannedSessions: null, meals: null };
+    const week = { from: "2026-01-09", to: "2026-01-15", strengthSessions: 0, activities: 0, plannedSessions: null, meals: null, target: null };
     const id = deps.checkins.open("2026-01-16", week);
     deps.checkins.recordAnswers(id, { weightKg: 61 }, null);
     deps.checkins.complete(id, { summary: "s", adjustments: [], planIds: [] });

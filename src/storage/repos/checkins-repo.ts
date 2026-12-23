@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { shiftDate } from "../../domain/schedule.ts";
 import type { Adjustment, CheckinAnswers, CheckinWeek, GoalEvaluation } from "../../domain/checkin.ts";
 
 export type CheckinStatus = "asked" | "answered" | "done" | "skipped";
@@ -31,6 +32,21 @@ const toCheckin = (row: Record<string, unknown>): Checkin => ({
   askedAt: String(row.asked_at),
 });
 
+/** Days a check-in waits for its answer, or takes a late weight; later, a new one makes more sense. */
+const OPEN_DAYS = 3;
+
+/** The check-in waiting for an answer or for its end, unless it is too old. */
+export function openCheckin(checkins: CheckinsRepo, today: string): Checkin | null {
+  const current = checkins.current();
+  return current !== null && current.date >= shiftDate(today, -OPEN_DAYS) ? current : null;
+}
+
+/** The last one finished, if recent, and without a weight: the only thing it still takes. */
+export function closedWithoutWeight(checkins: CheckinsRepo, today: string): Checkin | null {
+  const last = checkins.recent(1)[0];
+  return last !== undefined && last.date >= shiftDate(today, -OPEN_DAYS) && last.answers?.weightKg === undefined ? last : null;
+}
+
 export class CheckinsRepo {
   private readonly db: DatabaseSync;
   private readonly userId: number;
@@ -57,9 +73,10 @@ export class CheckinsRepo {
     return row === undefined ? null : toCheckin(row);
   }
 
+  /** Stores the answers; a finished check-in stays finished. */
   recordAnswers(id: number, answers: CheckinAnswers, evaluation: GoalEvaluation | null, now: Date = new Date()): void {
     this.db
-      .prepare("UPDATE checkins SET status = 'answered', answers = ?, evaluation = ?, answered_at = ? WHERE user_id = ? AND id = ?")
+      .prepare("UPDATE checkins SET status = CASE status WHEN 'done' THEN 'done' ELSE 'answered' END, answers = ?, evaluation = ?, answered_at = ? WHERE user_id = ? AND id = ?")
       .run(JSON.stringify(answers), evaluation === null ? null : JSON.stringify(evaluation), now.toISOString(), this.userId, id);
   }
 
@@ -67,6 +84,16 @@ export class CheckinsRepo {
     this.db
       .prepare("UPDATE checkins SET status = 'done', summary = ?, adjustments = ?, plan_ids = ?, completed_at = ? WHERE user_id = ? AND id = ?")
       .run(result.summary, JSON.stringify(result.adjustments), JSON.stringify(result.planIds), now.toISOString(), this.userId, id);
+  }
+
+  /** Opens again those finished since `since`: the turn failed and the user never saw how they ended. */
+  reopenSince(since: Date): void {
+    this.db
+      .prepare(
+        `UPDATE checkins SET status = 'answered', summary = NULL, adjustments = NULL, plan_ids = NULL, completed_at = NULL
+         WHERE user_id = ? AND status = 'done' AND completed_at >= ?`,
+      )
+      .run(this.userId, since.toISOString());
   }
 
   /** Finished check-ins, newest first. */

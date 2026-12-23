@@ -91,7 +91,7 @@ Reglas:
 - El peso objetivo también tiene que ser saludable: nunca por debajo de `bodyComposition.minTargetBmi`. Perder peso hacia la salud se acepta aunque el objetivo siga en sobrepeso; ganar peso hasta `overweightBmi` o más solo se acepta con una medición de grasa corporal por debajo del umbral de obesidad, porque el IMC no distingue el músculo de la grasa.
 - Lo relevante se garantiza enlazando cada objetivo a la fase activa.
 - Los objetivos los propone el agente y los confirma el usuario; nunca se fijan solos.
-- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo. Un objetivo de peso está en riesgo si el ritmo que haría falta desde hoy supera el máximo de `criteria.json`, si ha llegado su fecha límite, o si el peso no se ha acercado al objetivo desde el check-in anterior. Por ahora solo se evalúa el de peso: los del dietista y del entrenador están por hacer.
+- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo. Un objetivo de peso está en riesgo si el ritmo que haría falta desde hoy supera el máximo de `criteria.json`, si ha llegado su fecha límite, o si el peso no se ha acercado al objetivo desde el check-in anterior (o desde el peso de partida, si el objetivo es posterior). Un objetivo de mantener el peso está cumplido en su fecha si la diferencia cabe en una semana al ritmo máximo. Por ahora solo se evalúa el de peso: los del dietista y del entrenador están por hacer.
 - El check-in informa, pero no cambia el estado guardado de un objetivo: el siguiente lo propone el manager y lo confirma el usuario.
 - Un objetivo en riesgo dos semanas seguidas obliga al agente responsable a proponer un ajuste del plan o del propio objetivo.
 
@@ -131,6 +131,7 @@ ai-fitness-bot/
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts, describe.ts
+    run.ts                une el equipo, el canal y el programador, y los cierra en orden
     progress/             progress-source.ts, profile-source.ts
     pdf/                  render.ts, document.ts, config.ts, service.ts, templates/ (dieta, rutina)
   knowledge/              persona.md, manager.md, dietista.md, entrenador.md, fisioterapeuta.md, criterios-*.example.md (los reales, fuera de git)
@@ -439,10 +440,13 @@ Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el ma
 
 1. El programador lo lanza los domingos a las 9:00, o el día y la hora que elija el usuario. `/checkin` lo lanza a mano; si se cerró uno en los tres días anteriores, el automático no llega.
 2. El código envía en un solo mensaje el resumen de los siete días completos anteriores (entrenos hechos frente a los previstos y media de las comidas registradas) y las preguntas: peso, adherencia, energía, hambre y sueño, del 1 al 5, y molestias.
-3. Con la respuesta, `record_checkin_answers` guarda el peso en el perfil y evalúa el objetivo. Un check-in sin respuesta caduca a los tres días.
+3. Con la respuesta, `record_checkin_answers` guarda el peso en el perfil y evalúa el objetivo. Las respuestas de varios mensajes se suman. Un check-in sin respuesta caduca a los tres días; uno cerrado sin peso lo admite durante ese plazo.
 4. En el mismo turno, el manager consulta al dietista y al entrenador, y al fisioterapeuta si hay molestias. El código adjunta los datos del check-in a las peticiones al dietista y al entrenador, para que ninguna cifra se pierda por el camino. Resume la semana y propone ajustes coordinados, o ninguno.
 5. `save_checkin` cierra el flujo. El código lo rechaza si falta la respuesta del dietista o del entrenador, o si el objetivo lleva dos semanas seguidas en riesgo y no se propone ningún ajuste.
 6. Cualquier cambio de plan pasa por borrador y confirmación.
+7. Si el turno que lo cierra falla, el check-in vuelve a quedar abierto con sus respuestas. Si sigue a medias cuando toca el siguiente, el bot pide terminarlo en lugar de empezar otro.
+
+Los entrenos previstos solo se dicen si la rutina activa ya lo estaba al empezar la semana.
 
 ### Recordatorios
 

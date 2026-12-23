@@ -12,7 +12,7 @@ import { idleTrainingTeam } from "../../../../tests/helpers/team.ts";
 import { createAgent, type AgentDeps } from "../agent.ts";
 
 const USER_ID = 111111111;
-const WEEK = { from: "2026-01-11", to: "2026-01-17", strengthSessions: 2, activities: 0, plannedSessions: 3, meals: null };
+const WEEK = { from: "2026-01-11", to: "2026-01-17", strengthSessions: 2, activities: 0, plannedSessions: 3, meals: null, target: null };
 const ANSWERS = { weightKg: 79.5, adherence: 3, energy: 4 };
 
 let base: Omit<AgentDeps, "model">;
@@ -147,6 +147,62 @@ describe("weekly check-in", () => {
     activeGoal("2026-01-16T10:00:00Z");
     await run([toolCallResult("record_checkin_answers", { weightKg: 80 }), textResult("ok")]);
     expect(base.checkins.current()?.evaluation?.status).toBe("on_track");
+  });
+
+  it("two weeks are the same goal and within ten days", async () => {
+    activeGoal();
+    const goalId = base.goals.listCurrent()[0]!.id;
+    const saves = async () => {
+      ask();
+      await run([toolCallResult("record_checkin_answers", ANSWERS), ...consult, toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("ok")]);
+      return base.checkins.current() === null;
+    };
+    const earlier = (date: string, id: number) =>
+      base.checkins.recordAnswers(base.checkins.open(date, WEEK), { weightKg: 79.5 }, { goalId: id, status: "at_risk", weeklyRatePct: 0.5, reasons: ["r"] });
+    earlier("2026-01-04", goalId);
+    expect(await saves()).toBe(true);
+    earlier("2026-01-11", goalId + 1);
+    expect(await saves()).toBe(true);
+    earlier("2026-01-11", goalId);
+    expect(await saves()).toBe(false);
+  });
+
+  it("does not compare with a weight from before the goal", async () => {
+    base.checkins.recordAnswers(base.checkins.open("2025-11-16", WEEK), { weightKg: 76 }, null);
+    activeGoal();
+    ask();
+    await run([toolCallResult("record_checkin_answers", ANSWERS), textResult("ok")]);
+    expect(base.checkins.current()?.evaluation?.status).toBe("on_track");
+  });
+
+  it("adds the answers of a later message to the earlier ones, without bringing back an old weight", async () => {
+    ask();
+    await run([toolCallResult("record_checkin_answers", { ...ANSWERS, discomfort: "rodilla" }), textResult("ok")]);
+    base.profiles.save({ weightKg: 79, heightCm: 178 });
+    await run([toolCallResult("record_checkin_answers", { sleep: 3 }), ...consult, textResult("ok")]);
+    expect(base.checkins.current()?.answers).toEqual({ ...ANSWERS, discomfort: "rodilla", sleep: 3 });
+    expect(requests.dietitian[0]).toContain("rodilla");
+    expect(base.profiles.get()?.weightKg).toBe(79);
+  });
+
+  it("takes the weight that comes after closing it", async () => {
+    activeGoal();
+    ask();
+    const close = [...consult, toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("¿Y tu peso?")];
+    await run([toolCallResult("record_checkin_answers", { energy: 4 }), ...close]);
+    clock = new Date("2026-01-19T09:00:00Z");
+    const { model } = await run([toolCallResult("record_checkin_answers", { weightKg: 79.5 }), textResult("Apuntado.")], "79,5");
+    expect(outputs(model, 1)).toContain('"closed":true');
+    expect(base.checkins.recent(1)[0]).toMatchObject({ status: "done", summary: "s", answers: { energy: 4, weightKg: 79.5 }, evaluation: { status: "on_track" } });
+    expect(base.profiles.get()?.weightKg).toBe(79.5);
+  });
+
+  it("is not closed by a turn that fails: the user never saw its result", async () => {
+    ask();
+    const model = scriptedModel([toolCallResult("record_checkin_answers", ANSWERS), ...consult, toolCallResult("save_checkin", { summary: "s", adjustments: [] })]);
+    await expect(createAgent({ ...base, model }).runTurn("79,5")).rejects.toThrow();
+    expect(base.checkins.recent(1)).toEqual([]);
+    expect(base.checkins.current()).toMatchObject({ status: "answered", answers: ANSWERS, summary: null, planIds: [] });
   });
 
   it("refuses answers out of range or without an open check-in, and forgets one three days old", async () => {

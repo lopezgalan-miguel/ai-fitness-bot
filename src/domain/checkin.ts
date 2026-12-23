@@ -33,26 +33,31 @@ export function weekRange(date: string): DateRange {
 }
 
 export type MealAverages = { days: number; average: Totals };
-/** The week a check-in looks at. `plannedSessions` is null without a routine, or when it cannot be known. */
+/**
+ * The week a check-in looks at. `plannedSessions` is null without a routine, or if it began within the
+ * week; `target` is that of the diet active then, so a later diet does not rewrite an old week.
+ */
 export type CheckinWeek = DateRange & {
   strengthSessions: number;
   activities: number;
   plannedSessions: number | null;
   meals: MealAverages | null;
+  target: { kcal: number; proteinG: number } | null;
 };
 
-/** Sessions the routine asked for within a range, since it was active (a local date). */
+/** Sessions the routine asked for within a range. If it began within it, the sessions before were not its own: unknown. */
 export function plannedSessions(plan: RoutinePlan, activeSince: string, { from, to }: DateRange): number | null {
+  if (activeSince > from) return null;
   const weekdays = plan.days.flatMap((day) => day.weekday ?? []);
-  // A rotation has sessions a week, not days: part of a week cannot be told.
-  if (weekdays.length === 0) return activeSince <= from ? (plan.sessionsPerWeek ?? null) : null;
+  if (weekdays.length === 0) return plan.sessionsPerWeek ?? null;
   let count = 0;
-  for (let date = from > activeSince ? from : activeSince; date <= to; date = shiftDate(date, 1)) {
+  for (let date = from; date <= to; date = shiftDate(date, 1)) {
     if (weekdays.includes(weekdayOf(date))) count += 1;
   }
   return count;
 }
 
+const es = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
 /** The average day among those with meals logged: a day without any says nothing. */
@@ -90,14 +95,18 @@ export function evaluateWeightGoal(input: {
   const reached = target < start ? weightKg <= target : target > start && weightKg >= target;
   if (reached) return { goalId: goal.id, status: "achieved", weeklyRatePct: weeklyRatePct === null ? null : 0, reasons: [] };
 
-  const reasons: string[] = [];
   const { max } = target < weightKg ? limits.weeklyWeightLossPct : limits.weeklyWeightGainPct;
-  if (weeklyRatePct === null) reasons.push(`Ha llegado la fecha límite (${goal.deadline}) sin alcanzar los ${target} kg.`);
+  // Keeping a weight: at the deadline it is kept if one week at a healthy pace covers the difference.
+  if (target === start && weeklyRatePct === null && (Math.abs(weightKg - target) / weightKg) * 100 <= max) {
+    return { goalId: goal.id, status: "achieved", weeklyRatePct, reasons: [] };
+  }
+  const reasons: string[] = [];
+  if (weeklyRatePct === null) reasons.push(`Ha llegado la fecha límite (${goal.deadline}) sin alcanzar los ${es.format(target)} kg.`);
   else if (weeklyRatePct > max) {
-    reasons.push(`Para llegar a tiempo haría falta un ritmo del ${weeklyRatePct} % semanal; el máximo saludable es ${max} %.`);
+    reasons.push(`Para llegar a tiempo haría falta un ritmo del ${es.format(weeklyRatePct)} % semanal; el máximo saludable es ${es.format(max)} %.`);
   }
   if (target !== start && previousKg !== null && Math.abs(weightKg - target) >= Math.abs(previousKg - target)) {
-    reasons.push(`No se ha acercado al objetivo desde el check-in anterior: de ${previousKg} kg a ${weightKg} kg.`);
+    reasons.push(`No se ha acercado al objetivo desde el check-in anterior: de ${es.format(previousKg)} kg a ${es.format(weightKg)} kg.`);
   }
   return { goalId: goal.id, status: reasons.length === 0 ? "on_track" : "at_risk", weeklyRatePct, reasons };
 }

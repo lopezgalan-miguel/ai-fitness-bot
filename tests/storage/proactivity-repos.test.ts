@@ -44,7 +44,7 @@ describe("RemindersRepo", () => {
 });
 
 describe("CheckinsRepo", () => {
-  const week = { from: "2026-01-11", to: "2026-01-17", strengthSessions: 2, activities: 1, plannedSessions: 3, meals: null };
+  const week = { from: "2026-01-11", to: "2026-01-17", strengthSessions: 2, activities: 1, plannedSessions: 3, meals: null, target: null };
   const evaluation = { goalId: 1, status: "at_risk" as const, weeklyRatePct: 0.4, reasons: ["r"] };
 
   it("goes from asked to answered to done", () => {

@@ -14,7 +14,9 @@ import type { Reminder, ReminderType } from "../storage/repos/reminders-repo.ts"
 import type { WorkoutsRepo } from "../storage/repos/workouts-repo.ts";
 
 export type JobDeps = { plans: PlansRepo; workouts: WorkoutsRepo; meals: MealsRepo; profiles: ProfileRepo; timezone: string };
-export type ProactiveMessage = { speaker: Speaker; text: string };
+/** `checkin`: the message opens a check-in of that date, once sent. */
+export type ProactiveMessage = { speaker: Speaker; text: string; checkin?: NewCheckin };
+export type NewCheckin = { date: string; week: CheckinWeek };
 
 /** What each reminder is called, for the user and for the manager's history. */
 export const REMINDER_NAMES: Record<ReminderType, string> = {
@@ -73,6 +75,7 @@ function weekOf(deps: JobDeps, date: string, now: Date): CheckinWeek {
   const routine = deps.plans.getActive("training");
   const startedOn = routine === null ? null : (routineProgress(routine, deps.timezone, now, null)?.startedOn ?? null);
   const meals = deps.meals.listConfirmed(range.from, range.to, deps.timezone);
+  const targets = (deps.plans.getActive("diet")?.content as StoredDietPlan | undefined)?.targets;
   return {
     ...range,
     strengthSessions: deps.workouts.sessions({ fromDate: range.from }).filter(within).length,
@@ -80,21 +83,22 @@ function weekOf(deps: JobDeps, date: string, now: Date): CheckinWeek {
     plannedSessions:
       routine === null || startedOn === null ? null : plannedSessions((routine.content as StoredRoutinePlan).plan, startedOn, range),
     meals: mealAverages(meals.map((meal) => ({ date: localIsoDate(new Date(meal.eatenAt), deps.timezone), totals: meal.totals }))),
+    target: targets === undefined ? null : { kcal: targets.targetKcal, proteinG: targets.proteinG },
   };
 }
 
 const dayName = (date: string) => `${DAY_ES[weekdayOf(date)]} ${Number(date.slice(8))}`;
 
 /** The week in two lines, for the user, the manager and the specialists alike. */
-export function weekLines(week: CheckinWeek, plans: PlansRepo): string[] {
+export function weekLines(week: CheckinWeek): string[] {
   const done = week.strengthSessions + week.activities;
   const kinds = done === 0 ? "" : ` (fuerza: ${week.strengthSessions}; otras actividades: ${week.activities})`;
   const lines = [`- Entrenos: ${done}${week.plannedSessions === null ? "" : ` de ${week.plannedSessions} previstos`}${kinds}.`];
   if (week.meals === null) lines.push("- Comidas: ninguna registrada.");
   else {
     const { days, average } = week.meals;
-    const targets = (plans.getActive("diet")?.content as StoredDietPlan | undefined)?.targets;
-    const goal = targets === undefined ? "" : `; el objetivo de tu dieta es de ${Math.round(targets.targetKcal)} kcal y ${Math.round(targets.proteinG)} g`;
+    const { target } = week;
+    const goal = target === null ? "" : `; el objetivo de la dieta es de ${Math.round(target.kcal)} kcal y ${Math.round(target.proteinG)} g`;
     lines.push(
       `- Comidas: ${days === 1 ? "1 día registrado" : `${days} días registrados`}, con una media de ${Math.round(average.kcal)} kcal y ` +
         `${Math.round(average.proteinG)} g de proteínas al día${goal}.`,
@@ -103,18 +107,24 @@ export function weekLines(week: CheckinWeek, plans: PlansRepo): string[] {
   return lines;
 }
 
+/** Instead of a new check-in, when the user answered the last one and it could not be finished. */
+export const UNFINISHED_CHECKIN: ProactiveMessage = {
+  speaker: "manager",
+  text: "Tenemos un check-in a medias: ya me diste tus respuestas y falta cerrarlo. Escríbeme «seguimos» y lo terminamos.",
+};
+
 /** The weekly check-in: the figures of the week and the questions, in one message. */
-export function checkinMessage(deps: JobDeps, now: Date): ProactiveMessage & { date: string; week: CheckinWeek } {
+export function checkinMessage(deps: JobDeps, now: Date): ProactiveMessage & { checkin: NewCheckin } {
   const date = localIsoDate(now, deps.timezone);
   const week = weekOf(deps, date, now);
   const text = [
     `Toca el check-in semanal. Así ha ido del ${dayName(week.from)} al ${dayName(week.to)}, según lo que has registrado:`,
-    ...weekLines(week, deps.plans),
+    ...weekLines(week),
     "",
     "Contéstame en un solo mensaje:",
     "- Tu peso de hoy.",
     "- Del 1 (muy bajo) al 5 (muy alto): cuánto has seguido la dieta y la rutina, energía, hambre y calidad del sueño.",
     "- Si has tenido molestias o dolor, y cualquier otra cosa que deba saber.",
   ].join("\n");
-  return { speaker: "manager", text, date, week };
+  return { speaker: "manager", text, checkin: { date, week } };
 }
