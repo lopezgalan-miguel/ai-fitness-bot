@@ -129,11 +129,12 @@ describe("WorkoutsRepo", () => {
     expect(repo.lastSession()).toEqual({ id: later, date: "2026-11-30", routineDay: "Torso" });
   });
 
-  it("orders two sessions of the same day by when they were logged", () => {
+  it("takes two sessions of the same day as one workout: neither is the previous of the other", () => {
     const { repo, benchId } = setup();
     const first = repo.logSession({ date: "2026-12-01", sets: four(benchId, 8, 80) }, NOW);
     const second = repo.logSession({ date: "2026-12-01", routineDay: "Extra", sets: four(benchId, 10, 60) }, NOW);
-    expect(repo.previousSetsFor(benchId, second)?.sessionId).toBe(first);
+    expect(repo.previousSetsFor(benchId, second)).toBeNull();
+    expect(first).toBeLessThan(second);
     expect(repo.lastSession()?.id).toBe(second);
   });
 

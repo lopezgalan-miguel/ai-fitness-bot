@@ -196,7 +196,7 @@ describe("log_workout", () => {
     expect(deps.workouts.lastSession()).toMatchObject({ routineDay: "Torso" });
   });
 
-  it("without a routine day, infers it from the active routine: the day with most exercises in common, none on a tie", () => {
+  it("without a routine day, infers it from the active routine: the day with most exercises in common; on a tie, that of the weekday, or none", () => {
     const { deps } = trainerFixture();
     logWorkout(deps, { entries: [{ exercise: "Sentadilla", reps: 5, loadKg: 90 }] });
     expect(deps.workouts.lastSession()?.routineDay).toBeNull();
@@ -211,8 +211,9 @@ describe("log_workout", () => {
     expect(deps.workouts.lastSession()?.routineDay).toBe("Pierna y torso");
     logWorkout(deps, { entries: [{ exercise: "Press banca", reps: 8, loadKg: 80 }] });
     expect(deps.workouts.lastSession()?.routineDay).toBe("Torso");
-    // Dominadas is on both days: a tie, so no day.
-    expect(logWorkout(deps, { entries: [{ exercise: "dominada", reps: 8 }] })).toMatchObject({ ok: true, routineDay: null });
+    // Dominadas is on both days: Thursday 15 is one of them; Wednesday 14 is neither.
+    expect(logWorkout(deps, { entries: [{ exercise: "dominada", reps: 8 }] })).toMatchObject({ ok: true, routineDay: "Pierna y torso" });
+    expect(logWorkout(deps, { date: "2026-01-14", entries: [{ exercise: "dominada", reps: 8 }] })).toMatchObject({ ok: true, routineDay: null });
   });
 
   it("marks the answer as injury related only when a warning comes back", () => {
@@ -431,6 +432,7 @@ describe("save_plan (routine)", () => {
       kind: "new",
       durationWeeks: 7,
       startedOn: null,
+      warnings: expect.arrayContaining([expect.stringMatching(/Sin trabajo de/)]),
     });
     expect(deps.plans.get(1)).toMatchObject({
       type: "training",

@@ -8,6 +8,8 @@ import {
   INTENSITY_LABELS,
   MUSCLE_GROUP_LABELS,
   MUSCLE_GROUPS,
+  repsText,
+  TRAINING_GOAL_LABELS,
   type RoutineDay,
 } from "../../domain/training.ts";
 import type { StoredPlan } from "../../storage/repos/plans-repo.ts";
@@ -40,11 +42,10 @@ const withCaution = (text: string, caution: string | undefined) =>
 
 function dayRows(day: RoutineDay): PdfRow[] {
   const rows: PdfRow[] = day.exercises.map((e) => {
-    const reps = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
     const row: PdfRow = {
       cells: [
         cautionLabel(e.exercise, e.caution),
-        `${e.sets} × ${reps}`,
+        `${e.sets} × ${repsText(e, true)}`,
         e.rir === undefined ? DASH : formatNumber(e.rir, 1),
         withCaution(e.notes ?? "", e.caution),
       ],
@@ -52,9 +53,9 @@ function dayRows(day: RoutineDay): PdfRow[] {
     return e.caution === undefined ? row : { ...row, style: "caution" };
   });
   if (day.activity !== undefined) {
-    const { type, durationMin, intensity, caution } = day.activity;
+    const { type, durationMin, intensity, details, caution } = day.activity;
     const row: PdfRow = {
-      cells: [cautionLabel(type, caution), `${durationMin} min`, DASH, withCaution(`Intensidad ${INTENSITY_LABELS[intensity]}`, caution)],
+      cells: [cautionLabel(type, caution), `${durationMin} min`, DASH, withCaution(`Intensidad ${INTENSITY_LABELS[intensity]}${details === undefined ? "" : `. ${details}`}`, caution)],
     };
     rows.push(caution === undefined ? row : { ...row, style: "caution" });
   }
@@ -140,6 +141,7 @@ export function buildRoutineDocument(data: RoutinePdfData): PdfDocumentModel {
     meta: [
       frame.version,
       { label: "Fase", value: content.phase },
+      ...(content.goal === undefined ? [] : [{ label: "Objetivo", value: capitalize(TRAINING_GOAL_LABELS[content.goal]) }]),
       ...(durationWeeks === null ? [] : [{ label: "Duración", value: plural(durationWeeks, "semana", "semanas") }]),
       {
         label: "Organización",

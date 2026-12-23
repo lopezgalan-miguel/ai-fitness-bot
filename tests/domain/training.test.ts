@@ -337,12 +337,16 @@ describe("suggestNext", () => {
     expect(result.reason).toMatch(/80 kg/);
   });
 
-  it("only works on reps without load", () => {
+  it("without load works on reps up to the top of the range, then asks for something harder", () => {
     expect(suggestNext({ sets: [{ reps: 12, loadKg: null }, { reps: 9, loadKg: null }], repRange, lowerBody: false, increments })).toMatchObject({
       loadKg: null,
       targetReps: 10,
     });
-    expect(suggestNext({ sets: [{ reps: 14, loadKg: null }], repRange, lowerBody: false, increments })).toMatchObject({ loadKg: null, targetReps: 15 });
+    expect(suggestNext({ sets: [{ reps: 14, loadKg: null }], repRange, lowerBody: false, increments })).toMatchObject({
+      loadKg: null,
+      targetReps: 12,
+      reason: expect.stringMatching(/más difícil/),
+    });
   });
 
   it("raises a dumbbell exercise by the dumbbell step, to a dumbbell that exists", () => {

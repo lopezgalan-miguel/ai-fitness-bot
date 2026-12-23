@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vitest";
+import { BASE_EXERCISES } from "../../src/domain/base-exercises.ts";
+import { routineWarnings } from "../../src/domain/routine-rules.ts";
+import { exerciseKey, type Exercise, type RoutinePlan } from "../../src/domain/training.ts";
+
+const ex = (name: string, muscleGroup: Exercise["muscleGroup"], more: Partial<Exercise> = {}): Exercise => ({
+  name, muscleGroup, aliases: [], secondaryGroups: [], patterns: [], ...more,
+});
+const list = [
+  ex("Press", "chest", { secondaryGroups: ["shoulders"] }),
+  ex("Remo", "back"),
+  ex("Sentadilla", "quads"),
+  ex("Bisagra", "hamstrings"),
+  ex("Plancha", "abs"),
+  ex("Salto", "quads", { explosive: true, patterns: ["impact"] }),
+];
+const catalog = (name: string) => list.find((e) => exerciseKey(e.name) === exerciseKey(name)) ?? null;
+type Day = RoutinePlan["days"][number];
+const day = (weekday: Day["weekday"], names: string[], activity?: Day["activity"], sets = 3): Day => ({
+  name: `Día ${weekday}`, weekday, ...(activity === undefined ? {} : { activity }),
+  exercises: names.map((exercise) => ({ exercise, sets, repMin: 8, repMax: 12 })),
+});
+const plan = (...days: Day[]): RoutinePlan => ({ days, progression: "Doble progresión" });
+const FULL = ["Press", "Remo", "Sentadilla", "Bisagra", "Plancha"];
+const walk = { type: "Caminar", durationMin: 75, intensity: "moderate" as const };
+const run = (p: RoutinePlan, context = {}) => routineWarnings(p, catalog, context).join("\n");
+
+describe("the code's review of a routine", () => {
+  it("has nothing to say about a balanced week", () => {
+    expect(routineWarnings(plan(day("mon", FULL), day("wed", [], walk), day("fri", FULL), day("sat", [], walk)), catalog, { goal: "fat_loss" })).toEqual([]);
+  });
+  it("names the large groups nobody trains", () => {
+    expect(run(plan(day("mon", ["Press"]), day("thu", ["Press"])))).toMatch(/Sin trabajo de: espalda, cuádriceps, isquiotibiales y glúteos, abdomen/);
+  });
+  it("names the large groups trained once a week, and counts a rotation by its sessions", () => {
+    expect(run(plan(day("mon", FULL), day("thu", ["Press", "Remo", "Sentadilla"])))).toMatch(/Solo una vez por semana: isquiotibiales y glúteos/);
+    const rotating = { ...plan({ ...day("mon", FULL), weekday: undefined }), sessionsPerWeek: 3 };
+    expect(run(rotating)).not.toMatch(/Solo una vez/);
+  });
+  it("asks for 48 hours between hard work of the same group, Sunday and Monday included", () => {
+    expect(run(plan(day("mon", FULL), day("tue", ["Press"])))).toMatch(/Día mon y Día tue.*pecho/);
+    expect(run(plan(day("sun", FULL), day("mon", FULL)))).toMatch(/Día sun y Día mon/);
+  });
+  it("asks for a rest day; a gentle walk is rest", () => {
+    const week = (last: Day) => plan(...(["mon", "tue", "wed", "thu", "fri", "sat"] as const).map((d) => day(d, [], walk)), last);
+    expect(run(week(day("sun", [], walk)))).toMatch(/día sin entreno exigente/);
+    expect(run(week(day("sun", [], { ...walk, intensity: "low" })))).not.toMatch(/día sin entreno exigente/);
+  });
+  it("warns of heavy legs the day before a hard session", () => {
+    const sport = { type: "Kickboxing", durationMin: 75, intensity: "high" as const };
+    expect(run(plan(day("mon", FULL), day("tue", [], sport), day("fri", FULL)))).toMatch(/Pierna exigente en Día mon.*Kickboxing/);
+  });
+  it("counts the aerobic minutes, vigorous ones twice", () => {
+    expect(run(plan(day("mon", FULL), day("thu", FULL)))).toMatch(/0 minutos.*150/);
+    expect(run(plan(day("mon", FULL), day("thu", FULL), day("sat", [], { ...walk, intensity: "high" })))).not.toMatch(/aeróbica/);
+  });
+  it("warns of days the user cannot train, a repeated exercise, long sessions and too much for a beginner", () => {
+    expect(run(plan(day("mon", FULL), day("thu", FULL)), { trainingDays: ["mon"] })).toMatch(/no está entre los días disponibles.*Día thu/i);
+    expect(run(plan(day("mon", ["Press", "Press"])))).toMatch(/repite Press/);
+    expect(run(plan(day("mon", FULL, undefined, 6)))).toMatch(/30 series/);
+    expect(run(plan(day("mon", FULL, undefined, 5), day("thu", FULL, undefined, 5)), { experience: "beginner", defaultSets: 8 })).toMatch(/principiante.*pecho \(10\)/);
+  });
+  it("checks what each goal needs", () => {
+    const two = plan(day("mon", FULL), day("thu", FULL));
+    expect(run(plan(day("mon", FULL)), { goal: "fat_loss" })).toMatch(/dos días de fuerza/);
+    expect(run(two, { goal: "muscle" })).toMatch(/10 series.*pecho/);
+    expect(run(two, { goal: "strength", experience: "advanced" })).toMatch(/6 repeticiones o menos/);
+    expect(run(two, { goal: "strength", experience: "beginner" })).not.toMatch(/6 repeticiones o menos/);
+    for (const goal of ["power", "martial_arts"]) expect(run(two, { goal })).toMatch(/explosivo/);
+    for (const goal of ["endurance", "running"]) expect(run(two, { goal })).toMatch(/dos sesiones/);
+    const hard = { type: "Series", durationMin: 40, intensity: "high" as const };
+    expect(run(plan(day("mon", FULL), day("wed", [], hard), day("fri", [], hard)), { goal: "running" })).toMatch(/mitad/);
+    const jumping = plan(day("mon", [...FULL, "Salto"]), day("thu", FULL));
+    expect(run(jumping, { goal: "power" })).not.toMatch(/explosivo/);
+  });
+});
+
+describe("the base catalog", () => {
+  const keys = BASE_EXERCISES.flatMap((e) => [e.name, ...e.aliases].map(exerciseKey));
+  it("has no repeated name or alias", () => expect(new Set(keys).size).toBe(keys.length));
+  it("trains every large group with nothing but the body", () => {
+    const free = BASE_EXERCISES.filter((e) => e.equipment === "bodyweight" && e.needs === undefined);
+    for (const group of ["chest", "back", "shoulders", "quads", "hamstrings", "glutes", "abs", "calves"]) {
+      expect(free.filter((e) => e.muscleGroup === group).length, group).toBeGreaterThan(1);
+    }
+  });
+  it("orders each family of variants by level, without ties", () => {
+    const families = Map.groupBy(BASE_EXERCISES.filter((e) => e.family !== undefined), (e) => e.family);
+    expect(families.size).toBeGreaterThan(4);
+    for (const members of families.values()) expect(new Set(members.map((e) => e.level)).size).toBe(members.length);
+  });
+});

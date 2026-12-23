@@ -5,13 +5,16 @@ import { createTrainer, loadTrainerKnowledge } from "../agent.ts";
 import { saveRoutine } from "../tools/index.ts";
 import { routine, trainerFixture } from "./fixtures.ts";
 
+/** What the tool requires besides the plan. */
+const SETUP = { goal: "strength", availableEquipment: ["gym"] };
+
 const knowledge = { persona: "PERSONA", role: "ROL-ENTRENADOR", prompt: "PROMPT-ENTRENADOR", criteria: "CRITERIOS-ENTRENAMIENTO" };
 
 describe("trainer agent", () => {
   it("answers with the last text and reports the draft it saved, from code", async () => {
     const { deps } = trainerFixture();
     const model = scriptedModel([
-      toolCallResult("save_plan", { plan: routine(), reason: "Primera rutina" }),
+      toolCallResult("save_plan", { plan: routine(), reason: "Primera rutina", ...SETUP }),
       textResult("Borrador de rutina listo: tres días."),
     ]);
     const trainer = createTrainer({ ...deps, model, knowledge, maxSteps: 10 });
@@ -36,7 +39,7 @@ describe("trainer agent", () => {
 
   it("passes the user's yes to a generic routine on to save_plan", async () => {
     const { deps } = trainerFixture({ smartGoal: false });
-    const script = () => [toolCallResult("save_plan", { plan: routine(), reason: "Genérica" }), textResult("ok")];
+    const script = () => [toolCallResult("save_plan", { plan: routine(), reason: "Genérica", ...SETUP }), textResult("ok")];
     expect(await createTrainer({ ...deps, model: scriptedModel(script()), knowledge, maxSteps: 10 }).ask("rutina")).toMatchObject({
       draftPlanId: null,
     });
@@ -176,7 +179,7 @@ describe("trainer agent", () => {
 
   it("archives the draft it saved when it fails before answering: nobody has seen it", async () => {
     const { deps } = trainerFixture();
-    const model = scriptedModel([toolCallResult("save_plan", { plan: routine(), reason: "x" })]);
+    const model = scriptedModel([toolCallResult("save_plan", { plan: routine(), reason: "x", ...SETUP })]);
     const original = model.doGenerate;
     let calls = 0;
     model.doGenerate = async (options) => {

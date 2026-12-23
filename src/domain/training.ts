@@ -3,7 +3,9 @@ import { z } from "zod";
 import type { Range } from "./criteria.ts";
 import { localIsoDate } from "./dates.ts";
 import { foodKey } from "./foods.ts";
-import { WEEKDAYS } from "./profile.ts";
+import { WEEKDAYS, type Weekday } from "./profile.ts";
+
+export type { Weekday };
 
 export const MUSCLE_GROUPS = [
   "chest",
@@ -84,7 +86,7 @@ export type Intensity = (typeof INTENSITIES)[number];
 export const INTENSITY_LABELS: Record<Intensity, string> = { low: "baja", moderate: "moderada", high: "alta" };
 
 /** What an exercise is done with: only dumbbells change the progression (their own load step). */
-export const EQUIPMENT = ["barbell", "dumbbell", "kettlebell", "machine", "cable", "bodyweight", "other"] as const;
+export const EQUIPMENT = ["barbell", "dumbbell", "kettlebell", "machine", "cable", "band", "bodyweight", "other"] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
 export const EQUIPMENT_LABELS: Record<Equipment, string> = {
@@ -93,8 +95,52 @@ export const EQUIPMENT_LABELS: Record<Equipment, string> = {
   kettlebell: "kettlebell",
   machine: "máquina",
   cable: "polea",
+  band: "goma elástica",
   bodyweight: "peso corporal",
   other: "otro",
+};
+
+/** What an exercise needs besides its equipment: a dumbbell press on a bench, a pull-up on its bar. */
+export const FIXTURES = ["bench", "pull_up_bar", "parallel_bars"] as const;
+export type Fixture = (typeof FIXTURES)[number];
+export const FIXTURE_LABELS: Record<Fixture, string> = {
+  bench: "banco",
+  pull_up_bar: "barra de dominadas",
+  parallel_bars: "paralelas",
+};
+
+/** What a user can train with. The body is always there; `gym` is everything. */
+export const MATERIALS = ["gym", "barbell", "dumbbell", "kettlebell", "machine", "cable", "band", "other", ...FIXTURES] as const;
+export type Material = (typeof MATERIALS)[number];
+export const MATERIAL_LABELS: Record<Material, string> = {
+  gym: "gimnasio completo",
+  ...(({ bodyweight: _, ...rest }) => rest)(EQUIPMENT_LABELS),
+  ...FIXTURE_LABELS,
+};
+
+/** What a routine is for. Each goal has its checks in routine-rules.ts and its section in the trainer's criteria. */
+export const TRAINING_GOALS = [
+  "general_health",
+  "fat_loss",
+  "muscle",
+  "strength",
+  "power",
+  "endurance",
+  "running",
+  "martial_arts",
+  "calisthenics",
+] as const;
+export type TrainingGoal = (typeof TRAINING_GOALS)[number];
+export const TRAINING_GOAL_LABELS: Record<TrainingGoal, string> = {
+  general_health: "salud y forma física",
+  fat_loss: "perder grasa manteniendo músculo",
+  muscle: "ganar músculo",
+  strength: "ganar fuerza",
+  power: "potencia y velocidad",
+  endurance: "resistencia",
+  running: "carrera",
+  martial_arts: "artes marciales y deportes de combate",
+  calisthenics: "calistenia",
 };
 
 const name = z.string().trim().min(1).max(80);
@@ -109,6 +155,15 @@ export const exerciseSchema = z
     patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).default([]),
     /** Optional: what it is done with. A dumbbell exercise goes up by the dumbbell step. */
     equipment: z.enum(EQUIPMENT).optional(),
+    /** Optional: what else it needs. */
+    needs: z.array(z.enum(FIXTURES)).max(3).optional(),
+    /** Optional: `seconds` for a hold or a carry, whose «reps» are seconds. Without it, reps. */
+    measure: z.enum(["reps", "seconds"]).optional(),
+    /** Optional: moved as fast as possible, for power. */
+    explosive: z.boolean().optional(),
+    /** Optional: variants of one movement, from the easiest (level 1) up, to progress without load. */
+    family: z.string().trim().min(1).max(40).optional(),
+    level: z.number().int().min(1).max(10).optional(),
   })
   .strict();
 export type Exercise = z.infer<typeof exerciseSchema>;
@@ -118,7 +173,47 @@ export function exerciseKey(value: string): string {
   return foodKey(value);
 }
 
-const reps = z.number().int().min(1).max(50);
+/** Most reps of a planned set. A set in seconds may go up to MAX_SECONDS. */
+export const MAX_REPS = 50;
+export const MAX_SECONDS = 600;
+/** Reps or, in an exercise measured in seconds, seconds. */
+const reps = z.number().int().min(1).max(MAX_SECONDS);
+
+/**
+ * The material an exercise needs and the user does not have. An exercise whose equipment nobody noted
+ * is not judged.
+ */
+export function missingMaterial(exercise: Exercise, available: readonly Material[]): Material[] {
+  if (available.includes("gym")) return [];
+  const { equipment, needs = [] } = exercise;
+  const wanted: Material[] = [...(equipment === undefined || equipment === "bodyweight" ? [] : [equipment]), ...needs];
+  return wanted.filter((item) => !available.includes(item));
+}
+
+/**
+ * The bot's own catalog under the author's list: an exercise of the list wins, and takes from the base
+ * only the optional data it lacks. An alias already used by another exercise is dropped.
+ */
+export function mergeCatalog(base: readonly Exercise[], own: readonly Exercise[]): Exercise[] {
+  const names = new Set([...own, ...base].map((e) => exerciseKey(e.name)));
+  const taken = new Set(own.flatMap((e) => [e.name, ...e.aliases]).map(exerciseKey));
+  const free = (aliases: string[]) =>
+    aliases.filter((alias) => {
+      const key = exerciseKey(alias);
+      if (taken.has(key) || names.has(key)) return false;
+      taken.add(key);
+      return true;
+    });
+  const merged = own.map((exercise): Exercise => {
+    const known = base.find((b) => exerciseKey(b.name) === exerciseKey(exercise.name));
+    if (known === undefined) return exercise;
+    return { ...known, ...exercise, aliases: [...exercise.aliases, ...free(known.aliases)].slice(0, 10) };
+  });
+  // An exercise of the base that the list has under an alias is the same one: it is not repeated.
+  const listed = new Set(own.flatMap((e) => [e.name, ...e.aliases]).map(exerciseKey));
+  const added = base.filter((e) => !listed.has(exerciseKey(e.name))).map((e) => ({ ...e, aliases: free(e.aliases) }));
+  return [...merged, ...added];
+}
 
 /** Longest caution note of an exercise, in characters. */
 export const CAUTION_MAX_LENGTH = 200;
@@ -140,6 +235,8 @@ const routineExerciseSchema = z
     rir: z.number().min(0).max(5).optional(),
     notes: z.string().trim().max(200).optional(),
     caution: caution.optional(),
+    /** Written by the code from the catalog: repMin and repMax are then seconds. */
+    unit: z.literal("seconds").optional(),
   })
   .strict()
   .refine((e) => e.repMin <= e.repMax, { message: "repMin no puede superar repMax", path: ["repMax"] });
@@ -151,6 +248,8 @@ const activitySchema = z
     intensity: z.enum(INTENSITIES),
     /** Movement patterns it involves (boxing: striking, impact, wrist_load), checked against the injuries. */
     patterns: z.array(z.enum(MOVEMENT_PATTERNS)).max(8).optional(),
+    /** What the session consists of: intervals, pace, rounds. */
+    details: z.string().trim().min(1).max(300).optional(),
     caution: caution.optional(),
   })
   .strict();
@@ -202,6 +301,12 @@ export const routinePlanSchema = z
   });
 export type RoutinePlan = z.infer<typeof routinePlanSchema>;
 export type RoutineDay = RoutinePlan["days"][number];
+
+/** «8–12 repeticiones» or «30–60 s»; `short` leaves the word out, for a table with its own header. */
+export function repsText(e: Pick<RoutineDay["exercises"][number], "repMin" | "repMax" | "unit">, short = false): string {
+  const range = e.repMin === e.repMax ? `${e.repMin}` : `${e.repMin}–${e.repMax}`;
+  return e.unit === "seconds" ? `${range} s` : short ? range : `${range} repeticiones`;
+}
 
 export type MuscleGroupSets = Partial<Record<MuscleGroup, number>>;
 
@@ -405,21 +510,23 @@ const canonicalKey = (name: string, catalog: (name: string) => Exercise | null) 
 
 /**
  * The routine day a strength session belongs to: the one with most exercises in common with it, by
- * catalog key (aliases count as the same exercise), with at least one. A tie gives none.
+ * catalog key (aliases count as the same exercise), with at least one. A tie goes to the day of the
+ * weekday it was done on or, if none of the tied is, gives none.
  */
-export function inferWorkoutDay(plan: RoutinePlan, exercises: string[], catalog: (name: string) => Exercise | null): string | null {
+export function inferWorkoutDay(
+  plan: RoutinePlan,
+  exercises: string[],
+  catalog: (name: string) => Exercise | null,
+  weekday?: Weekday,
+): string | null {
   const logged = new Set(exercises.map((name) => canonicalKey(name, catalog)));
-  let best: { name: string; common: number } | null = null;
-  let tied = false;
-  for (const day of plan.days) {
-    const common = new Set(day.exercises.map((e) => canonicalKey(e.exercise, catalog)).filter((key) => logged.has(key))).size;
-    if (common === 0) continue;
-    if (best === null || common > best.common) {
-      best = { name: day.name, common };
-      tied = false;
-    } else if (common === best.common) tied = true;
-  }
-  return best === null || tied ? null : best.name;
+  const matches = plan.days
+    .map((day) => ({ day, common: new Set(day.exercises.map((e) => canonicalKey(e.exercise, catalog)).filter((key) => logged.has(key))).size }))
+    .filter(({ common }) => common > 0);
+  const most = Math.max(...matches.map(({ common }) => common));
+  const best = matches.filter(({ common }) => common === most).map(({ day }) => day);
+  if (best.length === 1) return (best[0] as RoutineDay).name;
+  return best.find((day) => weekday !== undefined && day.weekday === weekday)?.name ?? null;
 }
 
 /** The routine day an activity belongs to: the only one whose activity has the same type (no accents, no case). */
@@ -428,8 +535,8 @@ export function inferActivityDay(plan: RoutinePlan, type: string): string | null
   return matches.length === 1 ? (matches[0] as RoutineDay).name : null;
 }
 
-/** One logged set. A null load is bodyweight. */
-export type SetEntry = { reps: number; loadKg: number | null; rir?: number | null };
+/** One logged set. A null load is bodyweight. With `unit: "seconds"`, its reps are seconds. */
+export type SetEntry = { reps: number; loadKg: number | null; rir?: number | null; unit?: "seconds" };
 
 const loadOf = (set: SetEntry) => set.loadKg ?? 0;
 const round = (value: number, step: number) => Math.round(value / step) * step;
@@ -445,11 +552,14 @@ export function topSet(sets: SetEntry[]): SetEntry {
   }, first);
 }
 
-/** Σ reps × load in kg, bodyweight counting as zero, rounded to 0.1. */
+/** Σ reps × load in kg, bodyweight and sets in seconds counting as zero, rounded to 0.1. */
 export function volumeLoadKg(sets: SetEntry[]): number {
-  const total = sets.reduce((sum, set) => sum + set.reps * loadOf(set), 0);
+  const total = sets.reduce((sum, set) => sum + (set.unit === "seconds" ? 0 : set.reps * loadOf(set)), 0);
   return Number(round(total, 0.1).toFixed(1));
 }
+
+/** Days with a strength session. A workout told in several messages is one, so days count and not logs. */
+export const trainedDays = (sessions: readonly { date: string }[]) => new Set(sessions.map(({ date }) => date)).size;
 
 const totalReps = (sets: SetEntry[]) => sets.reduce((sum, set) => sum + set.reps, 0);
 
@@ -484,7 +594,19 @@ export function compareWithPrevious(current: SetEntry[], previous: SetEntry[] | 
   return { trend, currentTop, previousTop, currentVolumeKg, previousVolumeKg };
 }
 
-export type Suggestion = { loadKg: number | null; targetReps: number; reason: string };
+export type Suggestion = {
+  loadKg: number | null;
+  /** Reps or, in an exercise measured in seconds, seconds. */
+  targetReps: number;
+  reason: string;
+  /** Without load, the harder variant to move on to. */
+  nextExercise?: string;
+};
+
+/** Practical steps, without an official figure behind: see knowledge/criterios-entrenamiento.md. */
+const SECONDS_STEP = 5;
+/** The range of a hold that is not in the active routine. */
+export const DEFAULT_SECONDS_RANGE = { min: 20, max: 45 };
 
 /**
  * The next load up: the first multiple of the step above the current one, so it lands on a load that
@@ -497,8 +619,9 @@ export function nextLoadKg(currentKg: number, stepKg: number): number {
 /**
  * Double progression. When every set at the working load (the session's heaviest) reaches the top
  * of the rep range, the load goes up and the reps go back to the bottom; otherwise the load stays
- * and the target is one more rep. Without load (bodyweight) only the reps progress. The step is the
- * dumbbell one for a dumbbell exercise (when the criteria have it), otherwise the body part's.
+ * and the target is one more rep (or five more seconds). Without load, the top of the range leads to
+ * the next variant or, if there is none, to a slower or weighted one. The step is the dumbbell one for
+ * a dumbbell exercise (when the criteria have it), otherwise the body part's.
  */
 export function suggestNext(input: {
   sets: SetEntry[];
@@ -506,17 +629,30 @@ export function suggestNext(input: {
   lowerBody: boolean;
   /** Done with dumbbells: it goes up by the dumbbell step, when the criteria have one. */
   dumbbell?: boolean;
+  /** Measured in seconds. */
+  seconds?: boolean;
+  /** The next variant of its family that the user can do. */
+  nextExercise?: string | undefined;
   increments: { upperBodyIncrementKg: number; lowerBodyIncrementKg: number; dumbbellIncrementKg?: number | undefined };
 }): Suggestion {
-  const { sets, repRange, lowerBody, increments } = input;
+  const { sets, repRange, lowerBody, increments, nextExercise } = input;
+  const unit = input.seconds === true ? "segundos" : "repeticiones";
   const top = topSet(sets);
   const working = sets.filter((set) => loadOf(set) === loadOf(top));
   const fewest = Math.min(...working.map((set) => set.reps));
+  const targetReps = Math.min(fewest + (input.seconds === true ? SECONDS_STEP : 1), repRange.max);
   if (top.loadKg === null) {
+    if (fewest < repRange.max) {
+      return { loadKg: null, targetReps, reason: `Sin carga: busca ${targetReps} ${unit} en cada serie (rango ${repRange.min}–${repRange.max}).` };
+    }
+    const done = `Todas las series llegaron a ${repRange.max} ${unit}`;
+    if (nextExercise !== undefined) {
+      return { loadKg: null, targetReps: repRange.min, nextExercise, reason: `${done}: pasa a ${nextExercise} desde ${repRange.min}.` };
+    }
     return {
       loadKg: null,
-      targetReps: fewest + 1,
-      reason: `Sin carga: busca ${fewest + 1} repeticiones en cada serie.`,
+      targetReps: repRange.max,
+      reason: `${done}: sigue con ${repRange.max} y hazlo más difícil, con una bajada más lenta, una pausa o algo de lastre.`,
     };
   }
   if (fewest >= repRange.max) {
@@ -530,18 +666,15 @@ export function suggestNext(input: {
     return {
       loadKg,
       targetReps: repRange.min,
-      reason: `Todas las series con ${top.loadKg} kg llegaron a ${repRange.max} repeticiones: sube a ${loadKg} kg y vuelve a ${repRange.min}.`,
+      reason: `Todas las series con ${top.loadKg} kg llegaron a ${repRange.max} ${unit}: sube a ${loadKg} kg y vuelve a ${repRange.min}.`,
     };
   }
-  const targetReps = Math.min(fewest + 1, repRange.max);
   return {
     loadKg: top.loadKg,
     targetReps,
-    reason: `Mantén ${top.loadKg} kg y busca ${targetReps} repeticiones en cada serie (rango ${repRange.min}–${repRange.max}).`,
+    reason: `Mantén ${top.loadKg} kg y busca ${targetReps} ${unit} en cada serie (rango ${repRange.min}–${repRange.max}).`,
   };
 }
-
-export type Weekday = (typeof WEEKDAYS)[number];
 
 /**
  * The session that comes today. If any day has a weekday, today's one or rest; if none has, the day
