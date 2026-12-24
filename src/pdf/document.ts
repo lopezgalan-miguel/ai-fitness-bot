@@ -1,4 +1,5 @@
 import type { Tone } from "../domain/body.ts";
+import type { MuscleGroup } from "../domain/training.ts";
 
 /**
  * The content of a PDF, before any layout: sections with tables, checklists and paragraphs, all text.
@@ -17,9 +18,34 @@ export type PdfStat = { label: string; value: string; unit?: string; note?: stri
 export type PdfStats = { kind: "stats"; items: PdfStat[] };
 /** Shares of a whole, each with its bar. */
 export type PdfBars = { kind: "bars"; title: string; items: { name: string; detail: string; pct: number; note?: string }[] };
-export type PdfBlock = PdfTable | PdfParagraph | PdfChecklist | PdfStats | PdfBars;
-/** `newPage`: the section starts on a page of its own, to print it alone. */
-export type PdfSection = { title: string; blocks: PdfBlock[]; newPage?: boolean };
+/** A week at a glance: a column per day and a row per meal, each cell with its foods. */
+export type PdfWeekGrid = { kind: "weekGrid"; columns: string[]; rows: { label: string; cells: { name: string; detail: string }[][] }[] };
+/** How a meal is cooked: its foods on the left, the steps on the right. */
+export type PdfRecipe = { kind: "recipe"; title: string; when: string; items: { label: string; detail: string }[]; text: string | null };
+/** Horizontal bars; each row's parts are a share of the width, in %, one per series. A legend with two or more series. */
+export type PdfShares = { kind: "shares"; title?: string; series: string[]; rows: { label: string; detail: string; parts: number[]; strong?: boolean }[] };
+/** The muscle groups to fill in a drawing of the body: the main ones, and the ones that help. */
+export type PdfMuscles = { main: MuscleGroup[]; secondary: MuscleGroup[] };
+/** The drawing of the body, large, with the names of its groups. */
+export type PdfBodyMap = { kind: "bodyMap"; muscles: PdfMuscles; mainLabel: string; secondaryLabel: string | null };
+/** One exercise (or activity) of a session: its figures large, its notes and its muscles. */
+export type PdfExercise = {
+  kind: "exercise";
+  /** Its place in the session; null for an activity. */
+  number: number | null;
+  title: string;
+  tags: string[];
+  figures: { label: string; value: string }[];
+  notes: string[];
+  caution: string | null;
+  muscles: PdfMuscles | null;
+};
+export type PdfBlock = PdfTable | PdfParagraph | PdfChecklist | PdfStats | PdfBars | PdfWeekGrid | PdfRecipe | PdfShares | PdfBodyMap | PdfExercise;
+/**
+ * `newPage`: the section starts on a page of its own, to print it alone, with its title in a band.
+ * `landscape`: that page lies on its side.
+ */
+export type PdfSection = { title: string; subtitle?: string; blocks: PdfBlock[]; newPage?: boolean; landscape?: boolean };
 
 export type PdfDocumentModel = {
   /** «Dieta» or «Rutina»: the title of the band. */
@@ -72,6 +98,10 @@ export const formatDateTime = (date: Date, timeZone: string) =>
 /** A local date AAAA-MM-DD as «5 de enero de 2026». */
 export const formatLocalDate = (isoDate: string) =>
   new Intl.DateTimeFormat("es-ES", { timeZone: "UTC", dateStyle: "long" }).format(new Date(`${isoDate}T00:00:00Z`));
+
+const listFormat = new Intl.ListFormat("es-ES", { type: "conjunction" });
+/** «lunes, martes y jueves». */
+export const formatList = (items: string[]) => listFormat.format(items);
 
 export const capitalize = (text: string) => text.charAt(0).toLocaleUpperCase("es-ES") + text.slice(1);
 

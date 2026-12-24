@@ -58,6 +58,7 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
     prices: createPriceResolver({ prices: new PricesRepo(db, userId), saved: null, source: null }),
     profiles: new ProfileRepo(db, userId),
     injuries: new InjuriesRepo(db, userId),
+    exercises: new ExercisesRepo(db, userId),
     documents: new DocumentsRepo(db, userId),
     measurements: new MeasurementsRepo(db, userId),
     progress: new BodyProgressSource(new MeasurementsRepo(db, userId)),

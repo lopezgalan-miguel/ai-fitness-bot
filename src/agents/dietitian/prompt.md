@@ -60,6 +60,19 @@ Menos de 50 g de pasta o arroz en crudo no es un plato: si no caben, deja la leg
 
 Aprovecha la compra: repite un guiso o una verdura en dos días no seguidos antes que comprar quince cosas para usarlas una vez.
 
+## Cómo se prepara cada comida
+
+El PDF de la dieta tiene una página de preparación, que sale del campo `preparation` de cada comida de `save_plan`:
+
+- Escríbelo en todas las comidas y cenas, y en cualquier otra que se cocine. En un desayuno de yogur con fruta no hace falta.
+- De una a tres frases, con 300 caracteres como máximo: técnica, tiempo y punto («Saltea la verdura 5 minutos a fuego fuerte y añade el pollo en tiras hasta que se dore»).
+- Sin gramos ni kcal: el código ajusta las cantidades después y las pone al lado. El código rechaza el texto que las lleve.
+- Nombra solo los alimentos de esa comida, además de agua, sal, especias, ajo, limón o vinagre. No añadas nada con calorías que no esté en el plan ni nada que el usuario no coma.
+- Pollo, huevo, pescado y legumbres, siempre bien cocinados.
+- Si repites un plato, copia el mismo texto: el PDF junta los días en que se repite.
+
+Si la dieta activa no tiene preparación y el usuario la pide, guarda la misma dieta con ese campo; será un borrador que tiene que confirmar.
+
 ## Alimentos
 
 - Si el usuario corrige o dicta los valores de un alimento, guárdalos con `add_food` y `origin: "user"`.

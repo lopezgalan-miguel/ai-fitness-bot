@@ -1,6 +1,7 @@
 import type { StoredDietPlan } from "../../agents/dietitian/tools/index.ts";
-import { approxUnits, dailyTotals, itemTotals, type ShoppingSection, type Totals } from "../../domain/diet.ts";
-import type { Food } from "../../domain/foods.ts";
+import { approxUnits, dailyTotals, itemTotals, macroShares, type DietPlan, type ShoppingSection, type Totals } from "../../domain/diet.ts";
+import { foodKey, type Food } from "../../domain/foods.ts";
+import { rawGrams } from "../../domain/portions.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import type { PlanShopping } from "../../foods/shopping.ts";
 import type { StoredPlan } from "../../storage/repos/plans-repo.ts";
@@ -9,6 +10,7 @@ import {
   documentFrame,
   formatEur,
   formatGrams,
+  formatList,
   formatNumber,
   type PdfBlock,
   type PdfColumn,
@@ -29,12 +31,14 @@ export type DietPdfData = {
   timezone: string;
 };
 
+type Meal = DietPlan["days"][number]["meals"][number];
+
 const DASH = "—";
 const kcal = (value: number) => formatNumber(value, 0);
 const grams = (value: number) => formatNumber(value, 1);
 const totalCells = (t: Totals) => [kcal(t.kcal), grams(t.proteinG), grams(t.carbsG), grams(t.fatG)];
 
-const MENU_COLUMNS: PdfColumn[] = [
+const DETAIL_COLUMNS: PdfColumn[] = [
   { header: "Comida", width: 14 },
   { header: "Alimento", width: 30 },
   { header: "Cantidad", width: 16, align: "right" },
@@ -102,7 +106,108 @@ function costBlocks(sections: ShoppingSection[], cost: { totalEur: number; unpri
   ];
 }
 
-/** The diet's PDF from its stored plan: weekly menu, daily totals and the shopping list with its cost. */
+/** Same key, same meal of the day, however each day writes it. */
+const mealKey = (name: string) => foodKey(name);
+
+/** The meals of the week in order, each once: a meal that only some days have goes after the one before it. */
+function mealNames(plan: DietPlan): string[] {
+  const names: string[] = [];
+  for (const { meals } of plan.days) {
+    let at = -1;
+    for (const { name } of meals) {
+      const found = names.findIndex((known) => mealKey(known) === mealKey(name));
+      if (found === -1) names.splice(at + 1, 0, name);
+      at = found === -1 ? at + 1 : found;
+    }
+  }
+  return names;
+}
+
+const nameOf = (foods: Map<string, Food>, ref: string) => foods.get(ref)?.name ?? `${ref} (desconocido)`;
+const amountOf = (food: Food | undefined, grams: number) =>
+  withUnits(formatGrams(grams), food === undefined ? null : approxUnits(grams, food.unitWeightG));
+
+function weekGrid(plan: DietPlan, foods: Map<string, Food>): PdfBlock {
+  return {
+    kind: "weekGrid",
+    columns: plan.days.map(({ day }) => capitalize(DAY_ES[day])),
+    rows: mealNames(plan).map((label) => ({
+      label,
+      cells: plan.days.map(({ meals }) =>
+        meals
+          .filter(({ name }) => mealKey(name) === mealKey(label))
+          .flatMap(({ items }) => items.map(({ food, grams }) => ({ name: nameOf(foods, food), detail: amountOf(foods.get(food), grams) }))),
+      ),
+    })),
+  };
+}
+
+/**
+ * How each meal is cooked, once however many days repeat it: the dietitian's steps, and the raw weight
+ * of what the plan weighs cooked. A meal with neither (yogurt with fruit) needs no card.
+ */
+function recipeBlocks(plan: DietPlan, foods: Map<string, Food>): PdfBlock[] {
+  const recipes = new Map<string, { meal: Meal; days: string[] }>();
+  for (const { day, meals } of plan.days) {
+    for (const meal of meals) {
+      if (meal.preparation === undefined && meal.items.every(({ food }) => (foods.get(food)?.rawFood ?? null) === null)) continue;
+      const key = JSON.stringify([mealKey(meal.name), meal.items.map(({ food, grams }) => [food, grams]), meal.preparation ?? null]);
+      const recipe = recipes.get(key) ?? { meal, days: [] };
+      if (!recipe.days.includes(DAY_ES[day])) recipe.days.push(DAY_ES[day]);
+      recipes.set(key, recipe);
+    }
+  }
+  const cards = [...recipes.values()].map(({ meal, days }): PdfBlock => ({
+    kind: "recipe",
+    title: meal.name,
+    when: days.length === plan.days.length ? "Todos los días" : capitalize(formatList(days)),
+    items: meal.items.map(({ food: ref, grams }) => {
+      const food = foods.get(ref);
+      const raw = food === undefined || food.rawFood === null ? "" : `, ${formatGrams(rawGrams(food, grams))} en crudo`;
+      return { label: nameOf(foods, ref), detail: `${amountOf(food, grams)}${raw}` };
+    }),
+    text: meal.preparation ?? null,
+  }));
+  const written = plan.days.some(({ meals }) => meals.some(({ preparation }) => preparation !== undefined));
+  return [
+    ...(written
+      ? []
+      : [
+          {
+            kind: "paragraph" as const,
+            style: "caution" as const,
+            text: "Esta dieta se guardó sin indicaciones de cocina. Pídele al dietista que las añada y te llegarán al activar la nueva versión.",
+          },
+        ]),
+    ...cards,
+  ];
+}
+
+const MACRO_NAMES = ["Proteínas", "Hidratos", "Grasas"];
+
+/** Where the energy of each day comes from, next to the target. */
+function macroBars(rows: { label: string; totals: Omit<Totals, "kcal">; strong?: boolean }[]): PdfBlock {
+  return {
+    kind: "shares",
+    title: "De dónde sale la energía de cada día",
+    series: MACRO_NAMES,
+    rows: rows.map(({ label, totals, strong }) => {
+      const shares = macroShares(totals);
+      const parts = shares === null ? [] : [shares.proteinPct, shares.carbsPct, shares.fatPct];
+      return {
+        label,
+        detail: parts.length === 0 ? DASH : parts.map((part) => `${formatNumber(part, 0)} %`).join(" · "),
+        parts,
+        ...(strong === true ? { strong } : {}),
+      };
+    }),
+  };
+}
+
+/**
+ * The diet's PDF from its stored plan, one thing per page: the targets, the week's menu, how it is
+ * cooked, the macros of each day, the values of each food and the shopping list with its cost.
+ */
 export function buildDietDocument(data: DietPdfData): PdfDocumentModel {
   const { plan: stored, foods, shopping, budgetEur, generatedAt, timezone } = data;
   const content = stored.content as StoredDietPlan;
@@ -110,32 +215,39 @@ export function buildDietDocument(data: DietPdfData): PdfDocumentModel {
   const frame = documentFrame("Dieta", stored.version, generatedAt, timezone);
   const totals = dailyTotals(plan, foods);
 
-  const menuIntro: PdfBlock[] = [];
+  const summary: PdfBlock[] = [];
   if (content.generic === true) {
-    menuIntro.push({
+    summary.push({
       kind: "paragraph",
       style: "caution",
       text: "Dieta genérica, de mantenimiento: se hizo antes de terminar la entrevista y no está ajustada a tu objetivo.",
     });
   }
+  summary.push({
+    kind: "stats",
+    items: [
+      { label: "Energía", value: kcal(targets.targetKcal), unit: "kcal", strong: true },
+      { label: "Proteínas", value: grams(targets.proteinG), unit: "g" },
+      { label: "Hidratos", value: grams(targets.carbsG), unit: "g" },
+      { label: "Grasas", value: grams(targets.fatG), unit: "g" },
+    ],
+  });
+
   const days = plan.days.map((day, i): PdfBlock => {
     const rows: PdfRow[] = day.meals.flatMap((meal) =>
       meal.items.map((item, j) => {
         const food = foods.get(item.food);
-        const name = food?.name ?? `${item.food} (desconocido)`;
         const values = food === undefined ? [DASH, DASH, DASH, DASH] : totalCells(itemTotals(food, item.grams));
-        const grams = withUnits(formatGrams(item.grams), food === undefined ? null : approxUnits(item.grams, food.unitWeightG));
-        return { cells: [j === 0 ? meal.name : "", name, grams, ...values] };
+        return { cells: [j === 0 ? meal.name : "", nameOf(foods, item.food), amountOf(food, item.grams), ...values] };
       }),
     );
-    const dayTotals = totals.days[i]!.totals;
-    rows.push({ cells: ["Total del día", "", "", ...totalCells(dayTotals)], style: "total" });
-    return { kind: "table", title: capitalize(DAY_ES[day.day]), columns: MENU_COLUMNS, rows };
+    rows.push({ cells: ["Total del día", "", "", ...totalCells(totals.days[i]!.totals)], style: "total" });
+    return { kind: "table", title: capitalize(DAY_ES[day.day]), columns: DETAIL_COLUMNS, rows };
   });
-  const notes: PdfBlock[] = plan.notes === undefined ? [] : [{ kind: "paragraph", text: plan.notes }];
 
   const totalsTable: PdfBlock = {
     kind: "table",
+    title: "Totales de cada día",
     columns: [
       { header: "Día", width: 28 },
       { header: "kcal", width: 18, align: "right" },
@@ -155,21 +267,40 @@ export function buildDietDocument(data: DietPdfData): PdfDocumentModel {
     totals.unknownFoods.length === 0
       ? []
       : [{ kind: "paragraph", style: "caution", text: `Sin datos de ${totals.unknownFoods.join(", ")}: los totales no los cuentan.` }];
+  const energy = macroBars([
+    ...totals.days.map((d) => ({ label: capitalize(DAY_ES[d.day]), totals: d.totals })),
+    { label: "Objetivo", totals: targets, strong: true },
+  ]);
+
+  const contents: PdfBlock = {
+    kind: "table",
+    columns: [
+      { header: "Parte", width: 30 },
+      { header: "Para qué te sirve", width: 70 },
+    ],
+    rows: [
+      { cells: ["Menú semanal", "Qué comes cada día, en una hoja para imprimir"] },
+      { cells: ["Preparación", "Cómo se cocina cada comida"] },
+      { cells: ["Macronutrientes", "Las calorías y los macros de cada día frente a tu objetivo"] },
+      { cells: ["Detalle por día", "Los valores de cada alimento, para consultarlos"] },
+      { cells: ["Lista de la compra", "Lo que necesitas para la semana y su coste aproximado"] },
+    ],
+  };
 
   const sections: PdfSection[] = [
-    { title: "Menú semanal", blocks: [...menuIntro, ...days, ...notes] },
-    { title: "Totales diarios", blocks: [totalsTable, ...unknown] },
-    { title: "Lista de la compra", newPage: true, blocks: shoppingBlocks(shopping, budgetEur) },
+    { title: "Tu objetivo diario", blocks: summary },
+    ...(plan.notes === undefined ? [] : [{ title: "Notas del dietista", blocks: [{ kind: "paragraph" as const, text: plan.notes }] }]),
+    { title: "En este PDF", blocks: [contents] },
+    { title: "Menú semanal", newPage: true, landscape: true, blocks: [weekGrid(plan, foods)] },
+    { title: "Preparación", subtitle: "Cómo se cocina cada comida", newPage: true, blocks: recipeBlocks(plan, foods) },
+    { title: "Macronutrientes", subtitle: "Cada día frente a tu objetivo", newPage: true, blocks: [energy, totalsTable, ...unknown] },
+    { title: "Detalle por día", subtitle: "Los valores de cada alimento, para consultarlos", newPage: true, blocks: days },
+    { title: "Lista de la compra", subtitle: "Para una semana", newPage: true, blocks: shoppingBlocks(shopping, budgetEur) },
   ];
   return {
     title: "Dieta",
     fileName: `dieta-v${stored.version}.pdf`,
-    meta: [
-      frame.version,
-      { label: "Fase", value: content.phase },
-      { label: "Objetivo diario", value: `${kcal(targets.targetKcal)} kcal` },
-      frame.generated,
-    ],
+    meta: [frame.version, { label: "Fase", value: content.phase }, frame.generated],
     sections,
     footer: frame.footer,
   };

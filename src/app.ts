@@ -254,6 +254,7 @@ export function createCoach(opts: {
     prices,
     profiles,
     injuries,
+    exercises,
     documents: new DocumentsRepo(db, userId),
     measurements,
     progress,
