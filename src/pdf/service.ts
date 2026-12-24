@@ -1,4 +1,5 @@
 import type { StoredDietPlan } from "../agents/dietitian/tools/index.ts";
+import type { StoredRoutinePlan } from "../agents/trainer/tools/index.ts";
 import { currentBody } from "../domain/body.ts";
 import { localIsoDate } from "../domain/dates.ts";
 import type { Criteria } from "../domain/criteria.ts";
@@ -7,6 +8,7 @@ import { planFoods, planShopping, type PlanShopping } from "../foods/shopping.ts
 import type { Logger } from "../logger.ts";
 import type { DocumentsRepo, DocumentTrigger } from "../storage/repos/documents-repo.ts";
 import type { FoodsRepo } from "../storage/repos/foods-repo.ts";
+import type { ExercisesRepo } from "../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../storage/repos/injuries-repo.ts";
 import type { PlansRepo, PlanType, StoredPlan } from "../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
@@ -23,6 +25,8 @@ export type PdfServiceDeps = {
   prices: PriceResolver;
   profiles: ProfileRepo;
   injuries: InjuriesRepo;
+  /** The catalog: which muscles each exercise of a routine works, for its drawing. */
+  exercises: ExercisesRepo;
   documents: DocumentsRepo;
   measurements: MeasurementsRepo;
   progress: ProgressSource;
@@ -77,8 +81,15 @@ export function createPdfService(deps: PdfServiceDeps): PdfService {
         timezone,
       };
     }
+    const names = (stored.content as StoredRoutinePlan).plan.days.flatMap((day) => day.exercises.map((e) => e.exercise));
     return {
       plan: stored,
+      exercises: new Map(
+        [...new Set(names)].flatMap((name) => {
+          const exercise = deps.exercises.byKey(name);
+          return exercise === null ? [] : [[name, exercise] as const];
+        }),
+      ),
       activeInjuries: deps.injuries.listActive().length > 0,
       defaultDurationWeeks: deps.criteria?.training?.routineDurationWeeks.default ?? null,
       generatedAt,

@@ -1,7 +1,7 @@
 import type { PlanShopping } from "../../src/foods/shopping.ts";
 import { buildShoppingList, DAYS, estimateCost, type DietPlan } from "../../src/domain/diet.ts";
 import type { Food } from "../../src/domain/foods.ts";
-import type { RoutinePlan } from "../../src/domain/training.ts";
+import type { Exercise, RoutinePlan } from "../../src/domain/training.ts";
 import type { StoredDietPlan } from "../../src/agents/dietitian/tools/index.ts";
 import type { StoredRoutinePlan } from "../../src/agents/trainer/tools/index.ts";
 import type { StoredPlan } from "../../src/storage/repos/plans-repo.ts";
@@ -96,6 +96,16 @@ export const ROUTINE: RoutinePlan = {
   progression: "Doble progresión: al llegar al tope del rango en todas las series, sube la carga.",
   notes: "Calienta 10 minutos antes de cada sesión.",
 };
+
+const exercise = (name: string, muscleGroup: Exercise["muscleGroup"], extra: Partial<Exercise> = {}): Exercise => ({ name, aliases: [], muscleGroup, secondaryGroups: [], patterns: [], ...extra });
+/** The catalog entries of ROUTINE's exercises. */
+export const EXERCISES = new Map(
+  [
+    exercise("Press banca", "chest", { secondaryGroups: ["triceps", "shoulders"], equipment: "barbell" }),
+    exercise("Press militar", "shoulders", { secondaryGroups: ["triceps"], equipment: "barbell" }),
+    exercise("Sentadilla", "quads", { secondaryGroups: ["glutes"], equipment: "barbell" }),
+  ].map((e) => [e.name, e]),
+);
 
 export const routineStoredPlan = (content: Partial<StoredRoutinePlan> = {}, plan: Partial<StoredPlan> = {}): StoredPlan => ({
   id: 20,

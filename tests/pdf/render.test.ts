@@ -3,14 +3,14 @@ import { DEFAULT_PDF_THEME } from "../../src/pdf/config.ts";
 import { PDF_HEALTH_NOTICE } from "../../src/pdf/document.ts";
 import { renderPdf } from "../../src/pdf/render.ts";
 import { compact, pdfPageTexts, pdfText } from "../helpers/pdf-text.ts";
-import { dietShopping, dietStoredPlan, FOODS, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
+import { DIET, dietShopping, dietStoredPlan, EXERCISES, FOODS, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
 
 const pdfStart = (pdf: Uint8Array) => Buffer.from(pdf.subarray(0, 5)).toString("latin1");
 
 const diet = () =>
   renderPdf("diet", { plan: dietStoredPlan(), foods: FOODS, shopping: dietShopping(), budgetEur: 60, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" });
 const routine = () =>
-  renderPdf("training", { plan: routineStoredPlan(), activeInjuries: true, defaultDurationWeeks: 6, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" });
+  renderPdf("training", { plan: routineStoredPlan(), exercises: EXERCISES, activeInjuries: true, defaultDurationWeeks: 6, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" });
 
 describe("renderPdf", () => {
   it("renders the diet as a valid PDF with its menu, the shopping list and its version and date", async () => {
@@ -27,9 +27,44 @@ describe("renderPdf", () => {
     expect(text).toContain(compact(PDF_HEALTH_NOTICE));
   });
 
-  it("puts the shopping list on a page of its own", async () => {
-    const pdf = Buffer.from(await diet()).toString("latin1");
-    expect(Number(/\/Type \/Pages[\s\S]*?\/Count (\d+)/.exec(pdf)?.[1])).toBeGreaterThanOrEqual(2);
+  it("gives each part of the diet its own page, in order", async () => {
+    const pages = pdfPageTexts(await diet()).map(compact);
+    const pageOf = (phrase: string) => pages.findIndex((page, i) => i > 0 && page.includes(compact(phrase)));
+    const parts = ["Menú semanal", "Preparación", "Macronutrientes", "Detalle por día", "Lista de la compra"].map(pageOf);
+    expect(parts[0]).toBe(1);
+    expect(new Set(parts).size).toBe(5);
+    expect(parts).toEqual([...parts].sort((a, b) => a - b));
+    expect(pages[1]).not.toContain("kcal");
+  });
+
+  it("lays the weekly menu on its side, and only that page", async () => {
+    const boxes = [...Buffer.from(await diet()).toString("latin1").matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => Number(m[1]) > Number(m[2]));
+    expect(boxes.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("does not lose any food of a menu too long for one page", async () => {
+    const meals = Array.from({ length: 8 }, (_, m) => ({
+      name: `Comida ${m + 1}`,
+      items: Array.from({ length: 15 }, (_, i) => ({ food: "own:3", grams: 100 + m * 15 + i })),
+    }));
+    const plan = dietStoredPlan({ plan: { days: DIET.days.map(({ day }) => ({ day, meals })) } });
+    const pdf = await renderPdf("diet", { plan, foods: FOODS, shopping: null, budgetEur: null, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" });
+    const pages = pdfPageTexts(pdf).map(compact);
+    const from = pages.findIndex((page, i) => i > 0 && page.includes(compact("Menú semanal")));
+    const menuPages = pages.slice(from, pages.findIndex((page, i) => i > from && page.includes(compact("Preparación"))));
+    const menu = menuPages.join("");
+    expect(menuPages.length).toBeGreaterThan(1);
+    for (let grams = 100; grams < 220; grams++) expect(menu.split(`${grams}g`).length - 1).toBe(7);
+    for (const page of menuPages) expect(page).toContain("Lunes");
+  }, 30_000);
+
+  it("gives each day of the routine its own page", async () => {
+    const pages = pdfPageTexts(await routine()).map(compact);
+    expect(pages).toHaveLength(5);
+    expect(pages[1]).toContain(compact("Press banca"));
+    expect(pages[2]).toContain(compact("Sentadilla"));
+    expect(pages[3]).toContain(compact("60 min"));
+    expect(pages[4]).toContain(compact("Progresión"));
   });
 
   it("renders the routine with its exercises, the asterisk and the caution note", async () => {
@@ -68,7 +103,7 @@ describe("renderPdf", () => {
     const content = plan.content as { plan: { notes?: string } };
     content.plan.notes = "Sin dolor 💪 ≥ nada";
     const text = pdfText(
-      await renderPdf("training", { plan, activeInjuries: false, defaultDurationWeeks: 6, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" }),
+      await renderPdf("training", { plan, exercises: EXERCISES, activeInjuries: false, defaultDurationWeeks: 6, generatedAt: GENERATED_AT, timezone: "Europe/Madrid" }),
     );
     expect(text).toContain("Sin dolor nada");
     expect(text).not.toMatch(/[^\n -ÿ€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/u);

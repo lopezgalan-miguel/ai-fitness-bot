@@ -265,6 +265,21 @@ export async function savePlan(
         "exclusions",
       );
     }
+    // The preparation is free text: it cannot bring back a food the user does not eat.
+    const cooked = proposed.days.flatMap(({ day, meals }) =>
+      meals
+        .filter(({ preparation = "" }) => isExcludedFood({ name: preparation.replace(/[^\p{L}\p{N}]+/gu, " "), aliases: [] }, exclusions))
+        .map((meal) => `${meal.name} (${day})`),
+    );
+    if (cooked.length > 0) {
+      return log(
+        {
+          ok: false,
+          error: `La preparación nombra algo que el usuario no come (${exclusions.join(", ")}): ${cooked.join(", ")}. Reescríbela sin nombrarlo.`,
+        },
+        "exclusions",
+      );
+    }
     const { plan, adjusted } = fitPlan(proposed, foods, targets, deps.criteria!.nutrition);
     const evaluation = evaluatePlan(plan, foods, targets, deps.criteria!.nutrition);
     const profile = deps.profiles.get();
@@ -731,7 +746,11 @@ export function createDietitianTools(deps: DietitianToolDeps, onDraftSaved: (pla
         "cada grupo de alimentos y el presupuesto; si algo no cumple, lo devuelve todo junto para que corrijas el menú.",
       inputSchema: z.object({
         plan: z.object({
-          days: z.array(z.object({ day: z.string(), meals: z.array(z.object({ name: z.string(), items: z.array(looseItem) })) })),
+          days: z.array(z.object({ day: z.string(), meals: z.array(z.object({
+              name: z.string(),
+              items: z.array(looseItem),
+              preparation: z.string().optional().describe("Cómo se cocina, en una a tres frases (máximo 300 caracteres), sin gramos ni kcal"),
+            })) })),
           notes: z.string().optional(),
         }),
         reason: z.string().describe("Motivo del plan o del cambio, en una frase"),

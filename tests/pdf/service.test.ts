@@ -8,6 +8,7 @@ import { createPdfService, type PdfServiceDeps } from "../../src/pdf/service.ts"
 import { openDatabase } from "../../src/storage/db.ts";
 import { DocumentsRepo } from "../../src/storage/repos/documents-repo.ts";
 import { FoodsRepo } from "../../src/storage/repos/foods-repo.ts";
+import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
@@ -16,7 +17,7 @@ import { BodyProgressSource } from "../../src/progress/body-source.ts";
 import { MeasurementsRepo } from "../../src/storage/repos/measurements-repo.ts";
 import { TEST_CRITERIA } from "../helpers/criteria.ts";
 import { compact, pdfText } from "../helpers/pdf-text.ts";
-import { dietStoredPlan, FOODS_SEED, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
+import { dietStoredPlan, EXERCISES, FOODS_SEED, GENERATED_AT, routineStoredPlan } from "./fixtures.ts";
 
 const USER_ID = 111111111;
 
@@ -30,6 +31,7 @@ function setup(extra: Partial<PdfServiceDeps> = {}) {
     foods,
     prices: createPriceResolver({ prices: new PricesRepo(db, USER_ID), saved: null, source: null }),
     profiles: new ProfileRepo(db, USER_ID),
+    exercises: new ExercisesRepo(db, USER_ID),
     injuries: new InjuriesRepo(db, USER_ID),
     documents: new DocumentsRepo(db, USER_ID),
     measurements: new MeasurementsRepo(db, USER_ID),
@@ -95,6 +97,14 @@ describe("createPdfService", () => {
     expect(file).toMatchObject({ name: "rutina-v1.pdf", type: "training" });
     expect(compact(pdfText(file.content))).toContain(compact("consulta a un profesional sanitario"));
     expect(deps.documents.list()[0]).toMatchObject({ type: "training", trigger: "activation" });
+  });
+
+  it("names the muscles of the routine's exercises from the catalog, also when the routine uses an alias", async () => {
+    const { deps, service, activate } = setup();
+    const [bench, ...rest] = [...EXERCISES.values()];
+    deps.exercises.upsertSeed([{ ...bench!, name: "Press de banca con barra", aliases: ["Press banca"] }, ...rest]);
+    const text = compact(pdfText((await service.forPlan(activate(routineStoredPlan()), "command")).content));
+    expect(text).toContain(compact("Pecho y hombros"));
   });
 
   it("lists the active plans, the diet first", () => {

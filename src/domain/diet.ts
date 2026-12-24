@@ -10,7 +10,22 @@ const itemSchema = z
     grams: z.number().positive().max(2000),
   })
   .strict();
-const mealSchema = z.object({ name: z.string().trim().min(1).max(40), items: z.array(itemSchema).min(1).max(15) }).strict();
+/** Grams or calories written in words: the code moves the grams afterwards, so a figure in a text would lie. */
+const WRITTEN_AMOUNT = /\d\s*(g|gr|grs|gramos?|kg|kilos?|kcal|calor[ií]as)(?![\p{L}])/iu;
+const preparationSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(300)
+  .refine((text) => !WRITTEN_AMOUNT.test(text), "La preparación no lleva gramos ni kcal: las cantidades ya salen de los alimentos");
+const mealSchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    items: z.array(itemSchema).min(1).max(15),
+    /** Optional: how to cook it, in words. Written by the dietitian; plans saved before it existed have none. */
+    preparation: preparationSchema.optional(),
+  })
+  .strict();
 const daySchema = z.object({ day: z.enum(DAYS), meals: z.array(mealSchema).min(1).max(8) }).strict();
 
 /** A weekly menu: seven days, each with its meals and foods in grams (as weighed: raw or cooked). */
@@ -39,6 +54,14 @@ export function itemTotals(food: Food, grams: number): Totals {
     carbsG: food.per100g.carbsG * f,
     fatG: food.per100g.fatG * f,
   };
+}
+
+/** Share of the energy that comes from each macro, in % (4, 4 and 9 kcal per gram); null without any. */
+export function macroShares(t: Pick<Totals, "proteinG" | "carbsG" | "fatG">): { proteinPct: number; carbsPct: number; fatPct: number } | null {
+  const energy = { protein: t.proteinG * 4, carbs: t.carbsG * 4, fat: t.fatG * 9 };
+  const total = energy.protein + energy.carbs + energy.fat;
+  if (total <= 0) return null;
+  return { proteinPct: (energy.protein / total) * 100, carbsPct: (energy.carbs / total) * 100, fatPct: (energy.fat / total) * 100 };
 }
 
 const pct = (actual: number, target: number) => ((actual - target) / target) * 100;

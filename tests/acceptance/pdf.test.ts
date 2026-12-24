@@ -149,7 +149,7 @@ describe("PDF through Telegram", () => {
     const { name, text } = uploadedPdf(telegram.calls.find((c) => c.method === "sendDocument")!);
     expect(name).toBe("rutina-v1.pdf");
     const [torso] = ROUTINE.days;
-    for (const phrase of ["Rutina, versión 1", `${torso!.name} (lunes)`, "Press banca4 × 6–8", "*Press militar", "Cuidado: Rango corto, sin bloquear arriba", "8 semanas"]) {
+    for (const phrase of ["Rutina, versión 1", `${torso!.name}`, "Lunes · 2 ejercicios", "Press banca", "4 × 6–8", "*Press militar", "Cuidado: Rango corto, sin bloquear arriba", "8 semanas"]) {
       expect(text).toContain(compact(phrase));
     }
   });
