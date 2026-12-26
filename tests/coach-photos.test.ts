@@ -8,8 +8,6 @@ import { createCoachHandler, type CoachDeps } from "../src/coach.ts";
 import type { Profile } from "../src/domain/profile.ts";
 import { createLogger } from "../src/logger.ts";
 import { openDatabase } from "../src/storage/db.ts";
-import { FoodsRepo } from "../src/storage/repos/foods-repo.ts";
-import { MealsRepo } from "../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
