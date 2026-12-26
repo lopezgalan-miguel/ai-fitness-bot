@@ -352,6 +352,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/exportar` | Envía un JSON con todos los datos |
 | `/gasto` | Llamadas al modelo y tokens de hoy, por agente |
 | `/informe` | Informes en PDF de comidas y de entrenos de lo que va de mes |
+| `/meta` (o `/goal`) | Enseña la meta, la fase activa y el objetivo de peso, y pregunta por la nueva; con texto detrás, el manager acuerda el cambio |
 | `/cuerpo` | Informe corporal en PDF con los últimos datos |
 
 ### Alta inicial
@@ -369,6 +370,7 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 2. `set_goal_phases` guarda las fases y marca la activa.
 3. Dietista y entrenador planifican siempre para la fase activa.
 4. El paso de fase lo propone el manager en un check-in y lo confirma el usuario; entonces se regeneran la dieta y la rutina.
+5. El usuario cambia de meta hablando o con `/meta`: el manager acuerda fases nuevas. Al guardarlas con otro objetivo final, otra fase activa u otro balance, el código retira el objetivo de peso anterior y hay que confirmar uno nuevo; con otro objetivo final, actualiza también el del perfil. La dieta y la rutina siguen activas hasta que se confirmen otras.
 
 ### Dieta
 

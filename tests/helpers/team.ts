@@ -15,6 +15,8 @@ import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
 import { DayMarksRepo } from "../../src/storage/repos/day-marks-repo.ts";
+import { GoalPhasesRepo } from "../../src/storage/repos/goal-phases-repo.ts";
+import { GoalsRepo } from "../../src/storage/repos/goals-repo.ts";
 import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
@@ -76,7 +78,7 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
   });
 }
 
-/** What the channel handler needs for photos and /hoy, for tests that never send a photo. */
+/** What the channel handler needs for photos, /hoy and /meta, for tests that never send a photo. */
 export function idlePhotoChannel(db: DatabaseSync, userId: number) {
   const unused = async (): Promise<never> => {
     throw new Error("Este test no envía fotos");
@@ -84,6 +86,8 @@ export function idlePhotoChannel(db: DatabaseSync, userId: number) {
   return {
     meals: new MealsRepo(db, userId),
     foods: new FoodsRepo(db, userId),
+    goals: new GoalsRepo(db, userId),
+    goalPhases: new GoalPhasesRepo(db, userId),
     photos: { analyze: unused },
     dietitian: { ask: unused },
   };

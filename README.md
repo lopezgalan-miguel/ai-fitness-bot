@@ -8,6 +8,8 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
 
+**Cambiar de meta**: `/meta` te enseña la actual y te pregunta por la nueva; también vale `/meta perder peso`, o `/goal`. El manager te propone las fases y nada cambia hasta que lo confirmas.
+
 **Informe de comidas y entrenos**, el día 1 de cada mes a las 9:00 o cuando quieras con `/informe`, en dos PDF: las calorías de cada día frente a las de la dieta que tenías activa, y los entrenos hechos frente a los previstos, con una estimación del gasto. A las 21:30 el bot te pregunta por las comidas o el entreno que falten por apuntar; si está todo, no escribe. Las dos cosas se cambian hablando: «hazlo semanal», «pregúntame a las 21:00», «no me lo envíes».
 
 En la fase 7 llegó la proactividad: el bot también escribe por iniciativa propia, en hora de Madrid.

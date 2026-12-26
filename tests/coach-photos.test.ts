@@ -15,7 +15,7 @@ import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
-import { pdfService, proactiveStores } from "./helpers/team.ts";
+import { pdfService, idlePhotoChannel, proactiveStores } from "./helpers/team.ts";
 
 const USER_ID = 111111111;
 const NOW = new Date("2026-01-15T12:00:00Z");
@@ -62,6 +62,7 @@ beforeEach(() => {
   const agent: Agent = { runTurn: async (t) => (turns.push(t), { text: "Respuesta del manager", speaker: "manager" }) };
   deps = {
     agent,
+    ...idlePhotoChannel(db, USER_ID),
     ...proactiveStores(db, USER_ID),
     settings,
     profiles,
@@ -70,8 +71,6 @@ beforeEach(() => {
     plans: new PlansRepo(db, USER_ID),
     workouts: new WorkoutsRepo(db, USER_ID),
     pdfs: pdfService(db, USER_ID),
-    meals: new MealsRepo(db, USER_ID),
-    foods: new FoodsRepo(db, USER_ID),
     photos: {
       analyze: async (input) => {
         analyzed.push(input);
