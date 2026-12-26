@@ -40,6 +40,25 @@ En la fase 3 llegaron dos especialistas más:
 
 Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rutina genérica. Un plan solo se activa cuando lo confirmas. El diseño completo está en [`SPEC.md`](SPEC.md).
 
+## Comandos
+
+Todo se puede pedir hablando; los comandos son atajos.
+
+| Comando | Qué hace |
+| --- | --- |
+| `/start` | Abre el formulario del perfil, si aún no está completo. |
+| `/meta` (o `/goal`) | Enseña tu meta y te pregunta por la nueva. También admite texto: `/meta perder peso`. |
+| `/hoy` | Las comidas confirmadas de hoy, su total, lo que te queda y el entreno del día. |
+| `/entreno` | La sesión que toca hoy. |
+| `/pdf` | Reenvía los PDF de la dieta y la rutina activas. |
+| `/informe` | Los informes de comidas y entrenos de lo que va de mes, en PDF. El día 1, los del mes anterior. |
+| `/cuerpo` | El informe de composición corporal, en PDF. |
+| `/checkin` | Empieza el check-in semanal cuando quieras. |
+| `/recordatorios` | Lista tus recordatorios. |
+| `/pausa` | Pausa todos los avisos, también el check-in; otra vez, los reactiva. |
+| `/gasto` | Lo que llevas usado del límite diario de llamadas al modelo. |
+| `/exportar` | Todos tus datos en un archivo JSON. |
+
 ## Qué hará
 
 - Crear y ajustar una dieta y una rutina según los objetivos del usuario.
