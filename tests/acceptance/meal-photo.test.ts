@@ -43,6 +43,7 @@ describe("meal photo flow through Telegram", () => {
       // The photo: look the food up and leave the meal pending.
       toolCallResult("lookup_food", { name: "Mezcla de prueba" }),
       toolCallResult("log_meal", {
+        mealType: "lunch",
         description: "Cuenco de mezcla",
         items: [{ food: "own:1", grams: 200 }],
         origin: "photo",
@@ -51,6 +52,7 @@ describe("meal photo flow through Telegram", () => {
       textResult("Cuenco de mezcla, unos 200 g: 432 kcal. ¿Lo registro o lo corrijo?"),
       // The correction, asked by the manager: the same pending meal, now 150 g.
       toolCallResult("log_meal", {
+        mealType: "lunch",
         mealId: 1,
         description: "Cuenco de mezcla",
         items: [{ food: "own:1", grams: 150, origin: "user" }],
@@ -130,7 +132,7 @@ describe("meal photo flow through Telegram", () => {
     const visionPrompt = JSON.stringify(visionModel.doGenerateCalls[0]?.prompt);
     expect(visionPrompt).toContain('"type":"file"');
     expect(JSON.stringify(dietitianModel.doGenerateCalls[0]?.prompt)).toContain("Mezcla de prueba (test mix): 200 g");
-    expect(deps.meals.latestPending()).toMatchObject({ id: 1, totals: { kcal: 432.4 } });
+    expect(deps.meals.listPending()[0]).toMatchObject({ id: 1, totals: { kcal: 432.4 } });
     expect(deps.meals.listConfirmed("2026-01-15", "2026-01-15", "Europe/Madrid")).toEqual([]);
 
     // 2. The correction, in the next message: the manager sees the pending meal and has it corrected.
@@ -139,12 +141,12 @@ describe("meal photo flow through Telegram", () => {
     expect(JSON.stringify(managerModel.doGenerateCalls[0]?.prompt)).toContain("Comida pendiente de confirmar: id 1");
     // The photo turn is in the manager's history, so it knows what "eran 150 g" refers to.
     expect(JSON.stringify(managerModel.doGenerateCalls[0]?.prompt)).toContain("432 kcal. ¿Lo registro o lo corrijo?");
-    expect(deps.meals.latestPending()).toMatchObject({ id: 1, totals: { kcal: 324.3 } });
+    expect(deps.meals.listPending()[0]).toMatchObject({ id: 1, totals: { kcal: 324.3 } });
 
     // 3. The yes: confirmed and counted.
     clock = new Date("2026-01-15T12:03:00Z");
     await channel.bot.handleUpdate(messageUpdate({ text: "Sí" }));
-    expect(deps.meals.latestPending()).toBeNull();
+    expect(deps.meals.listPending()).toEqual([]);
     expect(deps.meals.listConfirmed("2026-01-15", "2026-01-15", "Europe/Madrid")).toHaveLength(1);
 
     // 4. /hoy adds it up without the model: 150 g of the mix is 324.3 kcal, 18.3 P, 42.5 C (42.45), 9 G.
@@ -155,7 +157,7 @@ describe("meal photo flow through Telegram", () => {
       "🥗 Dietista\nCorregido: 150 g, 324 kcal. ¿Lo registro?",
       "🧭 Manager\nRegistrada. Llevas 324 kcal hoy.",
     ]);
-    expect(replies[3]).toContain("- 13:00 Cuenco de mezcla: 324 kcal");
+    expect(replies[3]).toContain("- 13:00 Comida: Cuenco de mezcla, 324 kcal");
     expect(replies[3]).toContain("Te quedan 1838 kcal, 104 g de proteínas, 240 g de hidratos y 51 g de grasas.");
     expect(managerModel.doGenerateCalls).toHaveLength(4);
   });

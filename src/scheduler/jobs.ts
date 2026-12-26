@@ -4,10 +4,11 @@ import type { StoredDietPlan } from "../agents/dietitian/tools/index.ts";
 import type { Speaker } from "../agents/shared/speakers.ts";
 import { mealAverages, plannedSessions, weekRange, type CheckinWeek } from "../domain/checkin.ts";
 import { localIsoDate } from "../domain/dates.ts";
+import { mealLabel } from "../domain/meals.ts";
 import { DAY_ES } from "../domain/profile-form.ts";
 import { weekdayOf } from "../domain/schedule.ts";
 import { sessionForToday, trainedDays } from "../domain/training.ts";
-import type { MealsRepo } from "../storage/repos/meals-repo.ts";
+import type { MealsRepo, StoredMeal } from "../storage/repos/meals-repo.ts";
 import type { PlansRepo } from "../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
 import type { Reminder, ReminderType } from "../storage/repos/reminders-repo.ts";
@@ -54,9 +55,12 @@ function logReminder(deps: JobDeps, now: Date): string | null {
   const missing: string[] = [];
   const session = pendingSession(deps, date);
   if (session?.why === "weekday") missing.push(`- El entreno de hoy (${session.day.name}). Si lo has hecho, cuéntame qué tal.`);
-  const meal = deps.meals.latestPending();
-  if (meal !== null) missing.push(`- Confirmar esta comida: ${meal.description} (${Math.round(meal.totals.kcal)} kcal). ¿La registro?`);
-  else if (deps.meals.listConfirmed(date, date, deps.timezone).length === 0) missing.push("- Las comidas de hoy: no hay ninguna registrada.");
+  const dayOf = (meal: StoredMeal) => localIsoDate(new Date(meal.eatenAt), deps.timezone);
+  const pending = deps.meals.listPending();
+  for (const meal of pending) {
+    missing.push(`- Confirmar ${mealLabel(meal.type, dayOf(meal), date)}: ${meal.description} (${Math.round(meal.totals.kcal)} kcal). ¿La registro?`);
+  }
+  if (!pending.some((meal) => dayOf(meal) === date) && deps.meals.listConfirmed(date, date, deps.timezone).length === 0) missing.push("- Las comidas de hoy: no hay ninguna registrada.");
   return missing.length === 0 ? null : `Te queda por apuntar:\n${missing.join("\n")}`;
 }
 

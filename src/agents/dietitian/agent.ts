@@ -8,6 +8,7 @@ import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { evolutionLines, fullHistory } from "../../progress/evolution.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import { mealSection } from "../shared/meals-section.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources } from "../shared/web-search.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
 
@@ -108,6 +109,7 @@ export function createDietitian(deps: DietitianDeps) {
           phaseSection(deps.goalPhases.get()),
           goalSection(deps.goals.listCurrent(), deps.profiles.get(), localIsoDate(deps.now(), deps.timezone)),
           dietSection(deps.plans),
+          mealSection(deps.meals, { timezone: deps.timezone, now: deps.now() }),
           ...(evolution.length === 0 ? [] : [{ title: "Evolución corporal", body: evolution.join("\n") }]),
         ],
         now: deps.now(),

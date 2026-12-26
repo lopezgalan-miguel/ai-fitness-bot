@@ -96,6 +96,7 @@ describe("createTools", () => {
       "confirm_goal",
       "confirm_injury_restrictions",
       "confirm_meal",
+      "delete_meal",
       "delete_reminder",
       "get_goal_phases",
       "get_goals",

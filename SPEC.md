@@ -172,7 +172,7 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | `exercises` | Catálogo: nombre canónico, alias, grupo muscular principal, grupos secundarios, patrones de movimiento y origen (`seed` o `user`) | Evita duplicados por escribir el mismo ejercicio de formas distintas: ni un nombre ni un alias se repiten |
 | `workout_sessions` | Fecha local (Europe/Madrid), día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
 | `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg (vacía si es con el peso corporal), RIR opcional | Una fila por serie |
-| `meals` | Fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada | Solo cuentan en los totales las confirmadas |
+| `meals` | Tipo (desayuno, almuerzo, comida, merienda, cena o extra; vacío en las anteriores a los tipos), fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada, la registrada a la que corrige y cuándo se preguntó si borrarla | Solo cuentan en los totales las confirmadas |
 | `checkins` | Fecha, estado (`asked`, `answered`, `done`, `skipped`), cifras de la semana, respuestas, evaluación del objetivo de peso, resumen, ajustes propuestos y borradores hechos con él | Uno automático por semana; `/checkin` puede añadir otro. Un ajuste de plan está aceptado si su borrador se activó |
 | `model_usage` | Llamadas, fallos y tokens por día y agente | De aquí sale el tope diario, que sobrevive a un reinicio |
 | `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`), expresión cron, texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
@@ -210,6 +210,7 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `get_active_plan` | Devuelve el plan activo de un tipo | No |
 | `ask_dietitian`, `ask_trainer`, `ask_physio` | El manager delega una petición en un especialista y recibe su respuesta | Según el especialista |
 | `confirm_injury_restrictions` | Confirma las restricciones de una lesión que el usuario vio en un mensaje anterior | Sí, con confirmación |
+| `delete_meal` | El manager descarta una comida pendiente o borra una registrada, tras preguntar al usuario en un mensaje anterior | Sí, con confirmación |
 | `find_exercise`, `add_exercise` | Busca un ejercicio en el catálogo por nombre o alias, y añade uno nuevo | Sí |
 | `log_workout` | Guarda una sesión con sus series y el día de la rutina, la compara con la anterior de cada ejercicio, sugiere la carga de la siguiente y avisa si un ejercicio choca con una lesión activa | Sí |
 | `log_activity` | Guarda una sesión de otra modalidad: tipo, duración, intensidad, día de la rutina y patrones de movimiento; avisa si choca con una lesión activa | Sí |
@@ -219,7 +220,7 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `estimate_loads` | El máximo estimado de un ejercicio y la carga para un porcentaje o unas repeticiones | No |
 | `get_workout_history`, `get_exercise_progress` | Consulta sesiones, con totales calculados por código (series y volumen de cada sesión; series por grupo muscular y número de sesiones y de actividades del periodo), y la evolución de un ejercicio | No |
 | `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza. No es una herramienta de ningún agente: la llama el código al recibir una foto, antes de pasar la estimación al dietista | No |
-| `log_meal`, `get_meals` | Guarda una comida pendiente de confirmar (o corrige la pendiente) con sus totales calculados por código, y consulta comidas con totales por día o rango | Sí |
+| `log_meal`, `get_meals` | Guarda una comida pendiente de confirmar, con su tipo y su día, o corrige una pendiente o registrada, con sus totales calculados por código, y consulta comidas con totales por día o rango | Sí |
 | `confirm_meal` | El manager confirma la comida pendiente que el usuario vio en un mensaje anterior | Sí, con confirmación |
 | `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden. La tienen el dietista, el entrenador y, con límites, el fisioterapeuta (ver «Búsqueda web») | No |
 | `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
@@ -443,6 +444,14 @@ El entrenador diseña la rutina teniendo ya en cuenta cada lesión activa (zona,
 
 6. Un entreno contado en varios mensajes el mismo día cuenta como uno, también en el check-in, y se compara con el de un día anterior.
 7. Una corrección cambia el registro que ya existe; no crea otro.
+
+### Registro de comidas
+
+1. Cada comida tiene un tipo (desayuno, almuerzo, comida, merienda, cena o extra) y un día; sin día, es de hoy. Las comidas de la dieta no son un máximo ni un mínimo: se registran todas las que se hagan, con las extra que haya.
+2. `log_meal` sin `mealId` apunta una comida nueva. Con `mealId` corrige esa, y el código rechaza la llamada si no coinciden el tipo y el día, salvo que el usuario haya pedido cambiarlos (`changeSlot`). Así, un desayuno de hoy no ocupa el sitio de una comida pendiente de ayer.
+3. Corregir una comida registrada crea una copia pendiente. La original cuenta hasta que el usuario confirma la copia, que entonces la sustituye.
+4. `delete_meal` descarta una pendiente en el momento. Una registrada solo se borra si se preguntó al usuario en un mensaje anterior, de menos de 24 horas.
+5. El manager y el dietista ven todas las comidas pendientes y las registradas de los tres últimos días, con su id, su tipo y su día. El código escribe el día en palabras («Desayuno de hoy, sábado 26»).
 
 ### Comida por foto
 

@@ -1,5 +1,40 @@
 import type { Targets, Totals } from "./diet.ts";
 import type { FoodRef, Per100g } from "./foods.ts";
+import { shiftDate } from "./schedule.ts";
+
+/** Which meal of the day it is. "extra" is any other: a day can have as many as the user eats, whatever the diet says. */
+export const MEAL_TYPES = ["breakfast", "mid_morning", "lunch", "snack", "dinner", "extra"] as const;
+export type MealType = (typeof MEAL_TYPES)[number];
+
+export const MEAL_TYPE_NAME: Record<MealType, string> = {
+  breakfast: "Desayuno",
+  mid_morning: "Almuerzo",
+  lunch: "Comida",
+  snack: "Merienda",
+  dinner: "Cena",
+  extra: "Comida extra",
+};
+
+/** Where a meal of an earlier day goes when the user does not say the time: only its order in the day depends on it. */
+export const USUAL_TIME: Record<MealType, string> = {
+  breakfast: "08:30",
+  mid_morning: "11:00",
+  lunch: "14:30",
+  snack: "18:00",
+  dinner: "21:00",
+  extra: "12:00",
+};
+
+/** The meal and its day in words, as in "Desayuno de hoy, sábado 26". Null type: logged before the types existed. */
+export function mealLabel(type: MealType | null, date: string, today: string): string {
+  const name = type === null ? "Comida sin tipo" : MEAL_TYPE_NAME[type];
+  const at = new Date(`${date}T00:00:00Z`);
+  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("es-ES", { timeZone: "UTC", ...options }).format(at);
+  const day = `${part({ weekday: "long" })} ${at.getUTCDate()}`;
+  if (date === today) return `${name} de hoy, ${day}`;
+  if (date === shiftDate(today, -1)) return `${name} de ayer, ${day}`;
+  return `${name} del ${day} de ${part({ month: "long" })}`;
+}
 
 /** How a meal reached the bot: estimated from a photo, or described in words. */
 export type MealOrigin = "photo" | "text";
