@@ -14,6 +14,7 @@ import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
+import { DayMarksRepo } from "../../src/storage/repos/day-marks-repo.ts";
 import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
@@ -29,6 +30,7 @@ export function proactiveStores(db: DatabaseSync, userId: number) {
     progress: new BodyProgressSource(measurements),
     reminders: new RemindersRepo(db, userId),
     settings: new SettingsRepo(db, userId),
+    marks: new DayMarksRepo(db, userId),
     spend: { beginTurn: () => {}, report: () => "" },
     exportData: () => "{}",
   };
@@ -62,6 +64,10 @@ export function pdfService(db: DatabaseSync, userId: number, extra: Partial<PdfS
     documents: new DocumentsRepo(db, userId),
     measurements: new MeasurementsRepo(db, userId),
     progress: new BodyProgressSource(new MeasurementsRepo(db, userId)),
+    meals: new MealsRepo(db, userId),
+    workouts: new WorkoutsRepo(db, userId),
+    marks: new DayMarksRepo(db, userId),
+    settings: new SettingsRepo(db, userId),
     criteria: null,
     theme: DEFAULT_PDF_THEME,
     timezone: "Europe/Madrid",

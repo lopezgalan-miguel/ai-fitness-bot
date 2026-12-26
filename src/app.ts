@@ -36,6 +36,7 @@ import { CheckinsRepo } from "./storage/repos/checkins-repo.ts";
 import { RemindersRepo } from "./storage/repos/reminders-repo.ts";
 import { DocumentsRepo } from "./storage/repos/documents-repo.ts";
 import { openDatabase } from "./storage/db.ts";
+import { DayMarksRepo } from "./storage/repos/day-marks-repo.ts";
 import { ExercisesRepo } from "./storage/repos/exercises-repo.ts";
 import { FoodPricesRepo } from "./storage/repos/food-prices-repo.ts";
 import { FoodsRepo } from "./storage/repos/foods-repo.ts";
@@ -220,7 +221,8 @@ export function createCoach(opts: {
   const messages = new MessageRepo(db, userId);
   const settings = new SettingsRepo(db, userId);
   const reminders = new RemindersRepo(db, userId);
-  reminders.ensureCheckin();
+  reminders.ensureDefaults();
+  const marks = new DayMarksRepo(db, userId);
   const agent = createAgent({
     model: metered("manager"),
     profiles,
@@ -235,6 +237,7 @@ export function createCoach(opts: {
     reminders,
     settings,
     checkins,
+    marks,
     progress,
     measurements,
     dietitian,
@@ -258,6 +261,10 @@ export function createCoach(opts: {
     documents: new DocumentsRepo(db, userId),
     measurements,
     progress,
+    meals,
+    workouts,
+    marks,
+    settings,
     criteria,
     theme: reportPdfConfig(loadPdfConfig(configFile("pdf.json")), logger),
     timezone: config.timezone,
@@ -273,6 +280,7 @@ export function createCoach(opts: {
     reminders,
     agent,
     settings,
+    marks,
     profiles,
     formUrl,
     messages,
@@ -289,7 +297,7 @@ export function createCoach(opts: {
   });
   const { timezone, backupDir } = config;
   const scheduler = (send: SchedulerDeps["send"]): Scheduler => {
-    const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, queue, send, timezone, logger });
+    const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, marks, reports: (range) => pdfs.periodReports(range), queue, send, timezone, logger });
     if (backupDir === null) return own;
     const nightly = createNightly({
       backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile(".") }, date),

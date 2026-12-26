@@ -31,8 +31,11 @@ import { todayMeals } from "./agents/dietitian/today.ts";
 import type { DietitianAnswer } from "./agents/dietitian/agent.ts";
 import type { PhotoAnalysis, PhotoInput } from "./agents/dietitian/vision.ts";
 import type { FoodsRepo } from "./storage/repos/foods-repo.ts";
+import type { DayMarksRepo } from "./storage/repos/day-marks-repo.ts";
 import type { MealsRepo } from "./storage/repos/meals-repo.ts";
-import type { PdfService } from "./pdf/service.ts";
+import type { DateRange } from "./domain/checkin.ts";
+import { monthToDate } from "./domain/period-report.ts";
+import type { PdfService, PeriodReports } from "./pdf/service.ts";
 import type { DocumentTrigger } from "./storage/repos/documents-repo.ts";
 import type { PlanType, StoredPlan } from "./storage/repos/plans-repo.ts";
 
@@ -64,7 +67,8 @@ const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
 const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
 
 const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
-const BODY_COMMAND = /^\/informe(@\w+)?(\s|$)/;
+const REPORT_COMMAND = /^\/informe(@\w+)?(\s|$)/;
+const BODY_COMMAND = /^\/cuerpo(@\w+)?(\s|$)/;
 const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
@@ -74,7 +78,9 @@ const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
 export const PDF_FAILED_NOTE =
   "No he podido preparar el PDF del plan, pero el plan sí está activo. Pídemelo más tarde con /pdf.";
 /** After a turn that was going to send the body report and could not prepare it. */
-export const BODY_FAILED_NOTE = "No he podido preparar el PDF de tu informe corporal. Pídemelo más tarde con /informe.";
+export const BODY_FAILED_NOTE = "No he podido preparar el PDF de tu informe corporal. Pídemelo más tarde con /cuerpo.";
+/** The same, for the report of meals and training. */
+export const REPORT_FAILED_NOTE = "No he podido preparar tu informe de comidas y entrenos; inténtalo de nuevo en un rato con /informe.";
 export const NO_ACTIVE_PLANS_REPLY =
   "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
 const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
@@ -83,6 +89,7 @@ export type CoachDeps = {
   agent: Agent;
   settings: SettingsRepo;
   profiles: ProfileRepo;
+  marks: DayMarksRepo;
   /** HTTPS page of the profile form (Telegram Mini App); without it only the .txt is offered. */
   formUrl: string | null;
   /** /entreno: today's session of the active routine, by code, stored in the history for the manager. */
@@ -185,7 +192,14 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     const { documents, failed } = await plansPdfs((reply.activatedPlanIds ?? []).map((id) => ({ id })), "activation");
     const body = reply.bodyReport === true ? await bodyReport() : null;
     if (body !== null && body !== "failed") documents.push(body);
-    const note = (failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`) + (body === "failed" ? `\n\n${BODY_FAILED_NOTE}` : "");
+    // The figures are the code's, so they go in the history for the manager to know them.
+    const period = reply.periodReport === undefined ? null : await periodReports(reply.periodReport);
+    const summary = reply.periodReport === undefined ? "" : (period?.text ?? REPORT_FAILED_NOTE);
+    if (summary !== "") deps.messages.append([{ role: "assistant", message: { role: "assistant", content: summary } }]);
+    documents.push(...(period?.documents ?? []));
+    const note =
+      (summary === "" ? "" : `\n\n${summary}`) +
+      (failed.length === 0 ? "" : `\n\n${PDF_FAILED_NOTE}`) + (body === "failed" ? `\n\n${BODY_FAILED_NOTE}` : "");
     return {
       text: prefix + formatReply(reply.speaker, reply.text) + note,
       ...(documents.length === 0 ? {} : { documents }),
@@ -203,7 +217,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
   }
 
-  /** /informe without the model. */
+  /** /cuerpo without the model. */
   async function bodyCommand(prefix: string): Promise<OutgoingMessage> {
     const paused = deps.settings.get(BODY_PAUSE_SETTING) !== null;
     const report = paused ? null : await bodyReport();
@@ -214,10 +228,32 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         : report === "failed"
           ? "No he podido preparar tu informe corporal; inténtalo de nuevo en un rato."
           : "Aquí tienes tu informe corporal. Para actualizarlo, dime tu cintura, tu cadera y tu peso.";
-    remember("/informe", text);
+    remember("/cuerpo", text);
     return {
       text: prefix + formatReply("manager", text),
       ...(report === null || report === "failed" ? {} : { documents: [report] }),
+      ...keyboardAfterTurn(false),
+    };
+  }
+
+  /** The meals and the training of some days. null: logged, never fatal to the reply. */
+  async function periodReports(range: DateRange): Promise<PeriodReports | null> {
+    try {
+      return await deps.pdfs.periodReports(range);
+    } catch (error) {
+      logger.error("pdf_failed", { trigger: "period", error: error instanceof Error ? error.name : typeof error, detail: error instanceof Error ? error.message : undefined });
+      return null;
+    }
+  }
+
+  /** /informe without the model: the month so far. */
+  async function reportCommand(prefix: string): Promise<OutgoingMessage> {
+    const report = await periodReports(monthToDate(localIsoDate(now(), deps.timezone)));
+    const text = report?.text ?? REPORT_FAILED_NOTE;
+    remember("/informe", text);
+    return {
+      text: prefix + formatReply("manager", text),
+      ...(report === null || report.documents.length === 0 ? {} : { documents: report.documents }),
       ...keyboardAfterTurn(false),
     };
   }
@@ -477,6 +513,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
+      if (REPORT_COMMAND.test(text)) return reportCommand(prefix);
       if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
       if (TODAY_COMMAND.test(text)) return today(prefix);
       if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);

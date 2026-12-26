@@ -1,22 +1,28 @@
 import { todayWorkout } from "../agents/trainer/today.ts";
 import { routineProgress, type StoredRoutinePlan } from "../agents/trainer/tools/index.ts";
 import type { StoredDietPlan } from "../agents/dietitian/tools/index.ts";
+import type { OutgoingDocument } from "../channels/channel.ts";
 import type { Speaker } from "../agents/shared/speakers.ts";
 import { mealAverages, plannedSessions, weekRange, type CheckinWeek } from "../domain/checkin.ts";
 import { localIsoDate } from "../domain/dates.ts";
-import { mealLabel } from "../domain/meals.ts";
+import { mealLabel, type MealType } from "../domain/meals.ts";
 import { DAY_ES } from "../domain/profile-form.ts";
-import { weekdayOf } from "../domain/schedule.ts";
+import { datesOf } from "../domain/period-report.ts";
+import { missingProfileFields } from "../domain/profile.ts";
+import { instantOf, lastDue, shiftDate, weekdayOf, type Schedule } from "../domain/schedule.ts";
+import { BODY_PAUSE_SETTING } from "../progress/record.ts";
 import { sessionForToday, trainedDays } from "../domain/training.ts";
+import type { DayMarksRepo } from "../storage/repos/day-marks-repo.ts";
 import type { MealsRepo, StoredMeal } from "../storage/repos/meals-repo.ts";
 import type { PlansRepo } from "../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
 import type { Reminder, ReminderType } from "../storage/repos/reminders-repo.ts";
+import type { SettingsRepo } from "../storage/repos/settings-repo.ts";
 import type { WorkoutsRepo } from "../storage/repos/workouts-repo.ts";
 
-export type JobDeps = { plans: PlansRepo; workouts: WorkoutsRepo; meals: MealsRepo; profiles: ProfileRepo; timezone: string };
+export type JobDeps = { plans: PlansRepo; workouts: WorkoutsRepo; meals: MealsRepo; profiles: ProfileRepo; marks: DayMarksRepo; settings: SettingsRepo; timezone: string };
 /** `checkin`: the message opens a check-in of that date, once sent. */
-export type ProactiveMessage = { speaker: Speaker; text: string; checkin?: NewCheckin };
+export type ProactiveMessage = { speaker: Speaker; text: string; checkin?: NewCheckin; documents?: OutgoingDocument[] };
 export type NewCheckin = { date: string; week: CheckinWeek };
 
 /** What each reminder is called, for the user and for the manager's history. */
@@ -25,6 +31,7 @@ export const REMINDER_NAMES: Record<ReminderType, string> = {
   meal: "recordatorio de comida",
   log: "recordatorio de registro pendiente",
   checkin: "check-in semanal",
+  report: "informe de comidas y entrenos",
 };
 
 export const MEAL_REMINDER = "Es hora de comer. Cuando termines, cuéntame qué has comido o mándame una foto y lo registro.";
@@ -50,18 +57,67 @@ function workoutReminder(deps: JobDeps, { schedule }: Reminder, now: Date): stri
   return todayWorkout({ plans: deps.plans, workouts: deps.workouts, timezone: deps.timezone, now });
 }
 
-function logReminder(deps: JobDeps, now: Date): string | null {
-  const date = localIsoDate(now, deps.timezone);
+/** The meals almost everyone has: the ones to miss in a day that has others. */
+const MAIN_MEALS: readonly (readonly [MealType, string])[] = [["breakfast", "el desayuno"], ["lunch", "la comida"], ["dinner", "la cena"]];
+const MAX_DATES = 10;
+const list = new Intl.ListFormat("es-ES", { type: "conjunction" });
+const dates = (days: string[]) =>
+  list.format(days.length <= MAX_DATES ? days.map(dayName) : [...days.slice(0, MAX_DATES).map(dayName), `${days.length - MAX_DATES} días más`]);
+
+/** Whether a day was for training: by the routine or, if it has no weekdays, by the profile. */
+function isTrainingDay(deps: JobDeps, date: string): boolean {
+  const days = (deps.plans.getActive("training")?.content as StoredRoutinePlan | undefined)?.plan.days ?? [];
+  const weekday = weekdayOf(date);
+  if (days.some((day) => day.weekday !== undefined)) return days.some((day) => day.weekday === weekday);
+  return (deps.profiles.get()?.trainingDays ?? []).includes(weekday);
+}
+
+/** The days a question covers: today or, when it comes once a week or a month, those since the one before. */
+function askedDays(schedule: Schedule, today: string, timezone: string): string[] {
+  if (schedule.monthDay === undefined && schedule.days.length > 1) return [today];
+  const previous = lastDue(schedule, new Date(instantOf(today, "00:00", timezone).getTime() - 1), timezone);
+  return previous === null ? [today] : datesOf({ from: shiftDate(localIsoDate(previous, timezone), 1), to: today });
+}
+
+/** What is still to be logged, or null. Never about meals while the user's health has the tracking paused. */
+function logReminder(deps: JobDeps, { schedule }: Reminder, now: Date): string | null {
+  if (missingProfileFields(deps.profiles.get()).length > 0) return null;
+  const today = localIsoDate(now, deps.timezone);
+  const days = askedDays(schedule, today, deps.timezone);
+  const from = days[0] as string;
   const missing: string[] = [];
-  const session = pendingSession(deps, date);
-  if (session?.why === "weekday") missing.push(`- El entreno de hoy (${session.day.name}). Si lo has hecho, cuéntame qué tal.`);
+
+  const rested = deps.marks.dates("no_training", from, today);
+  const untrained = days.filter((date) => isTrainingDay(deps, date) && !rested.has(date) && !trainedOn(deps, date));
+  if (days.length > 1) {
+    if (untrained.length > 0) missing.push(`- Entreno: sin apuntar ${dates(untrained)}. Cuéntame qué hiciste, o dime si no entrenaste.`);
+  } else if (untrained.length > 0) {
+    const name = pendingSession(deps, today)?.day.name;
+    missing.push(`- El entreno de hoy${name === undefined ? "" : ` (${name})`}. Cuéntame qué tal, o dime si no has entrenado.`);
+  }
+
+  if (deps.settings.get(BODY_PAUSE_SETTING) === null) missing.push(...missingMeals(deps, days, today));
+  return missing.length === 0 ? null : `Te queda por apuntar:\n${missing.join("\n")}`;
+}
+
+function missingMeals(deps: JobDeps, days: string[], today: string): string[] {
+  const from = days[0] as string;
   const dayOf = (meal: StoredMeal) => localIsoDate(new Date(meal.eatenAt), deps.timezone);
   const pending = deps.meals.listPending();
-  for (const meal of pending) {
-    missing.push(`- Confirmar ${mealLabel(meal.type, dayOf(meal), date)}: ${meal.description} (${Math.round(meal.totals.kcal)} kcal). ¿La registro?`);
-  }
-  if (!pending.some((meal) => dayOf(meal) === date) && deps.meals.listConfirmed(date, date, deps.timezone).length === 0) missing.push("- Las comidas de hoy: no hay ninguna registrada.");
-  return missing.length === 0 ? null : `Te queda por apuntar:\n${missing.join("\n")}`;
+  const lines = pending.map(
+    (meal) => `- Confirmar ${mealLabel(meal.type, dayOf(meal), today)}: ${meal.description} (${Math.round(meal.totals.kcal)} kcal). ¿La registro?`,
+  );
+  const known = [...pending, ...deps.meals.listConfirmed(from, today, deps.timezone)];
+  const closed = deps.marks.dates("meals_closed", from, today);
+  const empty = days.filter((date) => !closed.has(date) && !known.some((meal) => dayOf(meal) === date));
+  if (days.length > 1) return empty.length === 0 ? lines : [...lines, `- Comidas: sin nada apuntado ${dates(empty)}.`];
+  if (empty.length > 0) return [...lines, "- Las comidas de hoy: no hay ninguna registrada."];
+  const own = known.filter((meal) => dayOf(meal) === today);
+  // One from before the types could be any of them.
+  if (closed.has(today) || own.some((meal) => meal.type === null)) return lines;
+  const names = MAIN_MEALS.filter(([type]) => !own.some((meal) => meal.type === type)).map(([, name]) => name);
+  if (names.length === 0) return lines;
+  return [...lines, `- Comidas de hoy: ${names.length === 1 ? "falta" : "faltan"} ${list.format(names)}. Si no vas a apuntar más, dímelo.`];
 }
 
 /** The message of a reminder, by code; null when today there is nothing to say. */
@@ -69,7 +125,7 @@ export function reminderMessage(deps: JobDeps, reminder: Reminder, now: Date): P
   const say = (speaker: Speaker, text: string | null) => (text === null ? null : { speaker, text });
   if (reminder.type === "workout") return say("trainer", workoutReminder(deps, reminder, now));
   if (reminder.type === "meal") return say("dietitian", reminder.text ?? MEAL_REMINDER);
-  return say("manager", logReminder(deps, now));
+  return say("manager", logReminder(deps, reminder, now));
 }
 
 /** The figures of the seven full days before a date. */

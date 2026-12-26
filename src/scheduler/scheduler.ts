@@ -1,8 +1,10 @@
 import { formatReply } from "../agents/shared/speakers.ts";
-import type { OutgoingMessage } from "../channels/channel.ts";
+import type { OutgoingDocument, OutgoingMessage } from "../channels/channel.ts";
 import { localIsoDate } from "../domain/dates.ts";
 import { missingProfileFields } from "../domain/profile.ts";
+import { reportRange } from "../domain/period-report.ts";
 import { isQuiet, localTime, localTimeSchema, shiftDate, type QuietHours } from "../domain/schedule.ts";
+import type { DateRange } from "../domain/checkin.ts";
 import type { Logger } from "../logger.ts";
 import type { SerialQueue } from "../queue.ts";
 import { openCheckin, type CheckinsRepo } from "../storage/repos/checkins-repo.ts";
@@ -20,8 +22,8 @@ export const DEFAULT_QUIET: QuietHours = { from: "22:00", to: "08:00" };
 const TICK_MS = 30_000;
 /** Enough for a restart to deploy a new version; later than that, a reminder is no longer useful. */
 const GRACE_MS = 5 * 60_000;
-/** A check-in still makes sense a day or two late. */
-const CHECKIN_GRACE_MS = 48 * 3_600_000;
+/** A check-in or a report still makes sense a day or two late. */
+const LONG_GRACE_MS = 48 * 3_600_000;
 /** One finished by hand shortly before takes the place of the weekly one. */
 const RECENT_CHECKIN_DAYS = 3;
 
@@ -60,6 +62,8 @@ export type SchedulerDeps = JobDeps & {
   checkins: CheckinsRepo;
   settings: SettingsRepo;
   messages: MessageRepo;
+  /** The report of some days, by code; without documents there is nothing to tell. */
+  reports: (range: DateRange) => Promise<{ text: string; documents: OutgoingDocument[] }>;
   /** The queue of the turns: a message of the bot's own never lands in the middle of one. */
   queue: SerialQueue;
   send: (message: OutgoingMessage) => Promise<void>;
@@ -83,10 +87,10 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   function decide(reminder: Reminder, due: Date, ignoreQuiet: boolean, at: Date): "send" | "drop" | "wait" {
     if (settings.get(PAUSE_SETTING) !== null) return "drop";
     const late = at.getTime() - due.getTime();
-    const isCheckin = reminder.type === "checkin";
-    if (late > (isCheckin ? CHECKIN_GRACE_MS : GRACE_MS)) return "drop";
+    const keeps = reminder.type === "checkin" || reminder.type === "report";
+    if (late > (keeps ? LONG_GRACE_MS : GRACE_MS)) return "drop";
     const quiet = isQuiet(localTime(at, timezone), quietHours(settings)) && !(ignoreQuiet && late <= GRACE_MS);
-    if (quiet) return isCheckin ? "wait" : "drop";
+    if (quiet) return keeps ? "wait" : "drop";
     return "send";
   }
 
@@ -100,6 +104,11 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     return checkinMessage(deps, at);
   }
 
+  async function report({ schedule }: Reminder, due: Date): Promise<ProactiveMessage | null> {
+    const { text, documents } = await deps.reports(reportRange(schedule, localIsoDate(due, timezone)));
+    return documents.length === 0 ? null : { speaker: "manager", text, documents };
+  }
+
   async function deliver(id: number, due: Date, at: Date): Promise<void> {
     if (stopped) return;
     // It may have been changed, deleted or paused in the turn that was running.
@@ -110,19 +119,27 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const decision = decide(reminder, due, last.ignoreQuiet, at);
     if (decision === "wait") return;
     const { type } = reminder;
-    const message = decision === "drop" ? null : type === "checkin" ? weeklyCheckin(at) : reminderMessage(deps, reminder, at);
+    /** Not marked: the next tick tries again while it is still in time. */
+    const failed = (error: unknown) => {
+      if (!failing.has(id)) logger.warn("proactive_send_failed", { type, error: error instanceof Error ? error.name : typeof error });
+      failing.add(id);
+    };
+    let message: ProactiveMessage | null = null;
+    try {
+      if (decision === "send") message = type === "checkin" ? weeklyCheckin(at) : type === "report" ? await report(reminder, due) : reminderMessage(deps, reminder, at);
+    } catch (error) {
+      if (type !== "report") throw error;
+      return failed(error);
+    }
     if (message === null) {
       reminders.markRun(id, due);
       logger.info("proactive_skipped", { type, reason: decision === "drop" ? "late_quiet_or_paused" : "nothing_to_say" });
       return;
     }
     try {
-      await deps.send({ text: formatReply(message.speaker, message.text) });
+      await deps.send({ text: formatReply(message.speaker, message.text), ...(message.documents === undefined ? {} : { documents: message.documents }) });
     } catch (error) {
-      // Not marked: the next tick tries again while it is still in time.
-      if (!failing.has(id)) logger.warn("proactive_send_failed", { type, error: error instanceof Error ? error.name : typeof error });
-      failing.add(id);
-      return;
+      return failed(error);
     }
     failing.delete(id);
     reminders.markRun(id, due);

@@ -170,12 +170,13 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | `injuries` | Zona, descripción, si está diagnosticada y el diagnóstico que da el usuario, restricciones (patrones de movimiento y grupos musculares que evitar, de listas cerradas, y matices en texto libre), si el usuario las ha confirmado, estado (`active` o `resolved`), fechas | El bot nunca diagnostica; solo registra lo que cuenta el usuario. Las restricciones se aplican desde que se registran, aunque estén pendientes de confirmar; cambiarlas las devuelve a pendientes |
 | `plans` | Tipo (`diet` o `training`), versión, estado (`draft`, `active`, `archived`), contenido JSON, motivo del cambio, fecha | Un solo plan activo por tipo; nunca se sobrescribe, se versiona |
 | `exercises` | Catálogo: nombre canónico, alias, grupo muscular principal, grupos secundarios, patrones de movimiento y origen (`seed` o `user`) | Evita duplicados por escribir el mismo ejercicio de formas distintas: ni un nombre ni un alias se repiten |
-| `workout_sessions` | Fecha local (Europe/Madrid), día de la rutina al que corresponde, notas, esfuerzo percibido | Una sesión por entreno |
+| `workout_sessions` | Fecha local (Europe/Madrid), día de la rutina al que corresponde, notas, esfuerzo percibido, duración si el usuario la dice | Una sesión por entreno |
 | `workout_sets` | Sesión, ejercicio, número de serie, repeticiones, carga en kg (vacía si es con el peso corporal), RIR opcional | Una fila por serie |
 | `meals` | Tipo (desayuno, almuerzo, comida, merienda, cena o extra; vacío en las anteriores a los tipos), fecha y hora, descripción, alimentos estimados en JSON, kcal, proteínas, hidratos, grasas, origen (`photo` o `text`), confianza, confirmada, la registrada a la que corrige y cuándo se preguntó si borrarla | Solo cuentan en los totales las confirmadas |
 | `checkins` | Fecha, estado (`asked`, `answered`, `done`, `skipped`), cifras de la semana, respuestas, evaluación del objetivo de peso, resumen, ajustes propuestos y borradores hechos con él | Uno automático por semana; `/checkin` puede añadir otro. Un ajuste de plan está aceptado si su borrador se activó |
 | `model_usage` | Llamadas, fallos y tokens por día y agente | De aquí sale el tope diario, que sobrevive a un reinicio |
-| `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`), expresión cron, texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
+| `day_marks` | Fecha, tipo (`no_training`, `meals_closed`) | Lo que el usuario dice de un día sin registro: no entrenó, o no apunta más comidas |
+| `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`, `report`), expresión cron (con `L`, el último día del mes), texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
 | `messages` | Rol, contenido, fecha, tokens usados | Historial de conversación |
 | `conversation_summary` | Resumen rodante del historial antiguo | Una fila, se reescribe |
 | `settings` | Pares clave-valor: zona horaria, franja de silencio, pausa de recordatorios | — |
@@ -226,6 +227,8 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
 | `save_price` | Guarda lo que cuesta un alimento: el precio del usuario o uno de la web con su URL, comprobado por código. El código calcula el precio por kilo | Sí |
 | `set_reminder`, `list_reminders`, `delete_reminder`, `set_quiet_hours` | Gestiona los recordatorios y la franja de silencio | Sí |
+| `mark_day` | Apunta que un día no se entrenó o que no se registran más comidas | Sí |
+| `send_report` | Adjunta los informes de comidas y de entrenos de unas fechas | No |
 | `move_checkin` | Adelanta o aplaza solo el próximo check-in, o lo abre en el momento | Sí |
 | `record_checkin_answers` | Guarda las respuestas del check-in y el peso en el perfil, y evalúa el objetivo de peso por código | Sí |
 | `save_checkin`, `get_recent_checkins` | Cierra el check-in con su resumen y sus ajustes, solo tras consultar al dietista y al entrenador, y consulta los anteriores | Sí |
@@ -348,7 +351,8 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | `/pausa` | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
 | `/exportar` | Envía un JSON con todos los datos |
 | `/gasto` | Llamadas al modelo y tokens de hoy, por agente |
-| `/informe` | Informe corporal en PDF con los últimos datos |
+| `/informe` | Informes en PDF de comidas y de entrenos de lo que va de mes |
+| `/cuerpo` | Informe corporal en PDF con los últimos datos |
 
 ### Alta inicial
 
@@ -487,11 +491,11 @@ Los entrenos previstos solo se dicen si la rutina activa ya lo estaba al empezar
 
 ### Recordatorios
 
-- Tipos: entreno del día (no llega en descanso ni si ya se ha entrenado), comidas, registro pendiente (solo si falta algo por apuntar) y check-in. Salvo el check-in, no existe ninguno hasta que el usuario lo pide.
+- Tipos: entreno del día (no llega en descanso ni si ya se ha entrenado), comidas, registro pendiente (solo si falta algo por apuntar) y check-in. También el informe de comidas y entrenos. El check-in, el informe y la pregunta de lo que falta existen desde el principio, uno de cada; los demás, solo si el usuario los pide.
 - Se crean y cambian hablando («avísame a las 7:30 los días de entreno»).
 - La franja de silencio, de 22:00 a 8:00 por defecto, frena lo que el bot envía por su cuenta. Un aviso que el usuario pide a una hora concreta de esa franja sí llega.
 - El programador es propio y sin dependencias: cada 30 segundos mira qué ha vencido desde la última ejecución, en hora de Madrid. Los recordatorios tienen un margen de 5 minutos, que cubre el reinicio de un despliegue; pasado, se descartan.
-- Tras una caída, el check-in se recupera hasta 48 horas después, fuera del silencio.
+- Tras una caída, el check-in y el informe se recuperan hasta 48 horas después, fuera del silencio.
 - Lo que vence durante una pausa no se envía al reactivar.
 
 ## Prompt, criterios y contexto
@@ -534,6 +538,17 @@ El modelo se elige con `LLM_MODEL` y, de forma opcional, `LLM_VISION_MODEL` para
 
 Las instrucciones de cada agente se envían en dos partes. La parte fija (persona, voz o papel, `prompt.md` y criterios) va primero y se marca para la caché de prompts del proveedor; la variable (perfil, fases, plan, resumen y fecha) va después. Así, las llamadas que llegan en menos de cinco minutos leen la parte fija de la caché a una fracción del precio. El log registra los tokens leídos y escritos en caché de cada turno.
 
+## Informe de comidas y entrenos
+
+Dos PDF que calcula el código, sin modelo (decisión del 26 de diciembre de 2026).
+
+- Llegan el día 1 de cada mes a las 9:00, con el mes anterior; con `/informe`, con lo que va de mes (el día 1, el mes anterior), y hablando, con las fechas que se pidan, hasta 92 días. El envío puede ser semanal, mensual o ninguno.
+- Comidas: por día, kcal previstas, ingeridas y desvío; del periodo, medias, macronutrientes y días dentro del objetivo según `kcalTolerancePct`. El objetivo de cada día es el de la dieta activa ese día (`activated_at` y `retired_at` de `plans`). Un día sin comidas apuntadas no cuenta como 0 kcal: queda fuera de las medias, igual que el día en curso.
+- Entrenos: días entrenados, sesiones previstas hechas y sin hacer, tipos, tiempo, gasto estimado y evolución de las cargas. Una sesión hecha otro día de su semana cuenta como hecha. Lo que el usuario dijo que no hizo se distingue de lo que no apuntó.
+- Gasto: MET × peso × horas, en `src/domain/energy.ts`, con los valores del Compendium de 2024 (Herrmann et al.). Qué valor corresponde a cada intensidad es criterio práctico del proyecto. El pádel no figura y usa el tenis de dobles. Una actividad sin valor sale «sin estimación». Si no consta la duración de una sesión de fuerza, se calcula con la de la rutina y se marca.
+- A las 21:30, el recordatorio `log` pide las comidas principales y el entreno que falten. Puede ser diario, semanal o mensual; en los dos últimos repasa los días desde el anterior.
+- Con el informe corporal en pausa por salud no hay informe de comidas, ni calorías en el de entrenos, ni preguntas por las comidas.
+
 ## Medidas e informe corporal
 
 Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectarla, el bot reutiliza su informe en PDF y sus fórmulas (decisión del 23 de diciembre de 2026).
@@ -541,7 +556,7 @@ Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectar
 - `ProgressSource` sigue siendo el único punto por el que el agente lee la evolución. `body_measurements` (cintura, cadera, peso y % de grasa medido, una fila por día) es el único registro con fechas: escriben en él el check-in, el perfil, el formulario y las medidas, y manda lo último que se dio. El perfil guarda siempre el valor más reciente.
 - `src/domain/body.ts` calcula IMC, gasto en reposo y diario (con `corparex-formulas`), grasa estimada (fórmula de Palafolls, con IMC y cintura), masa magra e índices de cintura. Una medición de grasa del usuario de los últimos 60 días tiene prioridad sobre la estimación. La estimación se presenta como tal y no se califica: sale alta en casi cualquier persona con peso normal.
 - La masa magra es el peso menos la grasa, para que sumen 100 %. El rango saludable de grasa depende del sexo y la edad (Gallagher et al., 2000), y el índice cintura-altura usa los tramos de NICE.
-- El informe llega al guardar medidas, al pedirlo y con `/informe`, sin modelo. La cintura y la cadera cuentan durante 14 días. Con embarazo o señales de un trastorno alimentario, el manager lo pone en pausa y el código no guarda medidas ni envía el informe, tampoco con `/informe`. No se registra en `documents`: se regenera desde los datos.
+- El informe llega al guardar medidas, al pedirlo y con `/cuerpo`, sin modelo. La cintura y la cadera cuentan durante 14 días. Con embarazo o señales de un trastorno alimentario, el manager lo pone en pausa y el código no guarda medidas ni envía el informe, tampoco con `/cuerpo`. No se registra en `documents`: se regenera desde los datos.
 - El dietista recibe la evolución en su contexto, calculada por código.
 
 ## Seguridad y privacidad
@@ -636,7 +651,7 @@ La implementación va en nueve fases, de la 0 a la 8, y deja la 9 para más adel
 | 6. Búsqueda web | Herramienta `search_web` con la API de Brave Search detrás de una interfaz `WebSearchSource`, para lo que el bot no obtiene con sus herramientas y algún precio suelto | Una búsqueda devuelve resultados con su fuente citada; un valor nutricional o un precio sacado de la web se guarda como estimado y con su URL; ninguna búsqueda sale sin `BRAVE_SEARCH_API_KEY`; los tests no llaman a la API |
 | 7. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
 | 8. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
-| 9. Informe corporal | Medidas, `BodyProgressSource`, informe en PDF con el diseño de Corparex y `/informe` | Al dar las medidas llega el PDF; con la segunda fecha, muestra la evolución |
+| 9. Informe corporal | Medidas, `BodyProgressSource`, informe en PDF con el diseño de Corparex y `/cuerpo` | Al dar las medidas llega el PDF; con la segunda fecha, muestra la evolución |
 
 Reglas de trabajo para Claude Code:
 

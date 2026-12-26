@@ -31,14 +31,37 @@ describe("RemindersRepo", () => {
 
   it("creates the weekly check-in once: turned off, it does not come back on a restart", () => {
     const repo = new RemindersRepo(db, USER_ID);
-    repo.ensureCheckin(at("2026-01-15T10:00:00Z"));
-    repo.ensureCheckin(at("2026-01-16T10:00:00Z"));
+    repo.ensureDefaults(at("2026-01-15T10:00:00Z"));
+    repo.ensureDefaults(at("2026-01-16T10:00:00Z"));
     const [checkin] = repo.list();
-    expect(repo.list()).toHaveLength(1);
+    expect(repo.list().filter((r) => r.type === "checkin")).toHaveLength(1);
     expect(checkin).toMatchObject({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, active: true, since: "2026-01-15T10:00:00.000Z" });
     expect(repo.delete(checkin!.id)).toBe(true);
-    repo.ensureCheckin(at("2026-01-17T10:00:00Z"));
-    expect(repo.list()).toEqual([expect.objectContaining({ type: "checkin", active: false })]);
+    repo.ensureDefaults(at("2026-01-17T10:00:00Z"));
+    expect(repo.list().filter((r) => r.type === "checkin")).toEqual([expect.objectContaining({ active: false })]);
+  });
+});
+
+describe("default reminders", () => {
+  it("brings the monthly report and the daily question once; turned off, they stay off", () => {
+    const repo = new RemindersRepo(db, USER_ID);
+    repo.ensureDefaults(at("2026-01-15T10:00:00Z"));
+    repo.ensureDefaults(at("2026-01-16T10:00:00Z"));
+    expect(repo.list()).toEqual([
+      expect.objectContaining({ type: "checkin", schedule: { time: "09:00", days: ["sun"] } }),
+      expect.objectContaining({ type: "report", schedule: { time: "09:00", days: [], monthDay: 1 }, active: true }),
+      expect.objectContaining({ type: "log", schedule: { time: "21:30", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, active: true }),
+    ]);
+    for (const { id } of repo.list()) expect(repo.delete(id)).toBe(true);
+    repo.ensureDefaults(at("2026-01-17T10:00:00Z"));
+    expect(repo.list().map((r) => r.active)).toEqual([false, false, false]);
+  });
+
+  it("does not add a question to one the user already had", () => {
+    const repo = new RemindersRepo(db, USER_ID);
+    repo.save({ type: "log", schedule: { time: "20:00", days: ["sun"] }, text: null, ignoreQuiet: false });
+    repo.ensureDefaults();
+    expect(repo.list().filter((r) => r.type === "log")).toHaveLength(1);
   });
 });
 

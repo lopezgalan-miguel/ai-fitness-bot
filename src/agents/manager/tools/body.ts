@@ -63,7 +63,7 @@ export function sendBodyReport(deps: BodyToolDeps) {
   return { ok: true as const, report: true };
 }
 
-/** By code, so that /informe respects it too: it does not go through the model. */
+/** By code, so that /cuerpo respects it too: it does not go through the model. */
 export function pauseBodyReport(deps: BodyToolDeps, { paused }: { paused: boolean }) {
   if (paused) deps.settings.set(BODY_PAUSE_SETTING, deps.turnStartedAt.toISOString());
   else deps.settings.delete(BODY_PAUSE_SETTING);
@@ -93,7 +93,7 @@ export const bodyTools = (deps: BodyToolDeps) => ({
   }),
   pause_body_report: tool({
     description:
-      "Pone en pausa las medidas y el informe corporal, también /informe, con embarazo, posparto reciente o señales de un trastorno de la " +
+      "Pone en pausa las medidas y el informe corporal, también /cuerpo, con embarazo, posparto reciente o señales de un trastorno de la " +
       "conducta alimentaria. Con paused: false los reactiva, solo cuando esa situación ha terminado.",
     inputSchema: z.object({ paused: z.boolean() }),
     execute: async (input) => pauseBodyReport(deps, input),

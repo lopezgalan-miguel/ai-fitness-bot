@@ -40,14 +40,14 @@ beforeEach(() => {
     experience: "beginner", trainingDays: ["mon", "thu"], equipment: ["mancuernas"], foodPreferences: ["legumbres"],
     foodExclusions: [], weeklyFoodBudgetEur: 60, hasDietedBefore: false,
   });
-  base.reminders.ensureCheckin(new Date("2026-01-12T12:00:00Z"));
+  base.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false }, new Date("2026-01-12T12:00:00Z"));
 });
 
 // Thursday 15 January 2026, 13:00 in Madrid; the weekly check-in is due on Sunday 18 at 9:00.
 const THURSDAY = "2026-01-15T12:00:00Z";
 const move = (input: object, iso = THURSDAY) => moveCheckin({ ...base, turnStartedAt: new Date(iso) }, input);
 const tickAt = (iso: string) =>
-  createScheduler({ ...base, queue: new SerialQueue(), now: () => new Date(iso), send: async ({ text }) => void sent.push(text) }).tick();
+  createScheduler({ ...base, reports: async () => ({ text: "", documents: [] }), queue: new SerialQueue(), now: () => new Date(iso), send: async ({ text }) => void sent.push(text) }).tick();
 
 describe("move_checkin", () => {
   it("does it now and skips the next weekly one, only that one", async () => {

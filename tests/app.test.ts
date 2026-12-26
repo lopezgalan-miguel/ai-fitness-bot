@@ -69,7 +69,7 @@ describe("createCoach", () => {
     const scheduler = coach.scheduler(async () => {});
     scheduler.start();
     await scheduler.stop();
-    expect(entries()).toContainEqual(expect.objectContaining({ msg: "scheduler_started", reminders: 1 }));
+    expect(entries()).toContainEqual(expect.objectContaining({ msg: "scheduler_started", reminders: 3 }));
     coach.close();
   });
 

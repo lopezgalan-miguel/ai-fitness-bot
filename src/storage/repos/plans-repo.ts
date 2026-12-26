@@ -12,6 +12,8 @@ export type StoredPlan = {
   reason: string;
   createdAt: string;
   activatedAt: string | null;
+  /** When it was withdrawn for safety, with no other in its place. */
+  retiredAt: string | null;
 };
 
 const toPlan = (row: Record<string, unknown>): StoredPlan => ({
@@ -23,6 +25,7 @@ const toPlan = (row: Record<string, unknown>): StoredPlan => ({
   reason: String(row.reason),
   createdAt: String(row.created_at),
   activatedAt: row.activated_at === null ? null : String(row.activated_at),
+  retiredAt: row.retired_at === null ? null : String(row.retired_at),
 });
 
 /** Plans are never overwritten: each change is a new version, and only one is active per type. */
@@ -78,8 +81,16 @@ export class PlansRepo {
   }
 
   /** Archives a plan whatever its status, the active one included: used when it is no longer safe. */
-  retire(id: number): void {
-    this.db.prepare("UPDATE plans SET status = 'archived' WHERE user_id = ? AND id = ?").run(this.userId, id);
+  retire(id: number, now: Date = new Date()): void {
+    this.db.prepare("UPDATE plans SET status = 'archived', retired_at = ? WHERE user_id = ? AND id = ?").run(now.toISOString(), this.userId, id);
+  }
+
+  /** Every plan of a type that has been active, in the order they were. */
+  activated(type: PlanType): StoredPlan[] {
+    return this.db
+      .prepare("SELECT * FROM plans WHERE user_id = ? AND type = ? AND activated_at IS NOT NULL ORDER BY activated_at, id")
+      .all(this.userId, type)
+      .map(toPlan);
   }
 
   /** Archives one draft: one nobody has seen. */

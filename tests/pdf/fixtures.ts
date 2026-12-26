@@ -70,6 +70,7 @@ export const dietStoredPlan = (content: Partial<StoredDietPlan> = {}): StoredPla
   reason: "Primera dieta",
   createdAt: "2026-01-14T09:00:00.000Z",
   activatedAt: "2026-01-15T11:59:00.000Z",
+  retiredAt: null,
 });
 
 /** The shopping list and cost of DIET, from the domain functions, with the fixture's prices. */
@@ -125,6 +126,7 @@ export const routineStoredPlan = (content: Partial<StoredRoutinePlan> = {}, plan
   reason: "Rutina nueva",
   createdAt: "2026-01-14T09:00:00.000Z",
   activatedAt: "2026-01-15T11:59:00.000Z",
+  retiredAt: null,
   ...plan,
 });
 

@@ -7,10 +7,11 @@ import { dayName } from "./jobs.ts";
 import { movedTo } from "./moved-checkin.ts";
 import { PAUSE_SETTING, quietHours } from "./scheduler.ts";
 
-const TITLES: Record<ReminderType, string> = { workout: "Entreno", meal: "Comida", log: "Registro pendiente", checkin: "Check-in semanal" };
+const TITLES: Record<ReminderType, string> = { workout: "Entreno", meal: "Comida", log: "Registro pendiente", checkin: "Check-in semanal", report: "Informe de comidas y entrenos" };
 
 /** "los lunes y jueves a las 7:30", "todos los días a las 14:00". */
-export function describeSchedule({ time, days }: Schedule): string {
+export function describeSchedule({ time, days, monthDay }: Schedule): string {
+  if (monthDay !== undefined) return `${monthDay === "last" ? "el último día" : `el día ${monthDay}`} de cada mes a las ${time}`;
   if (days.length === 7) return `todos los días a las ${time}`;
   const names = days.map((day) => (DAY_ES[day].endsWith("s") ? DAY_ES[day] : `${DAY_ES[day]}s`));
   return `los ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} y ${names.at(-1)}`} a las ${time}`;
