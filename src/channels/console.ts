@@ -31,8 +31,9 @@ export class ConsoleChannel implements Channel {
 
   private print(reply: OutgoingMessage | string): void {
     const { output, documentDir } = this.opts;
-    const { text, keyboard, documents = [] } = asOutgoing(reply);
+    const { text, keyboard, documents = [], onDelivered } = asOutgoing(reply);
     output.write(`\nbot> ${text}\n`);
+    onDelivered?.();
     if (keyboard !== undefined && keyboard !== "remove") {
       const buttons = keyboard.buttons.map((b) =>
         b.webAppUrl === undefined ? `«${b.text}»` : `«${b.text}» (formulario, solo en Telegram)`,

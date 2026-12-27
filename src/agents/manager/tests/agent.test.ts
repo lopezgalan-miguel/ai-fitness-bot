@@ -197,7 +197,7 @@ describe("runTurn", () => {
   });
 
   it("answers as the manager when the dietitian could not answer", async () => {
-    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" }), textResult("El dietista no está disponible.")]);
+    const model = scriptedModel([toolCallResult("ask_dietitian", { request: "Dieta" }), textResult("La dietista no está disponible.")]);
     const reply = await createAgent({ ...base, model, dietitian: { ask: async () => Promise.reject(new Error("x")) } }).runTurn("dieta");
     expect(reply.speaker).toBe("manager");
   });

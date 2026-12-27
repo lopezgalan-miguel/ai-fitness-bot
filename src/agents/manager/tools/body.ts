@@ -64,7 +64,7 @@ export function sendBodyReport(deps: BodyToolDeps) {
 }
 
 /** By code, so that /cuerpo respects it too: it does not go through the model. */
-export function pauseBodyReport(deps: BodyToolDeps, { paused }: { paused: boolean }) {
+export function pauseBodyReport(deps: Pick<BodyToolDeps, "settings" | "logger" | "turnStartedAt">, { paused }: { paused: boolean }) {
   if (paused) deps.settings.set(BODY_PAUSE_SETTING, deps.turnStartedAt.toISOString());
   else deps.settings.delete(BODY_PAUSE_SETTING);
   deps.logger.info("tool_called", { tool: "pause_body_report", ok: true });

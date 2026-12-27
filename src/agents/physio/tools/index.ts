@@ -74,7 +74,7 @@ function activeRoutineConflicts(deps: PhysioToolDeps, injury: Injury): RoutineCo
 }
 
 const CONFLICTS_NOTE =
-  "La rutina activa tiene ejercicios que chocan con esta lesión: dilo en tu respuesta para que el manager ofrezca adaptarla.";
+  "La rutina activa tiene ejercicios que chocan con esta lesión: dilo en tu respuesta para que se ofrezca adaptarla.";
 
 const futureDate = (field: string, date: string, local: string) =>
   `${field}: la fecha ${date} es futura (hoy es ${local}).`;
@@ -199,7 +199,7 @@ export function createPhysioTools(deps: PhysioToolDeps, onChanged: (injuryId: nu
     record_injury: tool({
       description:
         "Registra una lesión o una molestia tal como la cuenta el usuario, con las restricciones que propones. Las " +
-        "restricciones se aplican ya, aunque quedan pendientes de que el usuario las confirme a través del manager. " +
+        "restricciones se aplican ya, aunque quedan pendientes de que el usuario las confirme. " +
         "Devuelve, calculados por código, los ejercicios de la rutina activa que chocan con la lesión.",
       inputSchema: z.object({
         zone: z.string().describe("Zona del cuerpo, p. ej. «Rodilla izquierda»"),

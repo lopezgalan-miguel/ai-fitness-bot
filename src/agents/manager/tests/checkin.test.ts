@@ -108,7 +108,7 @@ describe("weekly check-in", () => {
     dietitianFails = true;
     const { model } = await run([
       toolCallResult("record_checkin_answers", ANSWERS), ...consult,
-      toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("El dietista no responde."),
+      toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("La dietista no responde."),
     ]);
     expect(outputs(model, 4)).toMatch(/dietista/);
     expect(base.checkins.current()).toMatchObject({ status: "answered", answers: ANSWERS });

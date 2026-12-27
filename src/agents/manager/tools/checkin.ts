@@ -230,7 +230,7 @@ export function createCheckinTurn(deps: CheckinToolDeps) {
       }),
       save_checkin: tool({
         description:
-          "Cierra el check-in, en el mismo turno que record_checkin_answers y después de que respondan el dietista y el entrenador. " +
+          "Cierra el check-in, en el mismo turno que record_checkin_answers y después de que respondan la dietista y el entrenador. " +
           "Guarda el resumen y los ajustes propuestos; la lista vacía si no hace falta ninguno.",
         inputSchema: z.object({
           summary: z.string().describe("La semana en dos o tres frases"),

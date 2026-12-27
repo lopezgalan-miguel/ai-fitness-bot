@@ -174,7 +174,7 @@ describe("ask_physio", () => {
   });
 
   it("passes the request and returns the answer with the injuries it recorded", async () => {
-    expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "Me duele el hombro al empujar" })).toEqual({
+    expect(await askPhysio(deps, { request: "Me duele el hombro al empujar" })).toEqual({
       ok: true,
       reply: "Registrada. Consulta a un profesional.",
       injuryIds: [1],
@@ -183,14 +183,14 @@ describe("ask_physio", () => {
   });
 
   it("rejects an empty request and explains failures", async () => {
-    expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "" })).toMatchObject({ ok: false, error: expect.stringMatching(/fisioterapeuta/) });
+    expect(await askPhysio(deps, { request: "" })).toMatchObject({ ok: false, error: expect.stringMatching(/fisioterapeuta/) });
     deps.physio = { ...deps.physio, ask: async () => Promise.reject(new Error("boom")) };
-    expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "x" })).toEqual({
+    expect(await askPhysio(deps, { request: "x" })).toEqual({
       ok: false,
       error: expect.stringMatching(/fisioterapeuta no ha podido/),
     });
     deps.physio = { ...deps.physio, ask: async () => Promise.reject(creditError()) };
-    expect(await askPhysio({ ...deps, turnStartedAt: turn1 }, { request: "x" })).toEqual({
+    expect(await askPhysio(deps, { request: "x" })).toEqual({
       ok: false,
       error: expect.stringMatching(/crédito.*fisioterapeuta/),
     });

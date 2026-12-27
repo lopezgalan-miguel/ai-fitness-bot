@@ -1,9 +1,7 @@
-import { isStepCount, ToolLoopAgent, type LanguageModel, type ModelMessage } from "ai";
-import { systemMessages } from "../shared/model.ts";
+import type { LanguageModel } from "ai";
 import { retireOutOfRangeDiets } from "../dietitian/safety.ts";
 import type { Logger } from "../../logger.ts";
-import type { MessageRepo, StoredMessageInput } from "../../storage/repos/message-repo.ts";
-import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
+import type { MessageRepo } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
 import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
 import { PHASE_ENERGY_ES, type GoalPhases } from "../../domain/goal-phases.ts";
@@ -38,19 +36,20 @@ import type { SettingsRepo } from "../../storage/repos/settings-repo.ts";
 import { fileURLToPath } from "node:url";
 import {
   buildInstructions,
-  buildMessages,
   loadAgentKnowledge,
   profileSection,
   type AgentKnowledge,
   type Section,
 } from "../shared/context.ts";
 import { mealSection } from "../shared/meals-section.ts";
-import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
+import { onboardingStatus } from "../../domain/onboarding.ts";
+import { onboardingSection } from "../shared/onboarding-section.ts";
+import type { ProposalCheck } from "../shared/proposals.ts";
 import type { Speaker } from "../shared/speakers.ts";
-import { summarizeIfNeeded } from "./summarizer.ts";
+import { otherChatsSection, type OtherChat } from "../shared/other-chats.ts";
+import { INCOMPLETE_TURN_REPLY, loadHistory, openTurn, type TurnDeps } from "../shared/turn.ts";
 
-export const INCOMPLETE_TURN_REPLY =
-  "No he llegado a terminar la respuesta. ¿Me lo puedes repetir o concretar un poco más?";
+export { INCOMPLETE_TURN_REPLY };
 
 /**
  * The manager's instructions: shared persona, its voice (knowledge/manager.md: it is the one who
@@ -94,14 +93,6 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
   if (lines.length === 0) lines.push("Sin objetivos todavía.");
   if (!criteriaAvailable) lines.push("Faltan los criterios profesionales: aún no se pueden fijar objetivos SMART.");
   return { title: "Objetivos SMART", body: lines.join("\n") };
-}
-
-/** Computed by code: whether a diet or a routine can be specific or only generic. */
-export function onboardingSection(status: OnboardingStatus): Section {
-  return {
-    title: "Entrevista",
-    body: status.complete ? "Entrevista: completa." : `Entrevista pendiente: falta ${status.missing.join("; ")}.`,
-  };
 }
 
 /** The exercises of a routine with a caution of the physio, for the manager to present with their asterisk and note. */
@@ -215,6 +206,7 @@ const READ_ONLY_TOOLS = new Set([
   "list_reminders",
   "get_recent_checkins",
   "get_progress",
+  "show_proposal",
 ]);
 
 /** The tools whose reply carries the body report. */
@@ -224,6 +216,8 @@ export type AgentDeps = {
   model: LanguageModel;
   profiles: ProfileRepo;
   messages: MessageRepo;
+  /** The chats with the specialists: what was said there goes in the context. */
+  otherChats?: OtherChat[];
   goalPhases: GoalPhasesRepo;
   goals: GoalsRepo;
   plans: PlansRepo;
@@ -243,6 +237,8 @@ export type AgentDeps = {
   measurements: MeasurementsRepo;
   /** The plans and the progress by email; null without an account. */
   emailer: Emailer | null;
+  /** What the user has seen and can confirm; the app always connects it. */
+  proposals?: ProposalCheck;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -265,11 +261,6 @@ export type AgentDeps = {
 export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[]; bodyReport?: true; periodReport?: DateRange };
 export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
-function roleOf(message: ModelMessage): StoredMessageInput["role"] {
-  if (message.role === "system") throw new Error("Unexpected system message in a response");
-  return message.role;
-}
-
 export function createAgent(deps: AgentDeps): Agent {
   const { model, profiles, messages, goalPhases, goals, plans, injuries, exercises, workouts, meals, criteria, knowledge, logger } = deps;
   const { dietitian, trainer, physio } = deps;
@@ -278,7 +269,6 @@ export function createAgent(deps: AgentDeps): Agent {
 
   return {
     async runTurn(text: string): Promise<TurnReply> {
-      const startedAt = Date.now();
       const turnStartedAt = now();
       // Built per turn: goal confirmation compares against when this turn began.
       const tools = createTools({
@@ -305,13 +295,13 @@ export function createAgent(deps: AgentDeps): Agent {
         logger,
         now,
         turnStartedAt,
+        ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
       });
       // A diet outside the author's healthy ranges never continues: it goes before the model sees it.
       const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger, profiles.get()?.sex);
-      await summarizeIfNeeded({ model, messages, historyMaxMessages, logger });
-
-      // If summarizing failed, the window still never exceeds the configured size.
-      const history = startAtUserMessage(messages.unsummarized().slice(-historyMaxMessages));
+      const turnDeps: TurnDeps = { chat: "manager", model, messages, logger, maxSteps, historyMaxMessages };
+      const history = await loadHistory(turnDeps);
+      const others = otherChatsSection(deps.otherChats ?? [], timezone);
       const onboarding = onboardingStatus({ profile: profiles.get(), phases: goalPhases.get(), goals: goals.listCurrent(), criteriaAvailable: criteria !== null });
       const instructions = buildInstructions({
         knowledge,
@@ -331,27 +321,23 @@ export function createAgent(deps: AgentDeps): Agent {
                   title: "Aviso de seguridad",
                   body:
                     `${retired.join("\n")}\nCon los criterios profesionales, esos valores ya no son saludables y el código ` +
-                    "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir al dietista una dieta nueva dentro de los rangos.",
+                    "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir a la dietista una dieta nueva dentro de los rangos.",
                 },
               ]),
           {
             title: "Resumen de la conversación anterior",
             body: messages.getSummary()?.text ?? "Sin conversación anterior resumida.",
           },
+          ...(others === null ? [] : [others]),
         ],
         now: turnStartedAt,
         timezone,
       });
 
-      const agent = new ToolLoopAgent({
-        model,
-        instructions: systemMessages(instructions),
-        tools,
-        stopWhen: isStepCount(maxSteps),
-      });
-      let result: Awaited<ReturnType<typeof agent.generate>>;
+      const turn = openTurn(turnDeps, { history, text, instructions, tools });
+      let reply: string | undefined;
       try {
-        result = await agent.generate({ messages: buildMessages(history, text) });
+        reply = await turn.answer();
       } catch (error) {
         // The turn is not stored, so the user never saw what it proposed. Its workouts and activities
         // go too: the user will tell them again and they would be logged twice. Injuries recorded in
@@ -365,31 +351,8 @@ export function createAgent(deps: AgentDeps): Agent {
         throw error;
       }
 
-      const response = result.responseMessages as ModelMessage[];
-      const totalTokens = (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0);
-      messages.append([
-        { role: "user", message: { role: "user", content: text } },
-        ...response.map((message, i) => ({
-          role: roleOf(message),
-          message,
-          tokens: i === response.length - 1 ? totalTokens : null,
-        })),
-      ]);
-
-      logger.info("turn_completed", {
-        steps: result.steps.length,
-        inputTokens: result.usage.inputTokens,
-        cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,
-        cacheWriteTokens: result.usage.inputTokenDetails.cacheWriteTokens,
-        outputTokens: result.usage.outputTokens,
-        tools: [...new Set(result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName)))],
-        stoppedBy: result.stoppedBy,
-        durationMs: Date.now() - startedAt,
-      });
-
-      // The final step can be empty after a tool call even though an earlier step wrote the answer.
-      const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((t) => t !== "");
-      const toolResults = result.steps.flatMap((step) => step.toolResults);
+      turn.save(reply ?? "");
+      const toolResults = turn.toolResults();
       const outputOf = (r: (typeof toolResults)[number]) => r.output as { ok?: boolean; reply?: unknown; injuryRelated?: unknown };
       // The label: the specialist who answered, if exactly one did and the manager changed nothing itself
       // in the turn (saving the phases, proposing a goal, confirming restrictions…); the manager otherwise.
@@ -405,11 +368,12 @@ export function createAgent(deps: AgentDeps): Agent {
       // Without text from the manager, the only specialist's answer is better than asking again.
       const fallback = only !== null && typeof only.reply === "string" && only.reply.trim() !== "" ? only.reply.trim() : null;
       const final = reply ?? fallback ?? INCOMPLETE_TURN_REPLY;
+      if (reply === undefined && fallback === null) deps.proposals?.failed();
       // Safety net of the health notice: any turn about an injury recommends seeing a professional. That
       // is a call to the physio, whatever its result, a trainer's answer that touched an injury, or a
       // routine that could not be activated because of one.
       const aboutInjury =
-        result.steps.some((step) => step.toolCalls.some((call) => call.toolName === "ask_physio")) ||
+        turn.toolCalls().some((call) => call.toolName === "ask_physio") ||
         toolResults.some(
           (r) => (r.toolName === "ask_trainer" || r.toolName === "activate_plan") && outputOf(r).injuryRelated === true,
         );

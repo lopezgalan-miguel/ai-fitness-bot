@@ -29,6 +29,8 @@ export type OutgoingMessage = {
   text: string;
   keyboard?: { buttons: KeyboardButton[] } | "remove";
   documents?: OutgoingDocument[];
+  /** Called once the text has reached the chat, before the documents: what it proposes has been seen. */
+  onDelivered?: () => void;
 };
 
 /** Returns the reply, or `null` to send nothing. */

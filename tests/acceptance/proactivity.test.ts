@@ -61,7 +61,7 @@ function boot(path: string, now: () => Date, models: { manager: ReturnType<typeo
   const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger, botConfig: telegram.botConfig });
   const queue = new SerialQueue();
   channel.install(createCoachHandler({ ...channelDeps, agent, profiles, formUrl: null, queue, now, logger }));
-  const scheduler = createScheduler({ ...channelDeps, reports: async () => ({ text: "", documents: [] }), profiles, queue, now, logger, send: (message) => channel.send(ALLOWED_USER_ID, message) });
+  const scheduler = createScheduler({ proposals: { delivered: () => {} }, ...channelDeps, reports: async () => ({ text: "", documents: [] }), profiles, queue, now, logger, send: (message) => channel.send(ALLOWED_USER_ID, message) });
   return {
     db, scheduler, trainerRequests, profiles, ...channelDeps,
     say: (text: string) => channel.bot.handleUpdate(messageUpdate({ text })),

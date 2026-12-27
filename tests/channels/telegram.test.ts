@@ -458,3 +458,25 @@ describe("send", () => {
     expect(telegram.sent()[0]?.payload.text).toBe("Hora de comer");
   });
 });
+
+describe("TelegramChannel: what has been delivered", () => {
+  it("tells it once the text is out, and before the documents", async () => {
+    const telegram = createFakeTelegram();
+    const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: createLogger("error", () => {}), botConfig: telegram.botConfig });
+    let before: string[] = [];
+    await channel.send(ALLOWED_USER_ID, {
+      text: "¿La activo?",
+      documents: [{ name: "a.txt", content: "a" }],
+      onDelivered: () => (before = telegram.calls.map((c) => c.method)),
+    });
+    expect(before).toEqual(["sendMessage"]);
+  });
+
+  it("does not tell it when the message could not be sent", async () => {
+    const telegram = createFakeTelegram(() => ({ ok: false, error_code: 403, description: "Forbidden" }));
+    const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger: createLogger("error", () => {}), botConfig: telegram.botConfig });
+    const onDelivered = vi.fn();
+    await expect(channel.send(ALLOWED_USER_ID, { text: "¿La activo?", onDelivered })).rejects.toThrow();
+    expect(onDelivered).not.toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,4 @@
-# Análisis de una foto para el dietista
+# Análisis de una foto para la dietista
 
 Recibes una foto que el usuario ha enviado al bot de nutrición y, a veces, su pie de foto. Clasifícala y descríbela con los campos que pide el esquema.
 

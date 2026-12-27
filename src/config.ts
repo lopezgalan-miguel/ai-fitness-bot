@@ -42,6 +42,8 @@ export type EmailConfig = { user: string; appPassword: string; to: string };
 export type Config = CoreConfig & {
   telegramBotToken: string;
   telegramAllowedUserId: number;
+  /** The specialists' own bots. Optional: without a token, that specialist only works behind the main one. */
+  specialistBotTokens: { trainer: string | null; dietitian: string | null };
   /** HTTPS page of the profile form (Telegram Mini App). Optional: without it, only the .txt is offered. */
   profileFormUrl: string | null;
 };
@@ -64,6 +66,8 @@ const modelId = z.string().refine((id) => providerOf(id) !== null);
 
 const telegramSchema = z.object({
   TELEGRAM_BOT_TOKEN: z.string().trim().min(1),
+  TELEGRAM_BOT_TOKEN_TRAINER: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  TELEGRAM_BOT_TOKEN_DIETITIAN: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   TELEGRAM_ALLOWED_USER_ID: z
     .string()
     .regex(/^[1-9]\d*$/)
@@ -179,8 +183,16 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = parse(coreSchema.extend(telegramSchema.shape), env);
+  const { TELEGRAM_BOT_TOKEN: main, TELEGRAM_BOT_TOKEN_TRAINER: trainer, TELEGRAM_BOT_TOKEN_DIETITIAN: dietitian } = parsed;
+  // Telegram admits one reader per token: two bots with the same one would throw each other out.
+  const repeated = [
+    ...(trainer !== undefined && trainer === main ? ["TELEGRAM_BOT_TOKEN_TRAINER"] : []),
+    ...(dietitian !== undefined && (dietitian === main || dietitian === trainer) ? ["TELEGRAM_BOT_TOKEN_DIETITIAN"] : []),
+  ];
+  if (repeated.length > 0) throw new ConfigError(repeated.map((name) => `${name} (repite el token de otro bot)`));
   return {
-    telegramBotToken: parsed.TELEGRAM_BOT_TOKEN,
+    telegramBotToken: main,
+    specialistBotTokens: { trainer: trainer ?? null, dietitian: dietitian ?? null },
     telegramAllowedUserId: parsed.TELEGRAM_ALLOWED_USER_ID,
     profileFormUrl: parsed.PROFILE_FORM_URL ?? null,
     ...toCoreConfig(env, parsed, parsed.DB_PATH, parsed.BACKUP_DIR),

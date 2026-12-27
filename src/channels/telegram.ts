@@ -232,7 +232,7 @@ export class TelegramChannel implements Channel {
     return this.outbox.run(() => this.write(chatId, message, timeoutMs));
   }
 
-  private async write(chatId: number, { text, keyboard, documents = [] }: OutgoingMessage, timeoutMs?: number): Promise<void> {
+  private async write(chatId: number, { text, keyboard, documents = [], onDelivered }: OutgoingMessage, timeoutMs?: number): Promise<void> {
     // grammY types its signals with a polyfill of the standard one.
     const signal = () => (timeoutMs === undefined ? undefined : (AbortSignal.timeout(timeoutMs) as unknown as ApiSignal));
     const chunks = splitMessage(text);
@@ -241,6 +241,7 @@ export class TelegramChannel implements Channel {
       const markup = i === chunks.length - 1 ? replyMarkup(keyboard) : undefined;
       await this.bot.api.sendMessage(chatId, chunk, markup === undefined ? {} : { reply_markup: markup }, signal());
     }
+    onDelivered?.();
     for (const document of documents) {
       const bytes = typeof document.content === "string" ? Buffer.from(document.content, "utf8") : document.content;
       await this.bot.api.sendDocument(chatId, new InputFile(bytes, document.name), {}, signal());

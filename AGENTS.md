@@ -1,6 +1,6 @@
 # ai-fitness-bot
 
-Equipo de agentes de preparación física por Telegram, para un único usuario: un manager que coordina a un dietista, a un entrenador personal y a un fisioterapeuta. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
+Equipo de agentes de preparación física por Telegram, para un único usuario: un manager que coordina a una dietista, a un entrenador personal y a un fisioterapeuta. La especificación completa está en `SPEC.md` y manda sobre cualquier otra fuente: léela antes de escribir código.
 
 ## Reglas de trabajo
 
@@ -19,7 +19,10 @@ Equipo de agentes de preparación física por Telegram, para un único usuario: 
 - El bot solo atiende al `TELEGRAM_ALLOWED_USER_ID`.
 - `src/agents/shared/model.ts` es el único archivo que conoce los proveedores del modelo de lenguaje.
 - Cada agente vive en su carpeta dentro de `src/agents/`, con su definición, su prompt, sus herramientas y sus tests.
-- Los especialistas se invocan como herramientas del manager, con entrada y salida estructuradas. Hay un solo nivel de delegación y los agentes no conversan entre sí. Única excepción, acotada: la revisión de la rutina por el fisioterapeuta, que coordina el código dentro de `ask_trainer` (`src/agents/shared/routine-review.ts`); ningún agente llama a otro.
+- Cada chat lo lleva su agente: el principal, el manager; los otros dos, el entrenador y la dietista. En el principal, los especialistas se invocan como herramientas del manager; en su propio chat, un especialista solo puede llamar al fisioterapeuta. Siempre con entrada y salida estructuradas y un solo nivel de delegación: el llamado no llama a nadie y los agentes no conversan entre sí. Única excepción, acotada: la revisión de la rutina por el fisioterapeuta, que coordina el código (`src/agents/shared/routine-review.ts`).
+- Una protección del turno (deshacer, aviso sanitario, confirmaciones, retirada de dietas) vale en los tres chats: si cambias una, cámbiala en todos.
+- Un «sí» solo confirma lo que ya se había entregado al usuario en ese chat (`src/agents/shared/proposals.ts`).
+- Las voces de `knowledge/` describen un carácter: no nombran a ningún personaje ni obra.
 - Los objetivos SMART se validan por esquema y contra `config/criteria.json`; ninguno se fija sin confirmación del usuario.
 - Qué alimento es alternativa de otro lo deciden los grupos de intercambio del autor, no el modelo.
 - Todas las tablas llevan `user_id`, aunque la v1 tenga un solo usuario.

@@ -6,6 +6,8 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
+**Un chat para cada especialista** (fase 10, opcional): además del bot principal, puedes hablar directamente con el entrenador y con la nutricionista, cada uno en su propio bot y con su voz. Comparten tu perfil, tus planes, tus lesiones y lo hablado en los otros chats. El principal sigue haciéndolo todo y es el único que escribe por iniciativa propia.
+
 Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
 
 **Notas de voz**: háblale al bot como le escribes. Pasa el audio a texto, te enseña lo que ha entendido («🎤 …») y te responde. Admite hasta 5 minutos y el audio no se guarda.
@@ -19,14 +21,14 @@ Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un inf
 En la fase 7 llegó la proactividad: el bot también escribe por iniciativa propia, en hora de Madrid.
 
 - **Recordatorios** que pides hablando («avísame a las 7:30 los días de entreno»): el entreno del día, las comidas o lo que te falte por registrar. `/recordatorios` los lista y `/pausa` los corta y los reactiva. De 22:00 a 8:00 solo llegan los que pidas a una hora concreta de esa franja, que también puedes cambiar.
-- **Check-in semanal**, los domingos a las 9:00 o con `/checkin`: resume tus entrenos y tus comidas y te pregunta por el peso, la adherencia, la energía, el hambre, el sueño y las molestias. Si ese día no puedes, dilo («el domingo no estoy, hagámoslo ahora», «mejor el viernes a las 18:00») y se mueve solo el de esa semana. Con tu respuesta, el manager consulta al dietista y al entrenador y propone ajustes, o ninguno. El código dice si tu objetivo de peso va bien o está en riesgo. Los planes solo cambian si lo confirmas.
+- **Check-in semanal**, los domingos a las 9:00 o con `/checkin`: resume tus entrenos y tus comidas y te pregunta por el peso, la adherencia, la energía, el hambre, el sueño y las molestias. Si ese día no puedes, dilo («el domingo no estoy, hagámoslo ahora», «mejor el viernes a las 18:00») y se mueve solo el de esa semana. Con tu respuesta, el manager consulta a la dietista y al entrenador y propone ajustes, o ninguno. El código dice si tu objetivo de peso va bien o está en riesgo. Los planes solo cambian si lo confirmas.
 - Los avisos los escribe el código, sin llamar al modelo.
 
-En la fase 6 llegó la búsqueda web: el dietista y el entrenador buscan en internet lo que no obtienen con sus herramientas, y algún precio suelto; el fisioterapeuta, solo sobre una lesión que un profesional ya haya diagnosticado. Citan siempre la fuente. Un valor o un precio de la web se guarda como estimado, con su URL y solo si el código encuentra las cifras en el extracto; si lo corriges, manda tu dato. Es opcional: sin clave de Brave Search no hay búsqueda.
+En la fase 6 llegó la búsqueda web: la dietista y el entrenador buscan en internet lo que no obtienen con sus herramientas, y algún precio suelto; el fisioterapeuta, solo sobre una lesión que un profesional ya haya diagnosticado. Citan siempre la fuente. Un valor o un precio de la web se guarda como estimado, con su URL y solo si el código encuentra las cifras en el extracto; si lo corriges, manda tu dato. Es opcional: sin clave de Brave Search no hay búsqueda.
 
-En la fase 5 llegaron las comidas por foto: además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, del dietista de la fase 2, del entrenador y el fisioterapeuta de la fase 3 y de los PDF de la fase 4, el bot registra lo que comes.
+En la fase 5 llegaron las comidas por foto: además del alta inicial, el objetivo por fases y los objetivos SMART de la fase 1, de la dietista de la fase 2, del entrenador y el fisioterapeuta de la fase 3 y de los PDF de la fase 4, el bot registra lo que comes.
 
-- Envía una foto del plato, con un pie si quieres («después del entreno»). Un modelo de visión reconoce los alimentos y estima los gramos; el dietista busca cada alimento y calcula las kcal y los macros por código, nunca el modelo. Te muestra la estimación con lo que te quedaría del día y espera: la corriges («eran 150 g de arroz») o la confirmas, y solo cuenta cuando dices que sí. También puedes contar una comida por texto. Cada comida se guarda con su origen (foto o texto) y su confianza; la foto no se guarda nunca.
+- Envía una foto del plato, con un pie si quieres («después del entreno»). Un modelo de visión reconoce los alimentos y estima los gramos; la dietista busca cada alimento y calcula las kcal y los macros por código, nunca el modelo. Te muestra la estimación con lo que te quedaría del día y espera: la corriges («eran 150 g de arroz») o la confirmas, y solo cuenta cuando dices que sí. También puedes contar una comida por texto. Cada comida se guarda con su origen (foto o texto) y su confianza; la foto no se guarda nunca.
 - La foto de una etiqueta nutricional guarda el producto en tus alimentos, con sus valores por 100 g. Cualquier otra imagen pasa al manager, que solo recibe una descripción.
 - `/hoy` muestra, sin llamar al modelo, las comidas confirmadas de hoy, su total, lo que te queda frente a la dieta activa (o lo que va por encima), la comida pendiente si la hay y el entreno del día.
 - Si un turno falla, la comida que quedó pendiente se descarta.
@@ -46,7 +48,7 @@ Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rut
 
 ## Comandos
 
-Todo se puede pedir hablando; los comandos son atajos.
+Todo se puede pedir hablando; los comandos son atajos. En el chat del entrenador funcionan `/start`, `/entreno` y `/pdf`; en el de la nutricionista, `/start`, `/hoy` y `/pdf`. El resto, en el principal.
 
 | Comando | Qué hace |
 | --- | --- |
@@ -74,7 +76,7 @@ Todo se puede pedir hablando; los comandos son atajos.
 
 ## Cómo está planteado
 
-- **Un equipo de agentes.** Un manager conversa y delega en un dietista, un entrenador y un fisioterapeuta.
+- **Un equipo de agentes.** Un manager conversa y delega en una dietista, un entrenador y un fisioterapeuta. Los dos primeros pueden atender también su propio chat.
 - **Un solo usuario.** El bot atiende únicamente al ID de Telegram autorizado.
 - **Primero la entrevista.** Una dieta o una rutina a medida exige el perfil, las fases y el objetivo SMART; mientras falten, el bot avisa y ofrece una genérica.
 - **Los números los calcula el código.** El modelo conversa y decide qué herramienta usar; los requerimientos, los totales y las validaciones salen de funciones deterministas con tests.
@@ -106,6 +108,10 @@ Requisitos: Docker con Docker Compose.
    - La clave del proveedor elegido: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` o `GOOGLE_GENERATIVE_AI_API_KEY`.
 
    Cada agente puede usar su propio modelo con `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO` y `LLM_MODEL_TRANSLATOR`; si falta alguno, usa `LLM_MODEL`. El traductor pasa al español los nombres de los alimentos de USDA, que llegan en inglés; basta un modelo pequeño y barato, como `anthropic:claude-haiku-5-5`.
+
+   Opcionales, para hablar directamente con cada especialista:
+
+   - `TELEGRAM_BOT_TOKEN_TRAINER` y `TELEGRAM_BOT_TOKEN_DIETITIAN`: crea otro bot con BotFather para cada uno, con el nombre y la foto que quieras, y pon aquí su token. Puedes activar solo uno. Tras reiniciar, abre cada bot y pulsa «Iniciar»: Telegram no deja que un bot escriba primero. El log dice cuáles están activos (`specialist_bots`) y si alguno falla (`specialist_bot_failed`).
 
    Opcionales, para las fuentes externas de alimentos y precios:
 
@@ -145,7 +151,7 @@ Requisitos: Docker con Docker Compose.
    cp config/exercises.seed.example.json config/exercises.seed.json
    ```
 
-   - `config/criteria.json` lleva los límites como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. El dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. La sección `training` lleva el rango de series semanales por grupo muscular y la progresión: kg que se suben en tren superior y en tren inferior, y el rango de repeticiones por defecto; también la duración de una rutina en semanas (`routineDurationWeeks`, un rango con la duración media habitual de una rutina, no un criterio clínico) y cuántos ejercicios puede cambiar cada día una variación pequeña (`maxExerciseSwapsPerDay`). Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni valida dietas ni rutinas, y lo avisa en el log al arrancar (`criteria_unavailable`). La sección `training` es opcional: un `criteria.json` de la fase 2, sin ella, sigue valiendo para la nutrición (y la retirada de dietas fuera de rango), pero el entrenador no guarda rutinas ni sugiere cargas (los entrenos se registran igual) y el log lo avisa al arrancar (`criteria_training_missing`). Para activarla, cópiala de la plantilla y rellénala.
+   - `config/criteria.json` lleva los límites como rangos saludables (mínimo, valor por defecto y máximo): ritmo de cambio de peso de los objetivos, déficit y superávit calórico, proteína por kg y grasa; además, el déficit máximo en kcal, las calorías mínimas para adultos, los umbrales de composición corporal (IMC y % de grasa) y las tolerancias del plan. El bot es solo para adultos. La dietista ajusta cada usuario dentro de los rangos y el código retira cualquier dieta que se salga de ellos. La sección `training` lleva el rango de series semanales por grupo muscular y la progresión: kg que se suben en tren superior y en tren inferior, y el rango de repeticiones por defecto; también la duración de una rutina en semanas (`routineDurationWeeks`, un rango con la duración media habitual de una rutina, no un criterio clínico) y cuántos ejercicios puede cambiar cada día una variación pequeña (`maxExerciseSwapsPerDay`). Mientras falte o no valide, el bot funciona pero no fija objetivos SMART ni valida dietas ni rutinas, y lo avisa en el log al arrancar (`criteria_unavailable`). La sección `training` es opcional: un `criteria.json` de la fase 2, sin ella, sigue valiendo para la nutrición (y la retirada de dietas fuera de rango), pero el entrenador no guarda rutinas ni sugiere cargas (los entrenos se registran igual) y el log lo avisa al arrancar (`criteria_training_missing`). Para activarla, cópiala de la plantilla y rellénala.
    - `config/foods.seed.json` es tu lista de alimentos: valores por 100 g, precio por kilo, grupo de alimento (`foodGroup`, para las frecuencias semanales de la dieta), grupo de intercambio, sección de la tienda y, en los cocinados, su alimento crudo y su rendimiento. Se carga en cada arranque sin pisar las correcciones que hagas hablando con el bot (`foods_seed_loaded` o `foods_seed_unavailable` en el log).
      Puedes escribirla a mano o generarla desde USDA: copia `config/foods.seed.sources.example.json` a `config/foods.seed.sources.json` (fuera de git), pon por cada alimento su nombre en español y su identificador de USDA FoodData Central (`usdaFdcId`), más tus precios, grupos y secciones, y ejecuta `npm run foods:seed` con `USDA_API_KEY` en `.env`. El script trae de USDA los valores por 100 g y el peso de una pieza, calcula el rendimiento de los cocinados con el macro principal del alimento crudo y del cocinado, y escribe `config/foods.seed.json` citando el alimento de USDA de cada valor. Edita las fuentes, no la lista generada: los alimentos que añadas a mano a la lista y que no estén en las fuentes se conservan. Con la lista cargada, el bot resuelve esos alimentos sin consultar USDA ni traducir.
    - `config/exercises.seed.json` es tu catálogo de ejercicios: nombre, alias, grupo muscular principal, grupos secundarios y patrones de movimiento (las listas válidas están en la plantilla). Los patrones permiten al código rechazar los ejercicios que incumplen una lesión. Es opcional: el bot ya trae un catálogo base de más de 400 ejercicios, contrastado con [free-exercise-db](https://github.com/yuhonas/free-exercise-db), y un ejercicio de tu lista manda sobre el de la base con el mismo nombre. Se carga en cada arranque sin pisar los ejercicios que el entrenador añade hablando con el bot (`exercises_seed_loaded` o `exercises_seed_unavailable` en el log).
@@ -161,7 +167,7 @@ Requisitos: Docker con Docker Compose.
 
 Para actualizar a mano: `git pull` y repite el paso 6. Las migraciones de la base de datos se aplican solas al arrancar. Si falta o es inválida alguna variable, el contenedor sale con un error que nombra la variable sin mostrar su valor (`docker compose logs coach`).
 
-El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz con la que te habla el bot), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y `knowledge/criterios-*.md` (sus criterios profesionales); después basta con reiniciar el servicio (`docker compose restart`). Si el servidor se actualiza solo, cámbialos por pull request: con cambios locales, deja de actualizarse. Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
+El comportamiento del bot se ajusta sin tocar código en `knowledge/persona.md` (tono y reglas comunes), `knowledge/manager.md` (la voz del bot principal), `knowledge/voz-entrenador.md` y `knowledge/voz-nutricionista.md` (las de sus chats), `knowledge/dietista.md`, `knowledge/entrenador.md` y `knowledge/fisioterapeuta.md` (papel de cada especialista) y `knowledge/criterios-*.md` (sus criterios profesionales); después basta con reiniciar el servicio (`docker compose restart`). Si el servidor se actualiza solo, cámbialos por pull request: con cambios locales, deja de actualizarse. Las instrucciones técnicas de cada agente están en `src/agents/<agente>/prompt.md`.
 
 El servicio no publica ningún puerto: usa long polling, una conexión saliente. Corre con el sistema de archivos en solo lectura salvo `data/` y `copias/`, y su comprobación de salud verifica que la conexión con Telegram sigue viva.
 
@@ -214,6 +220,7 @@ npm test                # tests con Vitest, sin llamadas a Telegram ni a modelos
 npm run typecheck
 npm run dev             # arranca el bot leyendo .env, con recarga al guardar
 npm run chat            # habla con el equipo desde la terminal, sin Telegram
+npm run chat -- entrenador      # lo mismo, en el chat del entrenador (o nutricionista)
 npm run bench:vision    # compara modelos de visión con platos pesados (datos en data/vision-bench/)
 ```
 
@@ -221,7 +228,7 @@ Con el bot desplegado, haz las pruebas locales con `npm run chat`. `npm run dev`
 
 `npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Una foto se envía con `/foto <ruta> [pie]` y un audio, con `/audio <ruta>`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
-`npm run bench:vision` decide qué modelo lee mejor las fotos de comida. Pon en `data/vision-bench/` (fuera de git) las fotos de 10 a 15 platos que hayas pesado y un `dishes.json` con lo que dijo la báscula, alimento a alimento, con el nombre que tiene en tu lista de alimentos (el formato está al principio de `src/bench-vision.ts`). El script pasa cada foto por cada modelo (por defecto Claude Sonnet 5.5 y Claude Opus 5.5; otros, como argumentos en formato `proveedor:modelo`), busca los alimentos de la báscula y los de la estimación con la misma búsqueda que el dietista, y escribe en `data/vision-bench/` el error medio y el sesgo de cada modelo en gramos y en kcal, plato a plato. Necesita la clave de cada proveedor y, para los alimentos que no estén en tu lista, `USDA_API_KEY`. Cada ejecución cuesta las llamadas al modelo de visión.
+`npm run bench:vision` decide qué modelo lee mejor las fotos de comida. Pon en `data/vision-bench/` (fuera de git) las fotos de 10 a 15 platos que hayas pesado y un `dishes.json` con lo que dijo la báscula, alimento a alimento, con el nombre que tiene en tu lista de alimentos (el formato está al principio de `src/bench-vision.ts`). El script pasa cada foto por cada modelo (por defecto Claude Sonnet 5.5 y Claude Opus 5.5; otros, como argumentos en formato `proveedor:modelo`), busca los alimentos de la báscula y los de la estimación con la misma búsqueda que la dietista, y escribe en `data/vision-bench/` el error medio y el sesgo de cada modelo en gramos y en kcal, plato a plato. Necesita la clave de cada proveedor y, para los alimentos que no estén en tu lista, `USDA_API_KEY`. Cada ejecución cuesta las llamadas al modelo de visión.
 
 El hook `pre-commit` ejecuta [gitleaks](https://github.com/gitleaks/gitleaks) sobre los cambios preparados: usa el binario si está instalado (`brew install gitleaks`) y, si no, su imagen de Docker. La integración continua repite el escaneo sobre todo el historial, además de los tipos, los tests y la imagen de Docker.
 

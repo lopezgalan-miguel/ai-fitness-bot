@@ -21,8 +21,8 @@ import type { SettingsRepo } from "../storage/repos/settings-repo.ts";
 import type { WorkoutsRepo } from "../storage/repos/workouts-repo.ts";
 
 export type JobDeps = { plans: PlansRepo; workouts: WorkoutsRepo; meals: MealsRepo; profiles: ProfileRepo; marks: DayMarksRepo; settings: SettingsRepo; timezone: string };
-/** `checkin`: the message opens a check-in of that date, once sent. */
-export type ProactiveMessage = { speaker: Speaker; text: string; checkin?: NewCheckin; documents?: OutgoingDocument[] };
+/** `checkin`: the message opens a check-in of that date, once sent. `asksMeals`: the pending meals it asks to confirm. */
+export type ProactiveMessage = { speaker: Speaker; text: string; checkin?: NewCheckin; documents?: OutgoingDocument[]; asksMeals?: number[] };
 export type NewCheckin = { date: string; week: CheckinWeek };
 
 /** What each reminder is called, for the user and for the manager's history. */
@@ -125,7 +125,9 @@ export function reminderMessage(deps: JobDeps, reminder: Reminder, now: Date): P
   const say = (speaker: Speaker, text: string | null) => (text === null ? null : { speaker, text });
   if (reminder.type === "workout") return say("trainer", workoutReminder(deps, reminder, now));
   if (reminder.type === "meal") return say("dietitian", reminder.text ?? MEAL_REMINDER);
-  return say("manager", logReminder(deps, reminder, now));
+  const message = say("manager", logReminder(deps, reminder, now));
+  if (message === null || deps.settings.get(BODY_PAUSE_SETTING) !== null) return message;
+  return { ...message, asksMeals: deps.meals.listPending().map((meal) => meal.id) };
 }
 
 /** The figures of the seven full days before a date. */

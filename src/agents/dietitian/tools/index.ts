@@ -90,7 +90,7 @@ const choiceSchema = z
 
 const MISSING_CRITERIA =
   "Faltan los criterios profesionales (config/criteria.json): no puedo calcular requerimientos ni validar planes. " +
-  "Díselo al manager.";
+  "Díselo a quien te lo ha pedido.";
 
 function logged<T extends object>(deps: DietitianToolDeps, name: string, result: ToolResult<T>, extra: object = {}) {
   deps.logger.info("tool_called", { tool: name, ok: result.ok, ...extra });
@@ -124,7 +124,7 @@ function requirements(deps: DietitianToolDeps, choice: unknown = undefined): Too
   const phase = phases === null ? undefined : phases.phases[phases.activePhase];
   // A generic diet, accepted by the user before the phases are agreed, keeps the weight.
   const generic = deps.generic === true && phase?.energy === undefined;
-  if (phases === null && !generic) return { ok: false, error: "No hay fases del objetivo: el manager debe acordarlas antes." };
+  if (phases === null && !generic) return { ok: false, error: "No hay fases del objetivo: hay que acordarlas antes con el manager." };
   const energy = generic ? "maintenance" : phase?.energy;
   const result = calculateRequirements({
     profile: deps.profiles.get() ?? {},
@@ -224,7 +224,7 @@ export async function savePlan(
           ok: false,
           error:
             `La entrevista con el usuario no está completa (falta: ${status.missing.join("; ")}). No guardes la dieta: ` +
-            "responde que el manager debe preguntar al usuario si quiere una dieta genérica mientras tanto.",
+            "hay que preguntar al usuario si quiere una dieta genérica mientras tanto.",
         },
         "onboarding",
       );

@@ -24,6 +24,10 @@ export type KnowledgeSource = {
   promptPath: string;
   roleFile?: string;
   criteriaFile?: string;
+  /** The voice in its own chat, after the role. */
+  voiceFile?: string;
+  /** What changes with who it is talking to, after the prompt: the user in a chat, or another agent. */
+  modePaths?: string[];
 };
 
 function readRequired(path: string): string {
@@ -31,12 +35,12 @@ function readRequired(path: string): string {
   return readFileSync(path, "utf8").trim();
 }
 
-export function loadAgentKnowledge({ knowledgeDir, promptPath, roleFile, criteriaFile }: KnowledgeSource): AgentKnowledge {
+export function loadAgentKnowledge({ knowledgeDir, promptPath, roleFile, criteriaFile, voiceFile, modePaths = [] }: KnowledgeSource): AgentKnowledge {
   const criteriaPath = criteriaFile === undefined ? null : join(knowledgeDir, criteriaFile);
   return {
     persona: readRequired(join(knowledgeDir, "persona.md")),
-    role: roleFile === undefined ? null : readRequired(join(knowledgeDir, roleFile)),
-    prompt: readRequired(promptPath),
+    role: roleFile === undefined ? null : [roleFile, ...(voiceFile === undefined ? [] : [voiceFile])].map((file) => readRequired(join(knowledgeDir, file))).join("\n\n"),
+    prompt: [promptPath, ...modePaths].map(readRequired).join("\n\n"),
     criteria: criteriaPath !== null && existsSync(criteriaPath) ? readFileSync(criteriaPath, "utf8").trim() : null,
   };
 }
