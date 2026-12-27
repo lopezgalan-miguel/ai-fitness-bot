@@ -114,7 +114,7 @@ describe("photos", () => {
     expect(reply).toEqual({
       text:
         "🥗 Dietista\nHe leído la etiqueta de «Yogur natural Marca» y la he guardado en tus alimentos. Por 100 g: 61 kcal, " +
-        "3,5 g de proteínas, 4,7 g de hidratos y 3,3 g de grasas. Si algún valor no cuadra con el envase, dímelo y lo corrijo.",
+        "3,5 g de proteínas, 4,7 g de hidratos y 3,3 g de grasas. Tú tienes el envase delante: si algo no cuadra, dímelo y lo corrijo.",
     });
     expect(requests).toEqual([]);
     expect(history()).toHaveLength(2);

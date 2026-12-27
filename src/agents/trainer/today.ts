@@ -88,6 +88,6 @@ export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDep
     ...(notes.length === 0 ? [] : ["", ...notes]),
     ...(hasCaution(session.day) ? ["", CAUTION_FOOTNOTE] : []),
     "",
-    "Cuando termines, cuéntame qué has hecho (por ejemplo, «press banca 4x8 con 80») y lo apunto.",
+    "Cuando termines, cuéntame cómo ha ido (por ejemplo, «press banca 4x8 con 80») y lo apunto.",
   ].join("\n");
 }
