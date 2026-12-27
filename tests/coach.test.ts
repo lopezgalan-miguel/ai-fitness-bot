@@ -12,6 +12,7 @@ import { openDatabase } from "../src/storage/db.ts";
 import { BODY_PAUSE_SETTING } from "../src/progress/record.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
 import { MessageRepo } from "../src/storage/repos/message-repo.ts";
+import type { DayMarksRepo } from "../src/storage/repos/day-marks-repo.ts";
 import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
 import type { RoutinePlan } from "../src/domain/training.ts";
@@ -33,7 +34,7 @@ const msg = (text: string): IncomingMessage => ({
 });
 
 let settings: SettingsRepo;
-let training: { messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
+let training: { marks: DayMarksRepo; messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
   typeof idlePhotoChannel
 > & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData" | "measurements">;
 let documents: DocumentsRepo;
@@ -488,7 +489,7 @@ describe("commands of the bot's own messages", () => {
 
   it("/recordatorios lists them and /pausa stops and restarts them all", async () => {
     const handler = setup();
-    training.reminders.ensureCheckin();
+    training.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false });
     training.reminders.save({ type: "workout", schedule: { time: "07:30", days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] }, text: null, ignoreQuiet: true });
     const list = await textOf(handler(msg("/recordatorios")));
     expect(list).toContain("- Entreno: los días de entreno a las 07:30.");
@@ -542,20 +543,45 @@ describe("/exportar and /gasto", () => {
   });
 });
 
+describe("/informe", () => {
+  const handlerWith = (agent: Agent) => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  const eat = () =>
+    training.meals.confirm(
+      training.meals.savePending({ type: "lunch", description: "Arroz", eatenAt: new Date("2026-01-14T13:00:00Z"), items: [], totals: { kcal: 700, proteinG: 30, carbsG: 90, fatG: 20 }, origin: "text", confidence: "high" }).id,
+    );
+
+  it("sends the month so far by code and leaves it in the history", async () => {
+    noticeAlreadyShown();
+    eat();
+    const reply = (await handlerWith({ runTurn: async () => { throw new Error("no model"); } })(msg("/informe"))) as { text: string; documents: { name: string }[] };
+    expect(reply.documents.map((d) => d.name)).toEqual(["informe-comidas-2026-01-01-2026-01-15.pdf"]);
+    expect(reply.text).toContain("700 kcal");
+    expect(training.messages.unsummarized()).toHaveLength(2);
+  });
+
+  it("goes with the reply of a turn that asks for some dates", async () => {
+    noticeAlreadyShown();
+    eat();
+    const periodReport = { from: "2026-01-10", to: "2026-01-14" };
+    const reply = await handlerWith({ runTurn: async () => ({ text: "Aquí lo tienes.", speaker: "manager", periodReport }) })(msg("informe de esos días"));
+    expect(reply).toMatchObject({ documents: [{ name: "informe-comidas-2026-01-10-2026-01-14.pdf" }] });
+  });
+});
+
 describe("body report", () => {
   const handlerWith = (agent: Agent) => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
 
-  it("/informe sends it by code and leaves it in the history", async () => {
+  it("/cuerpo sends it by code and leaves it in the history", async () => {
     noticeAlreadyShown();
-    const reply = (await handlerWith({ runTurn: async () => { throw new Error("no model"); } })(msg("/informe"))) as { text: string; documents: { name: string }[] };
+    const reply = (await handlerWith({ runTurn: async () => { throw new Error("no model"); } })(msg("/cuerpo"))) as { text: string; documents: { name: string }[] };
     expect(reply.documents.map((d) => d.name)).toEqual(["informe-corporal-2026-01-15.pdf"]);
     expect(training.messages.unsummarized()).toHaveLength(2);
   });
 
-  it("/informe does not send it while it is paused", async () => {
+  it("/cuerpo does not send it while it is paused", async () => {
     noticeAlreadyShown();
     settings.set(BODY_PAUSE_SETTING, "1");
-    const reply = (await handlerWith(echoAgent)(msg("/informe"))) as { text: string; documents?: unknown };
+    const reply = (await handlerWith(echoAgent)(msg("/cuerpo"))) as { text: string; documents?: unknown };
     expect(reply.documents).toBeUndefined();
     expect(reply.text).toContain("en pausa");
   });
@@ -580,7 +606,7 @@ describe("body report", () => {
     training.pdfs = pdfService(db, USER_ID, { render: async () => { throw new Error("sin memoria"); } });
     const reply = (await handlerWith({ runTurn: async () => ({ text: "Guardado.", speaker: "manager", bodyReport: true }) })(msg("cintura 80"))) as { text: string; documents?: unknown };
     expect(reply.text).toContain("Guardado.");
-    expect(reply.text).toContain("/informe");
+    expect(reply.text).toContain("/cuerpo");
     expect(reply.documents).toBeUndefined();
   });
 });

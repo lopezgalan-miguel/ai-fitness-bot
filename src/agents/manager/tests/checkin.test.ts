@@ -211,7 +211,7 @@ describe("weekly check-in", () => {
       experience: "beginner", trainingDays: ["mon", "thu"], equipment: ["mancuernas"], foodPreferences: ["legumbres"],
       foodExclusions: [], weeklyFoodBudgetEur: 60, hasDietedBefore: false,
     });
-    base.reminders.ensureCheckin(clock);
+    base.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false }, clock);
     clock = new Date("2026-01-23T12:00:00Z");
     await run([toolCallResult("move_checkin", {}), toolCallResult("record_checkin_answers", ANSWERS), ...consult, toolCallResult("save_checkin", { summary: "s", adjustments: [] }), textResult("ok")]);
     expect(base.checkins.recent(1)[0]).toMatchObject({ date: "2026-01-23", status: "done", answers: ANSWERS });

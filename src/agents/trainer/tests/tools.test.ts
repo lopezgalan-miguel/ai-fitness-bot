@@ -3,6 +3,7 @@ import { z } from "zod";
 import { TEST_CRITERIA } from "../../../../tests/helpers/criteria.ts";
 import {
   addExercise,
+  correctWorkout,
   createTrainerTools,
   findExercise,
   getActiveRoutine,
@@ -26,6 +27,20 @@ function activeRoutine(deps: ReturnType<typeof trainerFixture>["deps"]) {
   if (!saved.ok) throw new Error(saved.error);
   deps.plans.activate(saved.planId);
 }
+
+describe("duration of a strength session", () => {
+  it("is kept when the user says it, and a correction without it does not lose it", () => {
+    const { deps } = trainerFixture();
+    const entries = [{ exercise: "Press banca", sets: 4, reps: 8, loadKg: 80 }];
+    expect(logWorkout(deps, { entries, durationMin: 55 })).toMatchObject({ ok: true, sessionId: 1 });
+    const duration = () => deps.workouts.sessions({ fromDate: "2026-01-01" })[0]?.durationMin;
+    expect(duration()).toBe(55);
+    expect(correctWorkout(deps, { sessionId: 1, entries: [{ ...entries[0], loadKg: 85 }] })).toMatchObject({ ok: true });
+    expect(duration()).toBe(55);
+    expect(correctWorkout(deps, { sessionId: 1, durationMin: 70 })).toMatchObject({ ok: true });
+    expect(duration()).toBe(70);
+  });
+});
 
 describe("log_workout", () => {
   it("«press banca 4x8 con 80» creates one session with 4 sets", () => {

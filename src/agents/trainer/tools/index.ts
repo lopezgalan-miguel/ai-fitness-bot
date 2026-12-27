@@ -313,6 +313,7 @@ const logWorkoutSchema = z
     routineDay: z.string().trim().min(1).max(60).optional(),
     notes: z.string().trim().max(500).optional(),
     perceivedEffort: z.number().int().min(1).max(10).optional(),
+    durationMin: z.number().int().min(1).max(600).optional(),
     entries: entriesSchema,
   })
   .strict();
@@ -475,8 +476,8 @@ export function logWorkout(deps: TrainerToolDeps, input: unknown, hooks: Trainer
     if (!resolved.ok) return logged(deps, "log_workout", resolved, { reason: "entries" });
     const { blocks } = resolved;
     const routineDay = routineDayName(deps, parsed.data.routineDay, inferDay(deps, blocks, date.date));
-    const { notes = null, perceivedEffort = null } = parsed.data;
-    const sessionId = deps.workouts.logSession({ date: date.date, routineDay, notes, perceivedEffort, sets: setInputs(blocks) }, deps.now());
+    const { notes = null, perceivedEffort = null, durationMin = null } = parsed.data;
+    const sessionId = deps.workouts.logSession({ date: date.date, routineDay, notes, perceivedEffort, durationMin, sets: setInputs(blocks) }, deps.now());
     return logged(deps, "log_workout", { ok: true as const, sessionId, date: date.date, routineDay, ...reviewSession(deps, sessionId, routineDay, blocks, hooks) });
   } catch (error) {
     return failed(deps, "log_workout", error, "No se pudo guardar el entreno.");
@@ -515,6 +516,7 @@ export function correctWorkout(deps: TrainerToolDeps, input: unknown, hooks: Tra
       routineDay,
       notes: notes ?? before.notes,
       perceivedEffort: perceivedEffort ?? before.perceivedEffort,
+      durationMin: parsed.data.durationMin ?? before.durationMin,
       sets: setInputs(blocks),
     });
     return logged(deps, "correct_workout", { ok: true as const, sessionId, date: date.date, routineDay, ...reviewSession(deps, sessionId, routineDay, blocks, hooks) });
@@ -1003,6 +1005,7 @@ export function createTrainerTools(deps: TrainerToolDeps, hooks: TrainerToolHook
       .describe("Día de la rutina al que corresponde, con su nombre en la rutina, siempre que se sepa; sin él, lo deduce el código"),
     notes: z.string().optional(),
     perceivedEffort: z.number().optional().describe("Esfuerzo percibido de la sesión, de 1 a 10"),
+    durationMin: z.number().optional().describe("Minutos que duró la sesión, solo si lo dice el usuario"),
   };
   const entries = z.array(
     z.object({

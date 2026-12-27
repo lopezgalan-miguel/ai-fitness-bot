@@ -38,7 +38,7 @@ describe("restoring a copy", () => {
     writeFileSync(join(root, "config/criteria.json"), "criterios");
     const db = openDatabase(join(root, "coach.sqlite"));
     new ProfileRepo(db, USER_ID).save({ goal: "Ganar fuerza", weightKg: 61 });
-    idleTrainingTeam(db, USER_ID).reminders.ensureCheckin(now);
+    idleTrainingTeam(db, USER_ID).reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false }, now);
     await createBackup({ db, dir: join(root, "copias"), configDir: join(root, "config") }, "2026-01-15");
     original = exportData(db, USER_ID, now);
     copy = join(root, "copias/2026-01-15");

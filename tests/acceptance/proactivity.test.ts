@@ -61,7 +61,7 @@ function boot(path: string, now: () => Date, models: { manager: ReturnType<typeo
   const channel = new TelegramChannel({ token: TEST_TOKEN, allowedUserId: ALLOWED_USER_ID, logger, botConfig: telegram.botConfig });
   const queue = new SerialQueue();
   channel.install(createCoachHandler({ ...channelDeps, agent, profiles, formUrl: null, queue, now, logger }));
-  const scheduler = createScheduler({ ...channelDeps, profiles, queue, now, logger, send: (message) => channel.send(ALLOWED_USER_ID, message) });
+  const scheduler = createScheduler({ ...channelDeps, reports: async () => ({ text: "", documents: [] }), profiles, queue, now, logger, send: (message) => channel.send(ALLOWED_USER_ID, message) });
   return {
     db, scheduler, trainerRequests, profiles, ...channelDeps,
     say: (text: string) => channel.bot.handleUpdate(messageUpdate({ text })),
@@ -84,7 +84,7 @@ describe("proactivity through Telegram", () => {
     before.profiles.save({ ...dietFixture().deps.profiles.get(), goal: "Perder grasa" });
     before.settings.set("disclaimer_shown", "2026-01-01T00:00:00.000Z");
     before.settings.set("profile_keyboard_shown", "2026-01-01T00:00:00.000Z");
-    before.reminders.ensureCheckin(clock);
+    before.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false }, clock);
     await before.say("Avísame para comer a las 14:30");
     expect(before.replies()).toEqual(["🧭 Manager\nHecho: todos los días a las 14:30."]);
     before.db.close();

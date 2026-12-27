@@ -7,6 +7,8 @@ import { createScheduler, PAUSE_SETTING, type SchedulerDeps } from "../../src/sc
 import { openDatabase } from "../../src/storage/db.ts";
 import { CheckinsRepo } from "../../src/storage/repos/checkins-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
+import { DayMarksRepo } from "../../src/storage/repos/day-marks-repo.ts";
+import { BODY_PAUSE_SETTING } from "../../src/progress/record.ts";
 import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { MessageRepo } from "../../src/storage/repos/message-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
@@ -31,6 +33,7 @@ const meal = (iso: string, kcal: number) => ({
 
 let deps: SchedulerDeps & { reminders: RemindersRepo; messages: MessageRepo };
 let sent: string[];
+let files: string[];
 let fail: boolean;
 let clock: Date;
 let lines: string[];
@@ -38,6 +41,7 @@ let lines: string[];
 beforeEach(() => {
   const db = openDatabase(":memory:");
   sent = [];
+  files = [];
   lines = [];
   fail = false;
   // Thursday 15 January 2026, 13:00 in Madrid.
@@ -51,6 +55,8 @@ beforeEach(() => {
     profiles: new ProfileRepo(db, USER_ID),
     settings: new SettingsRepo(db, USER_ID),
     messages: new MessageRepo(db, USER_ID),
+    marks: new DayMarksRepo(db, USER_ID),
+    reports: async ({ from, to }) => ({ text: `Informe ${from} ${to}`, documents: [{ name: "informe.pdf", content: new Uint8Array([1]) }] }),
     queue: new SerialQueue(),
     timezone: "Europe/Madrid",
     now: () => clock,
@@ -58,6 +64,7 @@ beforeEach(() => {
     send: async (message: OutgoingMessage) => {
       if (fail) throw new Error("sin red");
       sent.push(message.text);
+      files.push(...(message.documents ?? []).map((d) => d.name));
     },
   };
   deps.profiles.save(complete);
@@ -241,8 +248,83 @@ describe("log reminder", () => {
   });
 });
 
+describe("question of the day", () => {
+  const typed = (type: "breakfast" | "lunch" | "dinner", iso: string) => deps.meals.confirm(deps.meals.savePending({ ...meal(iso, 500), type }, clock).id);
+
+  it("asks for the main meals without a log, until the user says there are no more", async () => {
+    typed("breakfast", "2026-01-16T08:00:00Z");
+    typed("lunch", "2026-01-16T13:00:00Z");
+    add({ type: "log", time: "21:30" });
+    // Friday: not a training day.
+    await tickAt("2026-01-16T20:30:10Z");
+    expect(sent).toEqual([expect.stringMatching(/falta la cena/)]);
+    expect(sent[0]).not.toContain("entreno");
+    deps.marks.set("2026-01-19", "meals_closed");
+    deps.marks.set("2026-01-19", "no_training");
+    await tickAt("2026-01-19T20:30:10Z");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("without a routine, asks for the training on the days of the profile", async () => {
+    for (const type of ["breakfast", "lunch", "dinner"] as const) typed(type, "2026-01-15T12:00:00Z");
+    add({ type: "log", time: "21:30" });
+    await tickAt("2026-01-15T20:30:10Z");
+    expect(sent).toEqual([expect.stringMatching(/entreno de hoy/)]);
+  });
+
+  it("once a week, goes over the last seven days", async () => {
+    typed("lunch", "2026-01-13T12:00:00Z");
+    add({ type: "log", schedule: { time: "21:30", days: ["thu"] } });
+    // From Friday 9 to Thursday 15; training on Monday 12 and Thursday 15.
+    await tickAt("2026-01-15T20:30:10Z");
+    expect(sent[0]).toContain("viernes 9");
+    expect(sent[0]).not.toContain("martes 13");
+    expect(sent[0]).toMatch(/entreno[^\n]*lunes 12 y jueves 15/i);
+  });
+
+  it("does not ask for meals while the tracking is paused for health", async () => {
+    deps.settings.set(BODY_PAUSE_SETTING, "1");
+    add({ type: "log", time: "21:30" });
+    await tickAt("2026-01-16T20:30:10Z");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("report", () => {
+  it("arrives on the first of the month with the month before, once, also after a long stop", async () => {
+    clock = new Date("2025-12-20T12:00:00Z");
+    add({ type: "report", schedule: { time: "09:00", days: [], monthDay: 1 } });
+    await tickAt("2026-01-01T07:59:50Z");
+    expect(sent).toEqual([]);
+    await tickAt("2026-01-01T15:00:00Z");
+    await tickAt("2026-01-01T15:00:30Z");
+    expect(sent).toEqual(["🧭 Manager\nInforme 2025-12-01 2025-12-31"]);
+    expect(files).toEqual(["informe.pdf"]);
+  });
+
+  it("is tried again if it could not be prepared", async () => {
+    clock = new Date("2025-12-20T12:00:00Z");
+    add({ type: "report", schedule: { time: "09:00", days: [], monthDay: 1 } });
+    const { reports } = deps;
+    deps.reports = async () => { throw new Error("sin memoria"); };
+    await tickAt("2026-01-01T08:00:10Z");
+    expect(sent).toEqual([]);
+    deps.reports = reports;
+    await tickAt("2026-01-01T08:00:40Z");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("does not go out without anything to tell", async () => {
+    clock = new Date("2025-12-20T12:00:00Z");
+    add({ type: "report", schedule: { time: "09:00", days: [], monthDay: 1 } });
+    deps.reports = async () => ({ text: "nada", documents: [] });
+    await tickAt("2026-01-01T08:00:10Z");
+    expect(sent).toEqual([]);
+  });
+});
+
 describe("weekly check-in", () => {
-  beforeEach(() => deps.reminders.ensureCheckin(clock));
+  beforeEach(() => void add({ type: "checkin", schedule: { time: "09:00", days: ["sun"] } }));
 
   it("arrives on Sunday at nine with the figures of the last seven full days", async () => {
     deps.plans.activate(deps.plans.saveDraft("training", routine([{ name: "Torso", weekday: "mon", exercises: [], activity }, { name: "Pierna", weekday: "thu", exercises: [], activity }]), "r", clock).id, clock);

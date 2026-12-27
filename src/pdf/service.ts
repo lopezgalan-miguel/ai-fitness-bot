@@ -14,12 +14,15 @@ import type { PlansRepo, PlanType, StoredPlan } from "../storage/repos/plans-rep
 import type { ProfileRepo } from "../storage/repos/profile-repo.ts";
 import type { MeasurementsRepo } from "../storage/repos/measurements-repo.ts";
 import type { ProgressSource } from "../progress/progress-source.ts";
+import type { DateRange } from "../domain/checkin.ts";
+import { periodData, periodText, type PeriodDeps } from "../reports/period.ts";
 import { fullHistory } from "../progress/evolution.ts";
 import type { PdfTheme } from "./config.ts";
 import { buildBodyDocument } from "./templates/body.ts";
+import { buildMealsReport, buildTrainingReport } from "./templates/period.ts";
 import { buildDocument, renderDocument, type PdfData } from "./render.ts";
 
-export type PdfServiceDeps = {
+export type PdfServiceDeps = PeriodDeps & {
   plans: PlansRepo;
   foods: FoodsRepo;
   prices: PriceResolver;
@@ -43,11 +46,15 @@ export type PdfServiceDeps = {
 /** A PDF ready to send: its file name and bytes, and the plan it comes from. */
 export type PdfFile = { name: string; content: Uint8Array; type: PlanType; planId: number; version: number };
 
+export type PeriodReports = { text: string; documents: { name: string; content: Uint8Array }[] };
+
 export type PdfService = {
   /** The PDF of a stored plan, rendered by code (no model) and recorded in `documents`. Throws if it cannot. */
   forPlan(planId: number, trigger: DocumentTrigger): Promise<PdfFile>;
   /** The body report of today, by code. null if the profile lacks the sex, the birth date, the height or the weight. */
   bodyReport(): Promise<{ name: string; content: Uint8Array } | null>;
+  /** The meals and the training of some days, by code: the PDFs of what there is to tell, and the text that goes with them. */
+  periodReports(range: DateRange): Promise<PeriodReports>;
   /** The active diet and routine, those that exist, the diet first. */
   activePlans(): StoredPlan[];
 };
@@ -120,6 +127,19 @@ export function createPdfService(deps: PdfServiceDeps): PdfService {
       const content = await render(model, deps.theme);
       deps.logger.info("pdf_generated", { type: "body", bytes: content.byteLength });
       return { name: model.fileName, content };
+    },
+    async periodReports(range) {
+      const generatedAt = now();
+      const data = periodData(deps, range, generatedAt);
+      const context = { range, generatedAt, timezone: deps.timezone };
+      const models = [
+        ...(data.meals === null ? [] : [buildMealsReport(data.meals, context)]),
+        ...(data.training === null ? [] : [buildTrainingReport(data.training, data.energy, context)]),
+      ];
+      const documents: PeriodReports["documents"] = [];
+      for (const model of models) documents.push({ name: model.fileName, content: await render(model, deps.theme) });
+      deps.logger.info("pdf_generated", { type: "period", documents: documents.length });
+      return { text: periodText(data), documents };
     },
     activePlans() {
       return (["diet", "training"] as const).map((type) => deps.plans.getActive(type)).filter((p): p is StoredPlan => p !== null);

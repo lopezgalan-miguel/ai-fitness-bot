@@ -14,6 +14,8 @@ export type SessionInput = {
   routineDay?: string | null;
   notes?: string | null;
   perceivedEffort?: number | null;
+  /** Null: the user did not say. */
+  durationMin?: number | null;
   sets: SetInput[];
 };
 
@@ -33,6 +35,7 @@ export type LoggedSession = {
   routineDay: string | null;
   notes: string | null;
   perceivedEffort: number | null;
+  durationMin: number | null;
   sets: LoggedSet[];
 };
 
@@ -85,10 +88,10 @@ export class WorkoutsRepo {
     try {
       const result = this.db
         .prepare(
-          `INSERT INTO workout_sessions (user_id, date, routine_day, notes, perceived_effort, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO workout_sessions (user_id, date, routine_day, notes, perceived_effort, duration_min, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(this.userId, session.date, session.routineDay ?? null, session.notes ?? null, session.perceivedEffort ?? null, now.toISOString());
+        .run(this.userId, session.date, session.routineDay ?? null, session.notes ?? null, session.perceivedEffort ?? null, session.durationMin ?? null, now.toISOString());
       const sessionId = Number(result.lastInsertRowid);
       this.insertSets(sessionId, session.sets);
       this.db.exec("COMMIT");
@@ -120,8 +123,8 @@ export class WorkoutsRepo {
     this.db.exec("BEGIN");
     try {
       const result = this.db
-        .prepare("UPDATE workout_sessions SET date = ?, routine_day = ?, notes = ?, perceived_effort = ? WHERE user_id = ? AND id = ?")
-        .run(session.date, session.routineDay ?? null, session.notes ?? null, session.perceivedEffort ?? null, this.userId, id);
+        .prepare("UPDATE workout_sessions SET date = ?, routine_day = ?, notes = ?, perceived_effort = ?, duration_min = ? WHERE user_id = ? AND id = ?")
+        .run(session.date, session.routineDay ?? null, session.notes ?? null, session.perceivedEffort ?? null, session.durationMin ?? null, this.userId, id);
       if (Number(result.changes) !== 1) throw new Error(`Session ${id} not found`);
       this.db.prepare("DELETE FROM workout_sets WHERE user_id = ? AND session_id = ?").run(this.userId, id);
       this.insertSets(id, session.sets);
@@ -245,6 +248,7 @@ export class WorkoutsRepo {
       routineDay: nullableText(row.routine_day),
       notes: nullableText(row.notes),
       perceivedEffort: nullableNumber(row.perceived_effort),
+      durationMin: nullableNumber(row.duration_min),
       sets: sets.map((set) => ({
         exercise: String(set.name),
         setNumber: Number(set.set_number),

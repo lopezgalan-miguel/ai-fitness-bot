@@ -35,11 +35,23 @@ describe("set_reminder", () => {
   });
 
   it("moves the check-in instead of adding another, always once a week", () => {
-    deps.reminders.ensureCheckin();
+    deps.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false });
     expect(setReminder(deps, { type: "checkin", time: "10:00", days: ["mon"] })).toMatchObject({ ok: true, reminder: { id: 1, when: "los lunes a las 10:00" } });
     expect(setReminder(deps, { type: "checkin", time: "10:00", days: ["mon", "tue"] })).toMatchObject({ ok: false });
     expect(setReminder(deps, { type: "checkin", time: "11:00" })).toMatchObject({ ok: true, reminder: { when: "los lunes a las 11:00" } });
     expect(deps.reminders.list()).toHaveLength(1);
+  });
+
+  it("changes how often the report and the question of the day come, instead of adding another", () => {
+    deps.reminders.ensureDefaults();
+    expect(setReminder(deps, { type: "report", days: ["mon"] })).toMatchObject({ ok: true, reminder: { when: "los lunes a las 09:00" } });
+    expect(setReminder(deps, { type: "report", monthDay: "last", time: "20:00" })).toMatchObject({ ok: true, reminder: { when: "el último día de cada mes a las 20:00" } });
+    expect(setReminder(deps, { type: "report", days: ["mon", "thu"] })).toMatchObject({ ok: false, error: expect.stringMatching(/semanal o mensual/) });
+    expect(setReminder(deps, { type: "log", days: ["sun"] })).toMatchObject({ ok: true, reminder: { when: "los domingos a las 21:30" } });
+    expect(setReminder(deps, { type: "log", monthDay: 1 })).toMatchObject({ ok: true, reminder: { when: "el día 1 de cada mes a las 21:30" } });
+    expect(deps.reminders.list()).toHaveLength(3);
+    expect(setReminder(deps, { type: "meal", time: "14:00", monthDay: 1 })).toMatchObject({ ok: false });
+    expect(setReminder(deps, { type: "meal" })).toMatchObject({ ok: false, error: expect.stringMatching(/hora/) });
   });
 
   it("refuses what is not a reminder", () => {
@@ -52,7 +64,7 @@ describe("set_reminder", () => {
 
 describe("the rest", () => {
   it("deletes a reminder, and turns off the check-in", () => {
-    deps.reminders.ensureCheckin();
+    deps.reminders.save({ type: "checkin", schedule: { time: "09:00", days: ["sun"] }, text: null, ignoreQuiet: false });
     setReminder(deps, { type: "meal", time: "14:00" });
     expect(deleteReminder(deps, { id: 2 })).toMatchObject({ ok: true });
     expect(deleteReminder(deps, { id: 2 })).toMatchObject({ ok: false });

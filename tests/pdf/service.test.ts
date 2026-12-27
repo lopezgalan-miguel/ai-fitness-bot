@@ -10,6 +10,10 @@ import { DocumentsRepo } from "../../src/storage/repos/documents-repo.ts";
 import { FoodsRepo } from "../../src/storage/repos/foods-repo.ts";
 import { ExercisesRepo } from "../../src/storage/repos/exercises-repo.ts";
 import { InjuriesRepo } from "../../src/storage/repos/injuries-repo.ts";
+import { DayMarksRepo } from "../../src/storage/repos/day-marks-repo.ts";
+import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
+import { SettingsRepo } from "../../src/storage/repos/settings-repo.ts";
+import { WorkoutsRepo } from "../../src/storage/repos/workouts-repo.ts";
 import { PlansRepo } from "../../src/storage/repos/plans-repo.ts";
 import { PricesRepo } from "../../src/storage/repos/prices-repo.ts";
 import { ProfileRepo } from "../../src/storage/repos/profile-repo.ts";
@@ -36,6 +40,10 @@ function setup(extra: Partial<PdfServiceDeps> = {}) {
     documents: new DocumentsRepo(db, USER_ID),
     measurements: new MeasurementsRepo(db, USER_ID),
     progress: new BodyProgressSource(new MeasurementsRepo(db, USER_ID)),
+    meals: new MealsRepo(db, USER_ID),
+    workouts: new WorkoutsRepo(db, USER_ID),
+    marks: new DayMarksRepo(db, USER_ID),
+    settings: new SettingsRepo(db, USER_ID),
     criteria: TEST_CRITERIA,
     theme: DEFAULT_PDF_THEME,
     timezone: "Europe/Madrid",

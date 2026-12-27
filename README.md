@@ -6,7 +6,9 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/informe`.
+Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
+
+**Informe de comidas y entrenos**, el día 1 de cada mes a las 9:00 o cuando quieras con `/informe`, en dos PDF: las calorías de cada día frente a las de la dieta que tenías activa, y los entrenos hechos frente a los previstos, con una estimación del gasto. A las 21:30 el bot te pregunta por las comidas o el entreno que falten por apuntar; si está todo, no escribe. Las dos cosas se cambian hablando: «hazlo semanal», «pregúntame a las 21:00», «no me lo envíes».
 
 En la fase 7 llegó la proactividad: el bot también escribe por iniciativa propia, en hora de Madrid.
 
@@ -146,7 +148,7 @@ Las copias están en el mismo servidor, así que no te protegen si lo pierdes: l
 
 ### Límites de gasto
 
-Entre todos los agentes, el bot hace como mucho 200 llamadas al modelo al día (`DAILY_CALL_LIMIT`). Al llegar, avisa y no llama más hasta medianoche; los avisos, `/hoy`, `/entreno`, `/pdf`, `/informe` y `/exportar` siguen funcionando. `/gasto` enseña lo que llevas. `MAX_TURN_TOKENS` corta un solo mensaje que se dispare.
+Entre todos los agentes, el bot hace como mucho 200 llamadas al modelo al día (`DAILY_CALL_LIMIT`). Al llegar, avisa y no llama más hasta medianoche; los avisos, `/hoy`, `/entreno`, `/pdf`, `/informe`, `/cuerpo` y `/exportar` siguen funcionando. `/gasto` enseña lo que llevas. `MAX_TURN_TOKENS` corta un solo mensaje que se dispare.
 
 ### Actualización automática
 

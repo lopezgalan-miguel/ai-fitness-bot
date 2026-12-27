@@ -7,6 +7,7 @@ import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
 import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
 import type { GoalPhases, PhaseEnergy } from "../../domain/goal-phases.ts";
+import type { DateRange } from "../../domain/checkin.ts";
 import type { Criteria } from "../../domain/criteria.ts";
 import type { Goal } from "../../domain/goals.ts";
 import type { GoalsRepo } from "../../storage/repos/goals-repo.ts";
@@ -22,6 +23,7 @@ import { DAY_ES } from "../../domain/profile-form.ts";
 import type { ExercisesRepo } from "../../storage/repos/exercises-repo.ts";
 import type { InjuriesRepo } from "../../storage/repos/injuries-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
+import type { DayMarksRepo } from "../../storage/repos/day-marks-repo.ts";
 import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import { routineInjuryConflicts } from "./tools/plans.ts";
 import { withSources, type WebSources } from "../shared/web-search.ts";
@@ -240,6 +242,8 @@ export type AgentDeps = {
   /** Quiet hours and pause of what the bot sends on its own. */
   settings: SettingsRepo;
   checkins: CheckinsRepo;
+  /** What the user says of a day: that they did not train, or that no more meals are coming. */
+  marks: DayMarksRepo;
   progress: ProgressSource;
   measurements: MeasurementsRepo;
   /** Specialists are tools of the manager: one level of delegation. */
@@ -261,7 +265,7 @@ export type AgentDeps = {
  * The reply of a turn and who prepared it: a specialist when it answered in this turn. `activatedPlanIds`:
  * the plans that `activate_plan` activated in the turn, from code, so their PDF goes with the reply. `bodyReport`: the body report goes with it.
  */
-export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[]; bodyReport?: true };
+export type TurnReply = { text: string; speaker: Speaker; activatedPlanIds?: number[]; bodyReport?: true; periodReport?: DateRange };
 export type Agent = { runTurn(text: string): Promise<TurnReply> };
 
 function roleOf(message: ModelMessage): StoredMessageInput["role"] {
@@ -295,6 +299,7 @@ export function createAgent(deps: AgentDeps): Agent {
         reminders: deps.reminders,
         settings: deps.settings,
         checkins: deps.checkins,
+        marks: deps.marks,
         workouts: deps.workouts,
         progress: deps.progress,
         measurements: deps.measurements,
@@ -357,6 +362,7 @@ export function createAgent(deps: AgentDeps): Agent {
         plans.discardDraftsSince(turnStartedAt);
         workouts.discardSince(turnStartedAt);
         meals.discardPendingSince(turnStartedAt);
+        deps.marks.discardSince(turnStartedAt);
         deps.checkins.reopenSince(turnStartedAt);
         throw error;
       }
@@ -421,11 +427,13 @@ export function createAgent(deps: AgentDeps): Agent {
       // after asking the physio is the manager's (a generic diet or routine keeps its specialist's label).
       const interviewing = !onboarding.complete && only?.speaker === "physio";
       const speaker = only !== null && (reply === undefined || (!managerActed && !interviewing)) ? only.speaker : "manager";
+      const report = toolResults.findLast((r) => r.toolName === "send_report" && outputOf(r).ok === true)?.output as { periodReport: DateRange } | undefined;
       return {
         text: webSources.reduce(withSources, aboutInjury ? withProfessionalAdvice(final) : final),
         speaker,
         ...(activatedPlanIds.length === 0 ? {} : { activatedPlanIds }),
         ...(toolResults.some((r) => BODY_TOOLS.has(r.toolName) && (r.output as { report?: unknown }).report === true) ? { bodyReport: true as const } : {}),
+        ...(report === undefined ? {} : { periodReport: report.periodReport }),
       };
     },
   };
