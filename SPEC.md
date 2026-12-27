@@ -15,6 +15,7 @@ Qué hace la primera versión:
 - Entrega la dieta y la rutina en PDF.
 - Estima calorías y macros de una comida a partir de una foto y la guarda tras confirmación.
 - Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
+- Envía por correo los planes, los informes y la evolución, solo cuando el usuario lo pide (añadido el 27 de diciembre de 2026).
 - Entiende notas de voz, que pasa a texto (añadido el 27 de diciembre de 2026).
 
 Qué queda fuera de la primera versión:
@@ -129,6 +130,7 @@ ai-fitness-bot/
       transcriber/        agent.ts, tests/ (notas de voz; lo llama el código)
       shared/             model.ts, context.ts, types.ts
     foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts, translation.ts
+    email/                envío por correo: service.ts, gmail.ts
     web/                  búsqueda web: search.ts (interfaz), brave.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
@@ -564,6 +566,15 @@ Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectar
 - El informe llega al guardar medidas, al pedirlo y con `/cuerpo`, sin modelo. La cintura y la cadera cuentan durante 14 días. Con embarazo o señales de un trastorno alimentario, el manager lo pone en pausa y el código no guarda medidas ni envía el informe, tampoco con `/cuerpo`. No se registra en `documents`: se regenera desde los datos.
 - El dietista recibe la evolución en su contexto, calculada por código.
 
+## Correo
+
+Añadido el 27 de diciembre de 2026, a petición de Miguel.
+
+- `/correo` envía todo sin modelo: dieta y rutina activas, informes de comidas y entrenos de los tres últimos meses e informe corporal con todas las mediciones. Con texto detrás, o hablando, el manager elige las partes con `send_email`.
+- El bot nunca envía un correo por su cuenta. La dirección es fija (`EMAIL_TO`): ni el modelo ni un mensaje pueden cambiarla. Como mucho, un correo por mensaje del usuario.
+- Son los mismos PDF que en el chat, preparados por código. Lo que no exista o falle se dice, y el resto se envía. Con la pausa por salud, no va el informe corporal, ni las comidas.
+- Sale por SMTP de Gmail con una contraseña de aplicación y TLS obligatorio (`src/email/`), con `nodemailer`, que no tiene dependencias. Sin `GMAIL_USER`, el bot avisa de que no está configurado.
+
 ## Seguridad y privacidad
 
 El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud se quedan en el VPS salvo lo que viaja al proveedor del LLM.
@@ -573,6 +584,7 @@ El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud 
 - Secretos: solo en `.env`, fuera de git y con permisos 600.
 - Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data` y `/app/copias`.
 - Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM, y las notas de voz, al de `LLM_TRANSCRIPTION_MODEL`. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
+- Correo: cuando el usuario lo pide, sus planes e informes salen hacia Gmail y quedan en su buzón.
 - Fotos y audios: se procesan en memoria y no se guardan. Queda en el historial el texto de la nota de voz.
 - Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
 - Gasto: máximo de pasos y de tokens por turno (`MAX_TURN_TOKENS`, 3 000 000 entre todos los agentes) y tope diario de llamadas (`DAILY_CALL_LIMIT`, 200, con los reintentos); al superarlo, el bot avisa y deja de llamar al modelo hasta medianoche, aunque haya un turno a medias. Lo que resuelve el código sigue funcionando. El log lleva cada noche una línea `daily_usage` por agente.
@@ -629,6 +641,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `BACKUP_DIR` | Carpeta de las copias nocturnas; por defecto, `copias` |
 | `LOG_LEVEL` | Nivel de log |
 | `BRAVE_SEARCH_API_KEY` | Clave de Brave Search; opcional: sin ella no hay búsqueda web |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `EMAIL_TO` | Cuenta que envía los correos, su contraseña de aplicación y dirección que los recibe (por defecto, la misma cuenta); opcionales |
 | `PROFILE_FORM_URL` | Dirección HTTPS del formulario del perfil (Mini App); opcional |
 
 Puesta en marcha:

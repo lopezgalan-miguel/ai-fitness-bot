@@ -18,6 +18,8 @@ export type BodyReport = {
   current: CurrentBody;
   /** Oldest first. */
   history: BodySnapshot[];
+  /** Every measurement in the table, not only the last ones. */
+  fullHistory?: boolean;
   generatedAt: Date;
   timezone: string;
 };
@@ -26,7 +28,7 @@ const MAX_ROWS = 10;
 const ratio = (value: number) => value.toFixed(2).replace(".", ",");
 
 /** The body report, with the layout of Corparex: figures, metabolism, composition, ratios and evolution. */
-export function buildBodyDocument({ current: body, history, generatedAt, timezone }: BodyReport): PdfDocumentModel {
+export function buildBodyDocument({ current: body, history, fullHistory = false, generatedAt, timezone }: BodyReport): PdfDocumentModel {
   const today = localIsoDate(generatedAt, timezone);
   const { sex, age, heightCm, weightKg, weightDate, weightIsOld, waist, hip, fat, metrics: m } = body;
 
@@ -99,7 +101,7 @@ export function buildBodyDocument({ current: body, history, generatedAt, timezon
   if (ratios.length > 0) composition.push({ kind: "stats", items: ratios });
   if (composition.length > 0) sections.push({ title: "Composición", blocks: composition });
 
-  if (history.length >= 2) sections.push(evolution(history, sex, heightCm));
+  if (history.length >= 2) sections.push(evolution(history, sex, heightCm, fullHistory ? history.length : MAX_ROWS));
 
   const generated = formatDateTime(generatedAt, timezone);
   return {
@@ -116,8 +118,8 @@ export function buildBodyDocument({ current: body, history, generatedAt, timezon
   };
 }
 
-function evolution(history: BodySnapshot[], sex: Sex, heightCm: number): PdfSection {
-  const shown = history.slice(-MAX_ROWS);
+function evolution(history: BodySnapshot[], sex: Sex, heightCm: number, maxRows: number): PdfSection {
+  const shown = history.slice(-maxRows);
   const show = (value: number | undefined, unit: string) => (value === undefined ? "—" : `${formatNumber(value)} ${unit}`);
   /** Estimated from the same day's weight and waist; a measured one says nothing here: they are not comparable. */
   const estimated = ({ weightKg, perimetersCm }: BodySnapshot) =>

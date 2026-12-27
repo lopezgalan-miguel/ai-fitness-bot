@@ -29,6 +29,9 @@ import type { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
 import { todayWorkout } from "./agents/trainer/today.ts";
 import { todayMeals } from "./agents/dietitian/today.ts";
 import type { DietitianAnswer } from "./agents/dietitian/agent.ts";
+import { EMAIL_OFF } from "./agents/manager/tools/email.ts";
+import { EMAIL_PARTS, type Emailer } from "./email/service.ts";
+import { formatList } from "./pdf/document.ts";
 import type { Transcriber } from "./agents/transcriber/agent.ts";
 import type { PhotoAnalysis, PhotoInput } from "./agents/dietitian/vision.ts";
 import type { FoodsRepo } from "./storage/repos/foods-repo.ts";
@@ -76,6 +79,8 @@ const REPORT_COMMAND = /^\/(?:informe|report)(@\w+)?(\s|$)/;
 const BODY_COMMAND = /^\/(?:cuerpo|body)(@\w+)?(\s|$)/;
 /** With what the user wants after it, if anything. */
 const GOAL_COMMAND = /^\/(?:meta|goal)(?:@\w+)?(?:\s+([\s\S]*))?$/;
+/** With what to send after it, if not everything. */
+const EMAIL_COMMAND = /^\/(?:correo|email)(?:@\w+)?(?:\s+([\s\S]*))?$/;
 const SPEND_COMMAND = /^\/(?:gasto|usage)(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
@@ -116,6 +121,8 @@ export type CoachDeps = {
   photos: { analyze(input: PhotoInput): Promise<PhotoAnalysis> };
   /** Voice notes: what they say goes to the manager. null: no model configured for them. */
   transcriber: Transcriber | null;
+  /** /correo: the plans and the progress by email. null: no account configured. */
+  emailer: Emailer | null;
   /** The dietitian, asked by code with a photo's estimate: the photo does not go through the manager. */
   dietitian: { ask(request: string): Promise<DietitianAnswer> };
   foods: FoodsRepo;
@@ -398,6 +405,17 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
   }
 
+  /** /correo sends everything without the model; with what the user wants after it, the manager chooses. */
+  async function emailCommand(wanted: string, prefix: string): Promise<OutgoingMessage> {
+    if (wanted !== "" && deps.emailer !== null) return managerTurn(`Envíame por correo: ${wanted}`, prefix);
+    const result = await (deps.emailer?.send({ parts: [...EMAIL_PARTS] }) ?? { ok: false as const, error: EMAIL_OFF });
+    const text = !result.ok
+      ? result.error
+      : `Te he enviado por correo ${formatList(result.sent)}.${result.missing.length === 0 ? "" : `\n\nNo va:\n${result.missing.map((m) => `- ${m}.`).join("\n")}`}`;
+    remember("/correo", text);
+    return { text: prefix + formatReply("manager", text), ...keyboardAfterTurn(false) };
+  }
+
   /** /exportar and /gasto without the model. The history keeps that they were asked for, not the data. */
   function dataCommand(command: "/exportar" | "/gasto", prefix: string): OutgoingMessage {
     try {
@@ -572,6 +590,8 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);
       if (PAUSE_COMMAND.test(text)) return proactiveCommand("pause", prefix);
       if (EXPORT_COMMAND.test(text)) return dataCommand("/exportar", prefix);
+      const email = EMAIL_COMMAND.exec(text);
+      if (email !== null) return emailCommand(email[1]?.trim() ?? "", prefix);
       if (SPEND_COMMAND.test(text)) return dataCommand("/gasto", prefix);
       return managerTurn(msg.text, prefix);
     });

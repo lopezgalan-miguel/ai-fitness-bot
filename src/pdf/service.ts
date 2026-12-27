@@ -51,8 +51,8 @@ export type PeriodReports = { text: string; documents: { name: string; content: 
 export type PdfService = {
   /** The PDF of a stored plan, rendered by code (no model) and recorded in `documents`. Throws if it cannot. */
   forPlan(planId: number, trigger: DocumentTrigger): Promise<PdfFile>;
-  /** The body report of today, by code. null if the profile lacks the sex, the birth date, the height or the weight. */
-  bodyReport(): Promise<{ name: string; content: Uint8Array } | null>;
+  /** The body report of today, by code, with the last measurements or, with `fullHistory`, all of them. null if the profile lacks the sex, the birth date, the height or the weight. */
+  bodyReport(options?: { fullHistory: boolean }): Promise<{ name: string; content: Uint8Array } | null>;
   /** The meals and the training of some days, by code: the PDFs of what there is to tell, and the text that goes with them. */
   periodReports(range: DateRange): Promise<PeriodReports>;
   /** The active diet and routine, those that exist, the diet first. */
@@ -117,13 +117,13 @@ export function createPdfService(deps: PdfServiceDeps): PdfService {
       deps.logger.info("pdf_generated", { type: stored.type, version: stored.version, trigger, bytes: content.byteLength });
       return { name, content, type: stored.type, planId: stored.id, version: stored.version };
     },
-    async bodyReport() {
+    async bodyReport(options) {
       const generatedAt = now();
       const { timezone } = deps;
       const current = currentBody(deps.profiles.get(), deps.measurements.list(), localIsoDate(generatedAt, timezone));
       if (current === null) return null;
       const history = await fullHistory(deps.progress, generatedAt);
-      const model = buildBodyDocument({ current, history, generatedAt, timezone });
+      const model = buildBodyDocument({ current, history, generatedAt, timezone, fullHistory: options?.fullHistory ?? false });
       const content = await render(model, deps.theme);
       deps.logger.info("pdf_generated", { type: "body", bytes: content.byteLength });
       return { name: model.fileName, content };

@@ -29,6 +29,7 @@ import { routineInjuryConflicts } from "./tools/plans.ts";
 import { withSources, type WebSources } from "../shared/web-search.ts";
 import { checkinSection } from "./tools/checkin.ts";
 import { createTools } from "./tools/index.ts";
+import type { Emailer } from "../../email/service.ts";
 import type { ProgressSource } from "../../progress/progress-source.ts";
 import type { MeasurementsRepo } from "../../storage/repos/measurements-repo.ts";
 import type { CheckinsRepo } from "../../storage/repos/checkins-repo.ts";
@@ -240,6 +241,8 @@ export type AgentDeps = {
   marks: DayMarksRepo;
   progress: ProgressSource;
   measurements: MeasurementsRepo;
+  /** The plans and the progress by email; null without an account. */
+  emailer: Emailer | null;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -297,6 +300,7 @@ export function createAgent(deps: AgentDeps): Agent {
         workouts: deps.workouts,
         progress: deps.progress,
         measurements: deps.measurements,
+        emailer: deps.emailer,
         timezone,
         logger,
         now,

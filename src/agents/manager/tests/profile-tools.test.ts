@@ -112,6 +112,7 @@ describe("createTools", () => {
       "save_body_measurements",
       "save_checkin",
       "send_body_report",
+      "send_email",
       "send_report",
       "set_goal_phases",
       "set_quiet_hours",

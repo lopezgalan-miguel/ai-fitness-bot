@@ -15,6 +15,8 @@ export type CoreConfig = {
   models: { manager: string; dietitian: string; trainer: string; physio: string; translator: string; vision: string };
   /** `provider:model` for the voice notes. Optional: without it, the bot does not listen to them. */
   transcriptionModel: string | null;
+  /** Optional: without it, nothing goes out by email. */
+  email: EmailConfig | null;
   dbPath: string;
   maxSteps: number;
   /** Steps of a specialist per request: composing a weekly plan takes several tool calls. */
@@ -33,6 +35,9 @@ export type CoreConfig = {
   /** Where the nightly copies go; null: none are made (the terminal chat). */
   backupDir: string | null;
 };
+
+/** The Gmail account that sends the plans and the progress, and the address they go to. */
+export type EmailConfig = { user: string; appPassword: string; to: string };
 
 export type Config = CoreConfig & {
   telegramBotToken: string;
@@ -83,6 +88,10 @@ const coreSchema = z.object({
   LLM_MODEL_TRANSLATOR: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_TRANSCRIPTION_MODEL: z.preprocess(emptyAsUnset, z.string().refine(transcribes).optional()),
+  GMAIL_USER: z.preprocess(emptyAsUnset, z.email().optional()),
+  // Google shows it in four groups of four letters: the spaces are not part of it.
+  GMAIL_APP_PASSWORD: z.preprocess(emptyAsUnset, z.string().transform((v) => v.replace(/\s/g, "")).pipe(z.string().regex(/^[a-z]{16}$/)).optional()),
+  EMAIL_TO: z.preprocess(emptyAsUnset, z.email().optional()),
   DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
   MAX_STEPS: positiveInt(1, 8),
   SPECIALIST_MAX_STEPS: positiveInt(4, 20),
@@ -129,6 +138,14 @@ function parse<T extends z.ZodType>(schema: T, env: Record<string, string | unde
   return result.data;
 }
 
+/** The account and its password go together; without EMAIL_TO, the user writes to themselves. */
+function emailConfig({ GMAIL_USER: user, GMAIL_APP_PASSWORD: appPassword, EMAIL_TO: to }: z.output<typeof coreSchema>): EmailConfig | null {
+  if (user === undefined && appPassword === undefined) return null;
+  if (user === undefined) throw new ConfigError(["GMAIL_USER"]);
+  if (appPassword === undefined) throw new ConfigError(["GMAIL_APP_PASSWORD"]);
+  return { user, appPassword, to: to ?? user };
+}
+
 function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<typeof coreSchema>, dbPath: string, backupDir: string | null): CoreConfig {
   const models = {
     manager: parsed.LLM_MODEL_MANAGER ?? parsed.LLM_MODEL,
@@ -146,6 +163,7 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
     heartbeatPath: parsed.HEARTBEAT_PATH,
     models,
     transcriptionModel: parsed.LLM_TRANSCRIPTION_MODEL ?? null,
+    email: emailConfig(parsed),
     dbPath,
     maxSteps: parsed.MAX_STEPS,
     specialistMaxSteps: parsed.SPECIALIST_MAX_STEPS,

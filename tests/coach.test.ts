@@ -36,7 +36,7 @@ const msg = (text: string): IncomingMessage => ({
 let settings: SettingsRepo;
 let training: { marks: DayMarksRepo; messages: MessageRepo; plans: PlansRepo; workouts: WorkoutsRepo; pdfs: PdfService; timezone: string; now: () => Date } & ReturnType<
   typeof idlePhotoChannel
-> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData" | "measurements">;
+> & Pick<ReturnType<typeof proactiveStores>, "checkins" | "reminders" | "spend" | "exportData" | "emailer" | "measurements">;
 let documents: DocumentsRepo;
 let db: ReturnType<typeof openDatabase>;
 let profiles: ProfileRepo;
@@ -507,7 +507,7 @@ describe("/exportar and /gasto", () => {
     const agent: Agent = { runTurn: async () => { throw new Error("sin modelo"); } };
     const handler = createCoachHandler({
       ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger(),
-      spend: { beginTurn: () => {}, report: () => "Hoy: 4 de 200 llamadas." }, exportData: () => '{"tables":{}}',
+      spend: { beginTurn: () => {}, report: () => "Hoy: 4 de 200 llamadas." }, exportData: () => '{"tables":{}}', emailer: null,
     });
     const reply = (await handler(msg("/exportar"))) as { text: string; documents: { name: string; content: Uint8Array }[] };
     expect(reply.documents[0]?.name).toBe("datos-2026-01-15.json");
