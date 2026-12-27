@@ -110,6 +110,20 @@ describe("ConsoleChannel: files and buttons", () => {
     expect(printed()).toContain("no es una imagen");
   });
 
+  it("sends an audio with /audio <ruta>, and refuses what is not one", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "chat-"));
+    writeFileSync(join(dir, "nota.ogg"), Buffer.from("OggS"));
+    writeFileSync(join(dir, "notas.txt"), "hola");
+    const received: IncomingMessage[] = [];
+    const { channel, input, printed } = setup(dir);
+    const done = channel.start(async (msg) => (received.push(msg), null));
+    input.end(`/audio ${join(dir, "nota.ogg")}\n/audio ${join(dir, "notas.txt")}\n/audio ${join(dir, "no.ogg")}\n`);
+    await done;
+    expect(received).toEqual([expect.objectContaining({ text: "", audio: { data: new Uint8Array(Buffer.from("OggS")) } })]);
+    expect(printed()).toContain("no es un audio");
+    expect(printed()).toContain("No encuentro");
+  });
+
   it("lists the buttons the user can type, and says the Mini App only opens in Telegram", async () => {
     const { channel, input, printed } = setup();
     const done = channel.start(async () => ({

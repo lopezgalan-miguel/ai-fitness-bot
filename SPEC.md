@@ -15,10 +15,11 @@ Qué hace la primera versión:
 - Entrega la dieta y la rutina en PDF.
 - Estima calorías y macros de una comida a partir de una foto y la guarda tras confirmación.
 - Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
+- Entiende notas de voz, que pasa a texto (añadido el 27 de diciembre de 2026).
 
 Qué queda fuera de la primera versión:
 
-- WhatsApp, notas de voz e interfaz web.
+- WhatsApp e interfaz web.
 - Varios usuarios y uso por otros preparadores. La v1 solo deja `user_id` en todas las tablas y la cabecera del PDF configurable, para no cerrar esa puerta.
 
 Principio de diseño: los números los calcula el código y los criterios profesionales son de cada especialista, que los adapta a Miguel, que es el paciente. El LLM conversa, redacta y decide qué herramienta usar.
@@ -68,6 +69,7 @@ Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 
 - Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
+- Una nota de voz se pasa antes a texto con `LLM_TRANSCRIPTION_MODEL` (`src/agents/transcriber/`, sin prompt ni herramientas) y llega al manager como un mensaje del usuario, con la marca «[Nota de voz]». La respuesta empieza por lo que se ha entendido, para que el usuario corrija una cifra mal oída. Hasta 5 minutos; cuenta en el tope diario de llamadas. Sin esa variable, el bot avisa de que no puede escuchar audios.
 - Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. Ninguno llama al modelo: `/entreno` muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador; `/hoy`, las comidas confirmadas de hoy frente a la dieta activa, la comida pendiente y el entreno del día, con la etiqueta del dietista. El código guarda la respuesta en el historial para que el manager la vea, igual que el intercambio de una foto. Con el perfil incompleto, el formulario sigue teniendo prioridad.
 - Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager traslada fielmente lo que responde un especialista; el formato y el tono son comunes a todos. Si en un turno responde con éxito exactamente un especialista y el manager no cambia nada por su cuenta, la respuesta lleva la etiqueta del especialista y se escribe en su primera persona («te sugiero», nunca «el entrenador sugiere»). Lleva la del manager si no responde ninguno, si responden varios o si el manager, además, conduce el turno con una herramienta propia que cambia algo con éxito (guardar las fases, proponer o confirmar un objetivo, confirmar unas restricciones, activar un plan…); las que solo leen (`get_profile`, `get_goal_phases`, `get_goals`) no cuentan. Las preguntas sobre lesiones forman parte del alta: mientras la entrevista tenga pendientes, la respuesta que escribe el manager tras consultar al fisioterapeuta lleva la etiqueta del manager, que conduce la entrevista. Así, un mensaje del alta que resume el perfil, traslada lo del fisioterapeuta y adelanta las fases no va firmado por el fisioterapeuta. Una dieta o una rutina genérica pedida durante el alta conserva la etiqueta de su especialista.
 - Red de seguridad del aviso sanitario: si la respuesta de un turno sobre una lesión no recomienda acudir a un profesional, el código añade la recomendación. Cuenta como recomendación, en cualquier redacción, un verbo de acudir, ir, consultar, ver, valorar o pedir cita seguido, en la misma frase y a pocas palabras, de un profesional (profesional sanitario, fisioterapeuta, fisio, médico o traumatólogo), salvo que la frase lo niegue («no hace falta que lo vea un médico»). Una simple mención («no sustituyo a un profesional», «el fisio la ha revisado») no cuenta. Un turno es sobre una lesión si se ha llamado al fisioterapeuta (con cualquier resultado), si el entrenador ha tocado una lesión (un aviso al registrar un entreno o una actividad, una rutina rechazada por chocar con una lesión o una rutina revisada por el fisioterapeuta, con cualquier resultado), o si `activate_plan` ha rechazado una rutina por una lesión. Lo mismo en la respuesta del fisioterapeuta al manager.
@@ -124,6 +126,7 @@ ai-fitness-bot/
       trainer/            agent.ts, prompt.md, tools/, tests/
       physio/             agent.ts, prompt.md, tools/, tests/
       translator/         agent.ts, prompt.md, tests/ (sin herramientas; lo llama el código)
+      transcriber/        agent.ts, tests/ (notas de voz; lo llama el código)
       shared/             model.ts, context.ts, types.ts
     foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts, translation.ts
     web/                  búsqueda web: search.ts (interfaz), brave.ts
@@ -151,7 +154,7 @@ ai-fitness-bot/
 Ciclo de un mensaje:
 
 1. Telegram entrega la actualización; el canal descarta todo lo que no venga del usuario permitido.
-2. El canal la convierte en `IncomingMessage` (texto, imagen opcional, fecha); si trae foto, la descarga en memoria.
+2. El canal la convierte en `IncomingMessage` (texto, imagen o audio opcionales, fecha); si trae foto o audio, lo descarga en memoria.
 3. Una cola en memoria procesa los mensajes de uno en uno, para no cruzar turnos.
 4. El agente monta el contexto: persona, criterios, perfil, plan activo resumido, resumen e historial reciente.
 5. El LLM responde o llama herramientas en bucle, con un máximo de pasos por turno.
@@ -569,8 +572,8 @@ El bot solo atiende a un usuario y no expone ningún puerto; los datos de salud 
 - Red: long polling es una conexión saliente, así que `docker-compose.yml` no publica puertos.
 - Secretos: solo en `.env`, fuera de git y con permisos 600.
 - Contenedor: usuario sin privilegios y sistema de archivos de solo lectura salvo `/app/data` y `/app/copias`.
-- Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
-- Fotos: se analizan en memoria y no se guardan.
+- Datos que salen del VPS: el texto y las fotos de cada turno van al proveedor del LLM, y las notas de voz, al de `LLM_TRANSCRIPTION_MODEL`. El proveedor se elige conociendo sus condiciones de retención. Las consultas de `search_web` van a Brave Search, sin nombres ni datos del perfil; la del fisioterapeuta incluye el término del diagnóstico.
+- Fotos y audios: se procesan en memoria y no se guardan. Queda en el historial el texto de la nota de voz.
 - Logs: estructurados, sin contenido de mensajes ni datos del perfil en nivel `info`.
 - Gasto: máximo de pasos y de tokens por turno (`MAX_TURN_TOKENS`, 3 000 000 entre todos los agentes) y tope diario de llamadas (`DAILY_CALL_LIMIT`, 200, con los reintentos); al superarlo, el bot avisa y deja de llamar al modelo hasta medianoche, aunque haya un turno a medias. Lo que resuelve el código sigue funcionando. El log lleva cada noche una línea `daily_usage` por agente.
 - Inyección de instrucciones: el pie de foto, el texto que aparezca en una imagen y los resultados de una búsqueda web son datos, no órdenes.
@@ -618,6 +621,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | `LLM_MODEL` | Proveedor y modelo de texto; valor inicial: Claude Sonnet 5.5 (claude-sonnet-5-5) |
 | `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO`, `LLM_MODEL_TRANSLATOR` | Modelo de cada agente, opcional; si falta, se usa `LLM_MODEL`. Para el traductor se recomienda `anthropic:claude-haiku-5-5` |
 | `LLM_VISION_MODEL` | Modelo para las fotos, vacío al inicio; si falta, se usa `LLM_MODEL` |
+| `LLM_TRANSCRIPTION_MODEL` | Modelo que pasa a texto las notas de voz, de `google` u `openai`; opcional: sin él no se escuchan. Recomendado: `google:gemini-transcribe-1` |
 | Clave del proveedor | Clave de API de Anthropic, creada en la organización de Claude Console vinculada al plan Max de Miguel, que incluye 100 $ de crédito mensual. El crédito no se acumula y, al agotarse, las peticiones se paran hasta el ciclo siguiente: el bot debe avisar al usuario en ese caso |
 | `TZ` | `Europe/Madrid` |
 | `DB_PATH` | Ruta del archivo SQLite dentro del volumen |

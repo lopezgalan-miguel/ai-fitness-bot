@@ -4,10 +4,12 @@ import { asOutgoing, type Channel, type IncomingMessage, type MessageHandler, ty
 import { SerialQueue } from "../queue.ts";
 import { splitMessage } from "./split.ts";
 
-export const NON_TEXT_REPLY = "Por ahora entiendo mensajes de texto y fotos.";
+export const NON_TEXT_REPLY = "Por ahora entiendo mensajes de texto, audios y fotos.";
 export const FILE_REFUSED_REPLY = "Solo puedo leer archivos .txt pequeños, como el formulario del perfil.";
 
 export const FILE_DOWNLOAD_FAILED_REPLY = "No he podido descargar el archivo; vuelve a enviarlo en un momento.";
+export const AUDIO_REFUSED_REPLY = "Ese audio es demasiado largo: puedo escuchar hasta 5 minutos. Mándamelo en partes.";
+export const AUDIO_DOWNLOAD_FAILED_REPLY = "No he podido descargar el audio; vuelve a enviarlo en un momento.";
 export const PHOTO_DOWNLOAD_FAILED_REPLY = "No he podido descargar la foto; vuelve a enviarla en un momento.";
 
 /**
@@ -26,6 +28,10 @@ export function pickPhotoSize<T extends PhotoSize>(sizes: readonly T[]): T | und
 
 /** A filled profile form is about 2 KB; anything far bigger is not one. */
 const MAX_TEXT_FILE_BYTES = 20_000;
+
+/** Five minutes is far more than any message to the bot; a voice note that long weighs about 1 MB. */
+const MAX_AUDIO_SECONDS = 300;
+const MAX_AUDIO_BYTES = 10_000_000;
 
 /** Telegram shows "typing…" for about 5 s per request, so it is renewed while the turn runs. */
 const TYPING_INTERVAL_MS = 4_000;
@@ -196,6 +202,27 @@ export class TelegramChannel implements Channel {
       }
       // Telegram re-encodes every photo it receives as JPEG.
       await run(ctx, { ...base(ctx), text: ctx.message.caption ?? "", image: { data, mediaType: "image/jpeg" } });
+    });
+
+    // A voice note, or an audio file forwarded from another app: in memory, like the photos.
+    this.bot.on(["message:voice", "message:audio"], async (ctx) => {
+      const audio = ctx.message.voice ?? ctx.message.audio;
+      if (audio === undefined) return;
+      if (audio.duration > MAX_AUDIO_SECONDS || (audio.file_size ?? 0) > MAX_AUDIO_BYTES) {
+        await ctx.reply(AUDIO_REFUSED_REPLY);
+        return;
+      }
+      let data: Uint8Array;
+      try {
+        const file = await ctx.api.getFile(audio.file_id);
+        if (file.file_path === undefined) throw new Error("Sin file_path");
+        data = await this.downloadBinary(file.file_path);
+      } catch (error) {
+        this.logger.error("audio_download_failed", { error: error instanceof Error ? error.name : typeof error });
+        await ctx.reply(AUDIO_DOWNLOAD_FAILED_REPLY);
+        return;
+      }
+      await run(ctx, { ...base(ctx), text: ctx.message.caption ?? "", audio: { data } });
     });
 
     this.bot.on("message", (ctx) => ctx.reply(NON_TEXT_REPLY));

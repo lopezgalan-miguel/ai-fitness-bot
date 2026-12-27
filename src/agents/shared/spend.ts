@@ -2,6 +2,7 @@ import { wrapLanguageModel, type LanguageModel } from "ai";
 import { localIsoDate } from "../../domain/dates.ts";
 import type { Logger } from "../../logger.ts";
 import type { UsageRepo } from "../../storage/repos/usage-repo.ts";
+import type { TranscriptionModel } from "./model.ts";
 
 export type SpendDeps = {
   usage: UsageRepo;
@@ -34,6 +35,7 @@ export const AGENT_NAMES = {
   physio: "Fisioterapeuta",
   translator: "Traductor",
   vision: "Fotos",
+  transcriber: "Audios",
 } as const;
 export type SpendingAgent = keyof typeof AGENT_NAMES;
 
@@ -87,6 +89,23 @@ export function createSpend({ usage, dailyCallLimit, maxTurnTokens, timezone, no
         },
       });
     },
+    /** The same for speech to text, by calls only: it has no part in the tokens of a turn. */
+    meterTranscription(agent: SpendingAgent, model: TranscriptionModel): TranscriptionModel {
+      return {
+        specificationVersion: "v4",
+        provider: model.provider,
+        modelId: model.modelId,
+        doGenerate: async (options) => {
+          const date = admit(agent);
+          try {
+            return await model.doGenerate(options);
+          } catch (error) {
+            usage.fail(date, agent);
+            throw error;
+          }
+        },
+      };
+    },
     /** What /gasto answers, by code. */
     report(): string {
       const agents = usage.ofDay(today());
@@ -96,7 +115,9 @@ export function createSpend({ usage, dailyCallLimit, maxTurnTokens, timezone, no
         ...agents.map((a) => {
           const name = AGENT_NAMES[a.agent as SpendingAgent] ?? a.agent;
           const failed = a.failures === 0 ? "" : ` Fallidas: ${a.failures}.`;
-          return `- ${name}: ${a.calls} ${a.calls === 1 ? "llamada" : "llamadas"}, ${es.format(a.inputTokens)} tokens de entrada y ${es.format(a.outputTokens)} de salida.${failed}`;
+          // The audios are counted by calls, without tokens.
+          const tokens = a.agent === "transcriber" ? "" : `, ${es.format(a.inputTokens)} tokens de entrada y ${es.format(a.outputTokens)} de salida`;
+          return `- ${name}: ${a.calls} ${a.calls === 1 ? "llamada" : "llamadas"}${tokens}.${failed}`;
         }),
       ].join("\n");
     },

@@ -8,6 +8,8 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
 
+**Notas de voz**: háblale al bot como le escribes. Pasa el audio a texto, te enseña lo que ha entendido («🎤 …») y te responde. Admite hasta 5 minutos y el audio no se guarda.
+
 **Cambiar de meta**: `/meta` te enseña la actual y te pregunta por la nueva; también vale `/meta perder peso`, o `/goal`. El manager te propone las fases y nada cambia hasta que lo confirmas.
 
 **Informe de comidas y entrenos**, el día 1 de cada mes a las 9:00 o cuando quieras con `/informe`, en dos PDF: las calorías de cada día frente a las de la dieta que tenías activa, y los entrenos hechos frente a los previstos, con una estimación del gasto. A las 21:30 el bot te pregunta por las comidas o el entreno que falten por apuntar; si está todo, no escribe. Las dos cosas se cambian hablando: «hazlo semanal», «pregúntame a las 21:00», «no me lo envíes».
@@ -107,6 +109,10 @@ Requisitos: Docker con Docker Compose.
    - `USDA_API_KEY`: clave gratuita de [USDA FoodData Central](https://fdc.nal.usda.gov/api-key-signup). Sin ella, el bot no busca alimentos genéricos en USDA.
    - `OFF_USER_AGENT`: identificador propio para Open Food Facts y Open Prices, con el formato `NombreApp/versión (contacto)`. Sin él, no se consultan productos por código de barras ni precios.
 
+   Opcional, para las notas de voz:
+
+   - `LLM_TRANSCRIPTION_MODEL`: modelo que las pasa a texto, de `google` o de `openai` (Claude no transcribe audio), con la clave de ese proveedor. Recomendado: `google:gemini-transcribe-1`, con una clave de [Google AI Studio](https://aistudio.google.com/apikey). A diciembre de 2026 tiene cuota gratuita (300 audios al día) y, con facturación, cuesta unos 0,003 $ por minuto. El audio llega a ese proveedor: lee sus condiciones, porque en la cuota gratuita pueden permitirle usarlo para mejorar sus productos. Sin esta variable, el bot no escucha audios.
+
    Opcional, para buscar en internet:
 
    - `BRAVE_SEARCH_API_KEY`: clave de [Brave Search](https://brave.com/search/api/). A diciembre de 2026 cuesta 5 $ por cada 1.000 búsquedas, con 5 $ de crédito gratuito al mes, y el alta pide una tarjeta. Sin ella, ningún agente busca. Las consultas llegan a Brave; los agentes tienen la instrucción de no incluir datos personales, pero la del fisioterapeuta lleva el término del diagnóstico.
@@ -205,7 +211,7 @@ npm run bench:vision    # compara modelos de visión con platos pesados (datos e
 
 Con el bot desplegado, haz las pruebas locales con `npm run chat`. `npm run dev` necesita un bot de pruebas con su propio token: Telegram solo admite un proceso por token.
 
-`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Una foto se envía con `/foto <ruta> [pie]`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
+`npm run chat` monta el mismo equipo de agentes que el bot, pero lee y escribe en la terminal. Solo necesita `LLM_MODEL` y la clave de su proveedor en `.env`: no pide el token de Telegram ni tu ID. Usa un usuario ficticio y su propia base de datos (`data/chat.sqlite`, o la ruta de `CHAT_DB_PATH`), así que no toca los datos del bot. El registro va a `data/chat.log`. El formulario del perfil se recibe como archivo: el chat lo guarda en `data/perfil.txt` y lo devuelves con `/archivo data/perfil.txt`. Una foto se envía con `/foto <ruta> [pie]` y un audio, con `/audio <ruta>`. Los PDF de los planes también se guardan en `data/`. Escribe `/salir` o pulsa Ctrl+C para terminar. No forma parte de la imagen de Docker.
 
 `npm run bench:vision` decide qué modelo lee mejor las fotos de comida. Pon en `data/vision-bench/` (fuera de git) las fotos de 10 a 15 platos que hayas pesado y un `dishes.json` con lo que dijo la báscula, alimento a alimento, con el nombre que tiene en tu lista de alimentos (el formato está al principio de `src/bench-vision.ts`). El script pasa cada foto por cada modelo (por defecto Claude Sonnet 5.5 y Claude Opus 5.5; otros, como argumentos en formato `proveedor:modelo`), busca los alimentos de la báscula y los de la estimación con la misma búsqueda que el dietista, y escribe en `data/vision-bench/` el error medio y el sesgo de cada modelo en gramos y en kcal, plato a plato. Necesita la clave de cada proveedor y, para los alimentos que no estén en tu lista, `USDA_API_KEY`. Cada ejecución cuesta las llamadas al modelo de visión.
 

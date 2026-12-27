@@ -69,6 +69,8 @@ type MessageOptions = {
   /** A photo as Telegram sends it: the same picture in several sizes, smallest first. */
   photoSizes?: { file_id: string; width: number; height: number; file_size?: number }[];
   caption?: string;
+  voice?: { file_id: string; duration: number; file_size?: number };
+  audio?: { file_id: string; duration: number; file_size?: number };
   sticker?: boolean;
   /** What a Mini App opened from a keyboard button sent with `sendData`. */
   webAppData?: string;
@@ -82,6 +84,8 @@ export function messageUpdate({
   photo = false,
   photoSizes,
   caption,
+  voice,
+  audio,
   sticker = false,
   webAppData,
   document,
@@ -100,6 +104,8 @@ export function messageUpdate({
   if (photo) message.photo = [{ file_id: "f", file_unique_id: "u", width: 1, height: 1 }];
   if (photoSizes !== undefined) message.photo = photoSizes.map((size, i) => ({ file_unique_id: `u${i}`, ...size }));
   if (caption !== undefined) message.caption = caption;
+  if (voice !== undefined) message.voice = { file_unique_id: "vu", mime_type: "audio/ogg", ...voice };
+  if (audio !== undefined) message.audio = { file_unique_id: "au", mime_type: "audio/mpeg", ...audio };
   if (sticker) message.sticker = { file_id: "s", file_unique_id: "su", type: "regular", width: 512, height: 512, is_animated: false, is_video: false };
   if (webAppData !== undefined) message.web_app_data = { data: webAppData, button_text: "📝 Rellenar mi perfil" };
   if (document !== undefined) message.document = { file_id: "doc-1", file_unique_id: "doc-u", ...document };
