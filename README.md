@@ -48,16 +48,16 @@ Todo se puede pedir hablando; los comandos son atajos.
 | --- | --- |
 | `/start` | Abre el formulario del perfil, si aún no está completo. |
 | `/meta` (o `/goal`) | Enseña tu meta y te pregunta por la nueva. También admite texto: `/meta perder peso`. |
-| `/hoy` | Las comidas confirmadas de hoy, su total, lo que te queda y el entreno del día. |
-| `/entreno` | La sesión que toca hoy. |
+| `/hoy` (o `/today`) | Las comidas confirmadas de hoy, su total, lo que te queda y el entreno del día. |
+| `/entreno` (o `/workout`) | La sesión que toca hoy. |
 | `/pdf` | Reenvía los PDF de la dieta y la rutina activas. |
-| `/informe` | Los informes de comidas y entrenos de lo que va de mes, en PDF. El día 1, los del mes anterior. |
-| `/cuerpo` | El informe de composición corporal, en PDF. |
+| `/informe` (o `/report`) | Los informes de comidas y entrenos de lo que va de mes, en PDF. El día 1, los del mes anterior. |
+| `/cuerpo` (o `/body`) | El informe de composición corporal, en PDF. |
 | `/checkin` | Empieza el check-in semanal cuando quieras. |
-| `/recordatorios` | Lista tus recordatorios. |
-| `/pausa` | Pausa todos los avisos, también el check-in; otra vez, los reactiva. |
-| `/gasto` | Lo que llevas usado del límite diario de llamadas al modelo. |
-| `/exportar` | Todos tus datos en un archivo JSON. |
+| `/recordatorios` (o `/reminders`) | Lista tus recordatorios. |
+| `/pausa` (o `/pause`) | Pausa todos los avisos, también el check-in; otra vez, los reactiva. |
+| `/gasto` (o `/usage`) | Lo que llevas usado del límite diario de llamadas al modelo. |
+| `/exportar` (o `/export`) | Todos tus datos en un archivo JSON. |
 
 ## Qué hará
 

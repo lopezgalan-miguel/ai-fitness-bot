@@ -593,6 +593,42 @@ describe("/meta", () => {
   });
 });
 
+describe("commands in English", () => {
+  const seen: string[] = [];
+  const agent: Agent = { runTurn: async (text) => (seen.push(text), { text: "Modelo.", speaker: "manager" }) };
+  const handler = () => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  beforeEach(() => {
+    seen.length = 0;
+    noticeAlreadyShown();
+  });
+
+  it.each([
+    ["/hoy", "/today"],
+    ["/entreno", "/workout"],
+    ["/informe", "/report"],
+    ["/cuerpo", "/body"],
+    ["/recordatorios", "/reminders"],
+    ["/exportar", "/export"],
+    ["/gasto", "/usage"],
+  ])("%s also answers to %s, without the model", async (spanish, english) => {
+    const expected = await textOf(handler()(msg(spanish)));
+    expect(await textOf(handler()(msg(english)))).toBe(expected);
+    expect(await textOf(handler()(msg(`${english}@mi_bot`)))).toBe(expected);
+    expect(seen).toEqual([]);
+  });
+
+  it("/pause pauses and resumes like /pausa", async () => {
+    expect(await textOf(handler()(msg("/pause")))).toContain("quedan en pausa");
+    expect(await textOf(handler()(msg("/pausa")))).toContain("vuelven a estar activos");
+    expect(seen).toEqual([]);
+  });
+
+  it("a longer word is not the command", async () => {
+    await handler()(msg("/reports"));
+    expect(seen).toEqual(["/reports"]);
+  });
+});
+
 describe("/informe", () => {
   const handlerWith = (agent: Agent) => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
   const eat = () =>

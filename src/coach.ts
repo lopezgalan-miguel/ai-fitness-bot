@@ -61,20 +61,21 @@ const formReceived = (injuries: string | undefined) =>
 
 const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
+// Every command in Spanish also answers to its name in English.
 const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
-const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
+const WORKOUT_COMMAND = /^\/(?:entreno|workout)(@\w+)?(\s|$)/;
 const PDF_COMMAND = /^\/pdf(@\w+)?(\s|$)/;
-const TODAY_COMMAND = /^\/hoy(@\w+)?(\s|$)/;
+const TODAY_COMMAND = /^\/(?:hoy|today)(@\w+)?(\s|$)/;
 const CHECKIN_COMMAND = /^\/checkin(@\w+)?(\s|$)/;
-const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
-const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
+const REMINDERS_COMMAND = /^\/(?:recordatorios|reminders)(@\w+)?(\s|$)/;
+const PAUSE_COMMAND = /^\/(?:pausa|pause)(@\w+)?(\s|$)/;
 
-const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
-const REPORT_COMMAND = /^\/informe(@\w+)?(\s|$)/;
-const BODY_COMMAND = /^\/cuerpo(@\w+)?(\s|$)/;
+const EXPORT_COMMAND = /^\/(?:exportar|export)(@\w+)?(\s|$)/;
+const REPORT_COMMAND = /^\/(?:informe|report)(@\w+)?(\s|$)/;
+const BODY_COMMAND = /^\/(?:cuerpo|body)(@\w+)?(\s|$)/;
 /** With what the user wants after it, if anything. */
 const GOAL_COMMAND = /^\/(?:meta|goal)(?:@\w+)?(?:\s+([\s\S]*))?$/;
-const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
+const SPEND_COMMAND = /^\/(?:gasto|usage)(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
 const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });

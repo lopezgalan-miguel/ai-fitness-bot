@@ -343,17 +343,17 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 | --- | --- |
 | `/start` | Formulario del perfil si está incompleto (también lo recibe el primer mensaje), o resumen del estado si ya hay perfil |
 | `/plan` | Muestra la dieta y la rutina activas |
-| `/hoy` | Comidas registradas hoy frente al objetivo y entreno del día |
-| `/entreno` | Sesión que toca según la rutina activa |
+| `/hoy` (o `/today`) | Comidas registradas hoy frente al objetivo y entreno del día |
+| `/entreno` (o `/workout`) | Sesión que toca según la rutina activa |
 | `/pdf` | PDF de la dieta y de la rutina activas |
 | `/checkin` | Lanza el check-in semanal a mano |
-| `/recordatorios` | Lista los recordatorios; se cambian hablando |
-| `/pausa` | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
-| `/exportar` | Envía un JSON con todos los datos |
-| `/gasto` | Llamadas al modelo y tokens de hoy, por agente |
-| `/informe` | Informes en PDF de comidas y de entrenos de lo que va de mes |
+| `/recordatorios` (o `/reminders`) | Lista los recordatorios; se cambian hablando |
+| `/pausa` (o `/pause`) | Silencia los mensajes proactivos; otro `/pausa` los reactiva |
+| `/exportar` (o `/export`) | Envía un JSON con todos los datos |
+| `/gasto` (o `/usage`) | Llamadas al modelo y tokens de hoy, por agente |
+| `/informe` (o `/report`) | Informes en PDF de comidas y de entrenos de lo que va de mes |
 | `/meta` (o `/goal`) | Enseña la meta, la fase activa y el objetivo de peso, y pregunta por la nueva; con texto detrás, el manager acuerda el cambio |
-| `/cuerpo` | Informe corporal en PDF con los últimos datos |
+| `/cuerpo` (o `/body`) | Informe corporal en PDF con los últimos datos |
 
 ### Alta inicial
 
