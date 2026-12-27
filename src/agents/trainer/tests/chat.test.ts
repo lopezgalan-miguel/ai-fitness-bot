@@ -5,9 +5,10 @@ import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../..
 import { specialistChatDeps } from "../../../../tests/helpers/specialist-chat.ts";
 import type { RoutineConcern } from "../../../domain/training.ts";
 import { MessageRepo } from "../../../storage/repos/message-repo.ts";
+import { ProposalsRepo } from "../../../storage/repos/proposals-repo.ts";
 import { PROFESSIONAL_ADVICE } from "../../physio/agent.ts";
 import { loadTrainerKnowledge } from "../agent.ts";
-import { createTrainerChat, UnreviewedRoutineError } from "../chat.ts";
+import { createTrainerChat, UNREVIEWED_ROUTINE_REPLY } from "../chat.ts";
 import { routine, trainerFixture, USER_ID } from "./fixtures.ts";
 
 const SETUP = { goal: "strength", availableEquipment: ["gym"] };
@@ -64,10 +65,12 @@ describe("the trainer's chat", () => {
   });
 
   it("never activates a diet", async () => {
-    const { deps, say } = setup(scriptedModel([toolCallResult("activate_plan", { planId: 1, named: true }), textResult("Eso no me toca.")]));
+    const { db, deps, say } = setup(scriptedModel([toolCallResult("activate_plan", { planId: 1, named: true }), textResult("Eso no me toca.")]));
     // Without criteria no diet is retired for its values: only the tool stands in the way.
     deps.criteria = null;
-    deps.plans.saveDraft("diet", {}, "Dieta", deps.now());
+    const { id } = deps.plans.saveDraft("diet", {}, "Dieta", deps.now());
+    // Seen in this very chat: only its type stands in the way.
+    new ProposalsRepo(db, USER_ID).markShown([{ kind: "plan", id, changedAt: deps.plans.get(id)!.createdAt }], "trainer", deps.now());
     expect((await say("activa la dieta")).activatedPlanIds).toEqual([]);
     expect(deps.plans.get(1)?.status).toBe("draft");
   });
@@ -129,10 +132,31 @@ describe("the trainer's chat", () => {
     });
 
     it("without a review there is no routine", async () => {
-      const { deps, run } = injured(scriptedModel([save(), textResult("Rutina.")]), new Error("sin respuesta"));
-      await expect(run("Hazme una rutina")).rejects.toBeInstanceOf(UnreviewedRoutineError);
+      const { deps, run } = injured(scriptedModel([save(), textResult("Rutina con press banca.")]), new Error("sin respuesta"));
+      const { text } = await run("Hazme una rutina");
+      expect(text).toContain(UNREVIEWED_ROUTINE_REPLY);
+      expect(text).toContain(PROFESSIONAL_ADVICE);
+      expect(text).not.toContain("está guardado");
       expect(deps.plans.getLatestDraft("training")).toBeNull();
-      expect(deps.messages.unsummarized()).toEqual([]);
+      expect(deps.messages.unsummarized().map((m) => m.message.content)).toEqual(["Hazme una rutina", text]);
+    });
+
+    it("a failed review does not take the workout told in the same message", async () => {
+      const { deps, run } = injured(
+        scriptedModel([toolCallResult("log_activity", { type: "Judo", durationMin: 60, intensity: "high" }), save(), textResult("Apuntado, y la rutina.")]),
+        new Error("sin respuesta"),
+      );
+      expect((await run("una hora de judo, y hazme una rutina")).text).toContain("está guardado");
+      expect(deps.workouts.activities({ fromDate: "2026-01-01" })).toHaveLength(1);
+    });
+
+    it("knows that the active routine clashes with it", async () => {
+      const model = scriptedModel([textResult("Hola.")]);
+      const { deps, run } = injured(model, []);
+      deps.plans.activate(deps.plans.saveDraft("training", { plan: routine(), phase: "Fuerza", generic: false, weeklySets: {}, lowVolume: [] }, "Rutina", deps.now()).id);
+      deps.injuries.record({ ...SHOULDER, restrictions: { avoidPatterns: ["horizontal_push"], avoidMuscleGroups: [] } }, deps.now());
+      await run("hola");
+      expect(systemPromptOf(model, 0)).toMatch(/La rutina activa choca[^]*Press banca/);
     });
 
     it("an injury told in the same message is reviewed too", async () => {
@@ -144,6 +168,13 @@ describe("the trainer's chat", () => {
       await createTrainerChat(env.deps).runTurn("Me duele el hombro, hazme una rutina");
       expect(reviews).toBe(1);
     });
+  });
+
+  it("a diet out of the healthy ranges is retired here too", async () => {
+    const { deps, say } = setup(scriptedModel([textResult("Hola.")]));
+    deps.plans.activate(deps.plans.saveDraft("diet", {}, "Antigua", deps.now()).id);
+    await say("hola");
+    expect(deps.plans.getActive("diet")).toBeNull();
   });
 
   it("a failed turn leaves no draft, no log and no message", async () => {
@@ -164,5 +195,8 @@ describe("the trainer's chat", () => {
     expect(chat.prompt).toContain("Este es tu propio chat");
     expect(request.prompt).toContain("Te escribe el manager");
     expect(request.prompt).not.toContain("Este es tu propio chat");
+    // What only holds with the manager in between.
+    expect(chat.prompt).not.toMatch(/Tú no activas|tú no lo activas|no le llamas/);
+    expect(request.prompt).toContain("Tú no activas la rutina");
   });
 });

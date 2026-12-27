@@ -64,11 +64,11 @@ export function openTurn(
     toolResults: () => steps().flatMap((step) => step.toolResults),
     /**
      * Stores the turn. `stored`: what the user sent, when the model read something else (a photo). What the
-     * code asked in between is not part of the conversation: then only the final reply is kept.
+     * code asked in between is not part of the conversation: then, or with `onlyReply`, only the final reply is kept.
      */
-    save(reply: string, stored: string = text): void {
+    save(reply: string, { stored = text, onlyReply = false }: { stored?: string | undefined; onlyReply?: boolean } = {}): void {
       const totalTokens = sum((r) => r.usage.inputTokens) + sum((r) => r.usage.outputTokens);
-      const response = results.length === 1 ? (results[0]!.responseMessages as ModelMessage[]) : [{ role: "assistant" as const, content: reply }];
+      const response = results.length === 1 && !onlyReply ? (results[0]!.responseMessages as ModelMessage[]) : [{ role: "assistant" as const, content: reply }];
       deps.messages.append([
         { role: "user", message: { role: "user", content: stored } },
         ...response.map((message, i) => ({ role: roleOf(message), message, tokens: i === response.length - 1 ? totalTokens : null })),

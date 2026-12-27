@@ -5,7 +5,6 @@ import { spendLimitOf, userFacingError } from "./agents/shared/errors.ts";
 import type { ProposalTracker } from "./agents/shared/proposals.ts";
 import type { Spend } from "./agents/shared/spend.ts";
 import type { Transcriber } from "./agents/transcriber/agent.ts";
-import { UnreviewedRoutineError } from "./agents/trainer/chat.ts";
 import { DIETITIAN_TEXTS, todayWorkout, TRAINER_TEXTS } from "./agents/trainer/today.ts";
 import type { IncomingMessage, MessageHandler, OutgoingMessage } from "./channels/channel.ts";
 import { AUDIO_FAILED_REPLY, AUDIO_OFF_REPLY, AUDIO_UNHEARD_REPLY, PDF_FAILED_NOTE, START_DISCLAIMER } from "./coach.ts";
@@ -75,8 +74,6 @@ const CHATS = {
 export const ELSEWHERE_REPLY = "Ese comando está en el chat principal: escríbelo allí.";
 export const FORM_ELSEWHERE_REPLY = "Los archivos y el formulario del perfil van por el chat principal: envíamelo allí y yo también lo veré.";
 export const MEAL_PHOTO_ELSEWHERE_REPLY = "De la comida no me encargo yo: manda esa foto al chat principal o a la nutricionista y te la apuntan.";
-export const UNREVIEWED_ROUTINE_REPLY =
-  "El fisioterapeuta no ha podido revisar la rutina y, con una lesión de por medio, no te la doy sin que la vea. Pídemela otra vez en un momento.";
 const INCOMPLETE_PROFILE = "Antes de prepararte un plan necesito tu perfil: escribe /start en el chat principal y rellena el formulario. Lo demás ya puedes contármelo.";
 
 /** The handler of a specialist's own chat: like the manager's, without what belongs to the main chat. */
@@ -86,9 +83,7 @@ export function createSpecialistHandler(deps: SpecialistCoachDeps): MessageHandl
   const now = deps.now ?? (() => new Date());
   const plansPdfs = createPlanPdfs(deps);
   const errorText = (error: unknown) =>
-    error instanceof UnreviewedRoutineError
-      ? UNREVIEWED_ROUTINE_REPLY
-      : userFacingError(error, `Mientras tanto funcionan aquí ${own.today} y /pdf, y los comandos del chat principal.`);
+    userFacingError(error, `Mientras tanto funcionan aquí ${own.today} y /pdf, y los comandos del chat principal.`);
   const errorFields = (error: unknown) => ({
     chat,
     error: error instanceof Error ? error.name : typeof error,
@@ -129,6 +124,7 @@ export function createSpecialistHandler(deps: SpecialistCoachDeps): MessageHandl
   /** /entreno or /hoy, without the model. */
   function today(): string {
     const at = now();
+    if (chat === "dietitian") deps.proposals.show(deps.meals.listPending().map(({ id }) => ({ kind: "meal", id })));
     const workout = todayWorkout({ plans, workouts: deps.workouts, timezone: deps.timezone, now: at, texts: chat === "trainer" ? TRAINER_TEXTS : DIETITIAN_TEXTS });
     return chat === "trainer"
       ? workout

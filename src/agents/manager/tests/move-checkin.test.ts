@@ -47,7 +47,7 @@ beforeEach(() => {
 const THURSDAY = "2026-01-15T12:00:00Z";
 const move = (input: object, iso = THURSDAY) => moveCheckin({ ...base, turnStartedAt: new Date(iso) }, input);
 const tickAt = (iso: string) =>
-  createScheduler({ ...base, reports: async () => ({ text: "", documents: [] }), queue: new SerialQueue(), now: () => new Date(iso), send: async ({ text }) => void sent.push(text) }).tick();
+  createScheduler({ proposals: { delivered: () => {} }, ...base, reports: async () => ({ text: "", documents: [] }), queue: new SerialQueue(), now: () => new Date(iso), send: async ({ text }) => void sent.push(text) }).tick();
 
 describe("move_checkin", () => {
   it("does it now and skips the next weekly one, only that one", async () => {

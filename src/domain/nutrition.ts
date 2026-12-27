@@ -128,7 +128,7 @@ export function calculateRequirements(input: {
   if (energy === undefined) {
     return {
       ok: false,
-      error: "Falta el tipo de la fase activa (déficit, mantenimiento o superávit): el manager debe acordarlo con el usuario.",
+      error: "Falta el tipo de la fase activa (déficit, mantenimiento o superávit): hay que acordarlo en el chat principal, con el manager.",
     };
   }
   const resolved = resolveSettings(energy, criteria.nutrition, input.settings);

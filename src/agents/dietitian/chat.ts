@@ -1,5 +1,5 @@
 import { mealTools } from "../manager/tools/meals.ts";
-import { chatTools, runSpecialistTurn, type ChatAgent, type SpecialistChatDeps } from "../shared/chat.ts";
+import { chatTools, runSpecialistTurn, userWords, type ChatAgent, type SpecialistChatDeps } from "../shared/chat.ts";
 import { injuriesSection } from "../trainer/agent.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES } from "../shared/web-search.ts";
 import { dietitianSections } from "./agent.ts";
@@ -13,7 +13,7 @@ export function createDietitianChat(deps: DietitianChatDeps): ChatAgent {
     async runTurn(text, options) {
       const startedAt = deps.now();
       const web = deps.webSearch
-        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "dietitian", request: text, logger: deps.logger })
+        ? createWebSession({ source: deps.webSearch, maxSearches: SPECIALIST_WEB_SEARCHES, agent: "dietitian", request: userWords(deps.messages, text), logger: deps.logger })
         : null;
       // The tools read `generic` on each call: accepting it in the turn is enough.
       const toolDeps: DietitianToolDeps = { ...deps, web, generic: false };

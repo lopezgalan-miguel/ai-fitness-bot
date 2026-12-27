@@ -328,6 +328,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       const workout = todayWorkout({ plans: deps.plans, workouts: deps.workouts, timezone: deps.timezone, now: at });
       const text = `${meals}\n\nEntreno de hoy: ${workout}`;
       remember("/hoy", text);
+      deps.proposals?.show(deps.meals.listPending().map(({ id }) => ({ kind: "meal", id })));
       logger.info("today_shown", {});
       return { text: prefix + formatReply("dietitian", text), ...keyboardAfterTurn(false) };
     } catch (error) {

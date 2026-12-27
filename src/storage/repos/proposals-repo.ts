@@ -7,6 +7,8 @@ export type ProposalKind = "plan" | "meal" | "meal_deletion" | "injury";
 /** `changedAt`: when it was made or last corrected; a correction is a proposal the user has not seen. */
 export type Proposal = { kind: ProposalKind; id: number; changedAt: string };
 
+export type ProposalRef = Pick<Proposal, "kind" | "id">;
+
 export type ShownProposal = { changedAt: string; chat: Chat; shownAt: string };
 
 /** Which proposals reached the user, when and in which chat. */
@@ -34,6 +36,11 @@ export class ProposalsRepo {
       )
       .all(this.userId, from)
       .map((row) => ({ kind: row.kind as ProposalKind, id: Number(row.id), changedAt: String(row.changed_at) }));
+  }
+
+  /** Those of `refs` that still wait for the user's yes, as they are now. */
+  pending(refs: ProposalRef[]): Proposal[] {
+    return this.changedSince(new Date(0)).filter((p) => refs.some((ref) => ref.kind === p.kind && ref.id === p.id));
   }
 
   markShown(proposals: Proposal[], chat: Chat, now: Date): void {

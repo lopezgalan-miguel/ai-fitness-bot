@@ -3,13 +3,15 @@ import type { MockLanguageModelV4 } from "ai/test";
 import { scriptedModel, systemPromptOf, textResult, toolCallResult } from "../../../../tests/helpers/mock-model.ts";
 import { specialistChatDeps } from "../../../../tests/helpers/specialist-chat.ts";
 import { BODY_PAUSE_SETTING } from "../../../progress/record.ts";
+import type { WebSearchSource } from "../../../web/search.ts";
+import { PROFESSIONAL_ADVICE } from "../../physio/agent.ts";
 import { createDietitianChat } from "../chat.ts";
 import { dietFixture, mixRef, USER_ID, weekOf } from "./fixtures.ts";
 
-function setup(model: MockLanguageModelV4, options: Parameters<typeof dietFixture>[0] = {}) {
-  const { db, deps: tools } = dietFixture(options);
+function setup(model: MockLanguageModelV4, extra: { maxSteps?: number; webSearch?: WebSearchSource } = {}) {
+  const { db, deps: tools } = dietFixture();
   let clock = tools.now();
-  const deps = { ...tools, ...specialistChatDeps("dietitian", db, USER_ID, { model, logger: tools.logger, now: () => clock }) };
+  const deps = { ...tools, ...specialistChatDeps("dietitian", db, USER_ID, { model, logger: tools.logger, now: () => clock }), ...extra };
   const agent = createDietitianChat(deps);
   const say = async (text: string, stored?: string) => {
     clock = new Date(clock.getTime() + 300_000);
@@ -41,6 +43,28 @@ describe("the dietitian's chat", () => {
     expect(deps.meals.listPending()).toHaveLength(1);
     await say("sí");
     expect(deps.meals.listPending()).toEqual([]);
+  });
+
+  it("a turn that ends without a text shows nothing to confirm", async () => {
+    const { deps, say } = setup(scriptedModel([logMeal, toolCallResult("confirm_meal", { mealId: 1 })]), { maxSteps: 1 });
+    await say("he comido 200 g de mezcla");
+    await say("sí");
+    expect(deps.meals.listPending()).toHaveLength(1);
+  });
+
+  it("an injury told here always sends to a professional", async () => {
+    const { say } = setup(scriptedModel([toolCallResult("ask_physio", { request: "Le duele la rodilla" }), textResult("Para un poco.")]));
+    expect((await say("me duele la rodilla")).text).toContain(PROFESSIONAL_ADVICE);
+  });
+
+  it("after searching the web, a figure the user gave in an earlier message is still the user's", async () => {
+    const webSearch: WebSearchSource = { search: async () => ({ ok: true, results: [{ title: "Pan", snippet: "Pan 3 €", url: "https://example.com/pan" }] }) };
+    const pan = { name: "Mi pan", origin: "user", per100g: { kcal: 251, proteinG: 9, carbsG: 47, fatG: 3 } };
+    const model = scriptedModel([textResult("¿Lo guardo?"), toolCallResult("search_web", { query: "precio pan" }), toolCallResult("add_food", pan), textResult("Guardado.")]);
+    const { deps, say } = setup(model, { webSearch });
+    await say("mi pan: 251 kcal, 9 P, 47 H, 3 G");
+    await say("sí, guárdalo y mira el precio");
+    expect(deps.foods.findOwn("mi pan")).toHaveLength(1);
   });
 
   it("creates a diet and activates it with a later yes", async () => {

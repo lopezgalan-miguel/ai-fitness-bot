@@ -92,7 +92,7 @@ export function activatePlan(
         return reject(
           "injuries",
           "No se puede activar: la rutina choca con las restricciones de lesiones activas (se aplican aunque no estén " +
-            `confirmadas). ${conflicts.join(". ")}. Explícaselo al usuario y pide al entrenador que la adapte.`,
+            `confirmadas). ${conflicts.join(". ")}. Explícaselo al usuario: el entrenador tiene que adaptarla antes.`,
         );
       }
     }

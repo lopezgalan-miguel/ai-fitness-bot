@@ -360,7 +360,7 @@ export function createCoach(opts: {
   };
   const { timezone, backupDir } = config;
   const scheduler = (send: SchedulerDeps["send"]): Scheduler => {
-    const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, marks, reports: (range) => pdfs.periodReports(range), queue, send, timezone, logger });
+    const own = createScheduler({ proposals, reminders, checkins, settings, messages, plans, workouts, meals, profiles, marks, reports: (range) => pdfs.periodReports(range), queue, send, timezone, logger });
     if (backupDir === null) return own;
     const nightly = createNightly({
       backup: (date) => createBackup({ db, dir: backupDir, configDir: configFile(".") }, date),

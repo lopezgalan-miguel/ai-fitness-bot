@@ -2,7 +2,10 @@ import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Channel } from "../src/channels/channel.ts";
+import type { Channel, OutgoingMessage } from "../src/channels/channel.ts";
+import { InjuriesRepo } from "../src/storage/repos/injuries-repo.ts";
+import { MealsRepo } from "../src/storage/repos/meals-repo.ts";
+import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { WEEKDAYS } from "../src/domain/profile.ts";
 import { localIsoDate } from "../src/domain/dates.ts";
 import { localTime } from "../src/domain/schedule.ts";
@@ -258,6 +261,109 @@ describe("createCoach: the specialists' chats", () => {
     expect(calls[3]!.system).toContain("He hecho una hora de judo");
     db.close();
     coach.close();
+  });
+});
+
+describe("createCoach: what a yes confirms, in each chat", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  type Chat = "manager" | "trainer" | "dietitian";
+  const CHATS: Chat[] = ["manager", "trainer", "dietitian"];
+  const say = (text: string) => ({ type: "text", text });
+  let calls = 0;
+  const use = (name: string, input: object) => ({ type: "tool_use", id: `t${(calls += 1)}`, name, input });
+  const present = (id: number) => [use("show_proposal", { kind: "injury", id }), say("¿Las confirmas?")];
+  const confirm = (id: number) => [use("confirm_injury_restrictions", { injuryId: id }), say("Hecho.")];
+
+  /** A user with an injury whose restrictions nobody has shown yet, and models that follow a script. */
+  function setup() {
+    vi.stubEnv("ANTHROPIC_API_KEY", "clave-de-prueba");
+    const script: { type: string }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      // The PDF engine loads itself with a data: URL.
+      if (String(url).startsWith("data:")) return realFetch(url, init);
+      const next = script.shift() ?? say("Fin del guion.");
+      const stop_reason = next.type === "tool_use" ? "tool_use" : "end_turn";
+      const body = { type: "message", id: "m", role: "assistant", model: "x", content: [next], stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+      return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    });
+    const dbPath = join(mkdtempSync(join(tmpdir(), "fitness-bot-")), "bot.sqlite");
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath };
+    const coach = createCoach({ config, userId: 1, logger: logged().logger, formUrl: null });
+    const db = openDatabase(dbPath);
+    new SettingsRepo(db, 1).set("profile_keyboard_shown", "x");
+    const injuries = new InjuriesRepo(db, 1);
+    const id = injuries.record(
+      { zone: "Hombro", description: "Molestia", diagnosed: false, restrictions: { avoidPatterns: ["overhead"], avoidMuscleGroups: [] } },
+      new Date(Date.now() - 3_600_000),
+    );
+    const send = async (chat: Chat, text: string, steps: { type: string }[], { sentAt = new Date(), arrives = true } = {}) => {
+      script.push(...steps);
+      const handler = chat === "manager" ? coach.handler : coach.specialists[chat];
+      const reply = (await handler({ userId: 1, chatId: 1, receivedAt: sentAt, text })) as OutgoingMessage;
+      if (arrives) reply.onDelivered?.();
+      return reply;
+    };
+    return { coach, db, id, send, confirmed: () => injuries.listActive()[0]!.restrictionsConfirmed, close: () => (db.close(), coach.close()) };
+  }
+
+  it.each(CHATS)("%s: a yes to what was shown there is enough", async (chat) => {
+    const { id, send, confirmed, close } = setup();
+    await send(chat, "¿qué tengo pendiente?", present(id));
+    await send(chat, "sí", confirm(id));
+    expect(confirmed()).toBe(true);
+    close();
+  });
+
+  it.each(CHATS)("%s: not a yes sent before it arrived, nor to a message that never did", async (chat) => {
+    const { id, send, confirmed, close } = setup();
+    await send(chat, "¿qué tengo pendiente?", present(id), { arrives: false });
+    await send(chat, "sí", confirm(id), { arrives: false });
+    expect(confirmed()).toBe(false);
+    await send(chat, "¿qué tengo pendiente?", present(id));
+    await send(chat, "sí", confirm(id), { sentAt: new Date(Date.now() - 60_000), arrives: false });
+    expect(confirmed()).toBe(false);
+    close();
+  });
+
+  it.each(CHATS)("%s: not a loose yes to what was shown in another chat", async (chat) => {
+    const { id, send, confirmed, close } = setup();
+    await send(chat === "manager" ? "trainer" : "manager", "¿qué tengo pendiente?", present(id));
+    await send(chat, "sí", confirm(id));
+    expect(confirmed()).toBe(false);
+    // The rejection made the agent ask here.
+    await send(chat, "sí", confirm(id));
+    expect(confirmed()).toBe(true);
+    close();
+  });
+
+  it.each(["manager", "dietitian"] as const)("%s: the pending meals of /hoy count as shown there", async (chat) => {
+    const { db, send, close } = setup();
+    const meals = new MealsRepo(db, 1);
+    const meal = meals.savePending(
+      { description: "Arroz", eatenAt: new Date(), items: [], totals: { kcal: 1, proteinG: 1, carbsG: 1, fatG: 1 }, origin: "text", confidence: "high" },
+      new Date(Date.now() - 60_000),
+    );
+    expect((await send(chat, "/hoy", [])).text).toContain("Arroz");
+    await send(chat, "sí", [use("confirm_meal", { mealId: meal.id }), say("Apuntada.")]);
+    expect(meals.listPending()).toEqual([]);
+    close();
+  });
+
+  it("a routine is activated in the trainer's chat, with its PDF", async () => {
+    const { db, send, close } = setup();
+    const plans = new PlansRepo(db, 1);
+    const plan = { days: [{ name: "Pierna", weekday: "mon", exercises: [{ exercise: "Sentadilla", sets: 3, repMin: 5, repMax: 8 }] }], progression: "Doble progresión." };
+    const { id } = plans.saveDraft("training", { plan, phase: "Fuerza", generic: false, weeklySets: { quads: 3 }, lowVolume: [] }, "Rutina", new Date(Date.now() - 60_000));
+    await send("trainer", "¿qué tengo pendiente?", [use("show_proposal", { kind: "plan", id }), say("¿La activo?")]);
+    const reply = await send("trainer", "sí", [use("activate_plan", { planId: id }), say("Activa.")]);
+    expect(plans.getActive("training")?.id).toBe(id);
+    expect(reply.documents).toHaveLength(1);
+    close();
   });
 });
 

@@ -38,6 +38,8 @@ function visibleText({ content }: ModelMessage): string {
   return content.flatMap((part) => (part.type === "text" ? [part.text.trim()] : [])).filter((text) => text !== "").join("\n");
 }
 
+const callsTools = ({ content }: ModelMessage) => typeof content !== "string" && content.some((part) => part.type === "tool-call");
+
 export type VisibleMessage = { role: "user" | "assistant"; text: string; createdAt: string };
 
 /** One conversation: each chat has its own history and its own summary. */
@@ -88,11 +90,19 @@ export class MessageRepo {
 
   /** The last things said in this chat, oldest first, for the agents of the others. */
   recentTexts(limit: number): VisibleMessage[] {
-    return this.unsummarized()
-      .filter((m) => m.role !== "tool")
-      .map((m) => ({ role: m.role as VisibleMessage["role"], text: visibleText(m.message), createdAt: m.createdAt }))
-      .filter((m) => m.text !== "")
-      .slice(-limit);
+    const turns: StoredMessage[][] = [];
+    for (const m of this.unsummarized()) {
+      if (m.role === "tool" || visibleText(m.message) === "") continue;
+      if (m.role === "user" || turns.length === 0) turns.push([m]);
+      else turns.at(-1)!.push(m);
+    }
+    // What the model writes next to a call to a tool only reaches the user if the turn has no other text.
+    const read = turns.flatMap((turn) => {
+      const answers = turn.filter((m) => m.role === "assistant");
+      const final = answers.filter((m) => !callsTools(m.message));
+      return [...turn.filter((m) => m.role === "user"), ...(final.length > 0 ? final : answers.slice(-1))];
+    });
+    return read.map((m) => ({ role: m.role as VisibleMessage["role"], text: visibleText(m.message), createdAt: m.createdAt })).slice(-limit);
   }
 
   getSummary(): ConversationSummary | null {

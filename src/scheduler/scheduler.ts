@@ -1,3 +1,4 @@
+import type { ProposalTracker } from "../agents/shared/proposals.ts";
 import { formatReply } from "../agents/shared/speakers.ts";
 import type { OutgoingDocument, OutgoingMessage } from "../channels/channel.ts";
 import { localIsoDate } from "../domain/dates.ts";
@@ -67,6 +68,8 @@ export type SchedulerDeps = JobDeps & {
   /** The queue of the turns: a message of the bot's own never lands in the middle of one. */
   queue: SerialQueue;
   send: (message: OutgoingMessage) => Promise<void>;
+  /** What it asks to confirm counts as shown in the main chat. */
+  proposals: Pick<ProposalTracker, "delivered">;
   now?: () => Date;
   logger: Logger;
 };
@@ -146,6 +149,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     const marker = `[Aviso automático: ${REMINDER_NAMES[type]}]`;
     if (message.checkin !== undefined) recordCheckin(deps, message.text, message.checkin, marker, at);
     else rememberProactive(messages, marker, message.text, at);
+    deps.proposals.delivered("manager", (message.asksMeals ?? []).map((meal) => ({ kind: "meal", id: meal })));
     logger.info("proactive_sent", { type });
   }
 

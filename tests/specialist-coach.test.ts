@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PhotoAnalysis } from "../src/agents/dietitian/vision.ts";
 import type { ChatOptions, ChatReply } from "../src/agents/shared/chat.ts";
 import { createProposalTracker } from "../src/agents/shared/proposals.ts";
-import { UnreviewedRoutineError } from "../src/agents/trainer/chat.ts";
 import type { IncomingMessage, OutgoingMessage } from "../src/channels/channel.ts";
 import { START_DISCLAIMER } from "../src/coach.ts";
 import { renderProfileTemplate } from "../src/domain/profile-form.ts";
@@ -13,7 +12,6 @@ import {
   ELSEWHERE_REPLY,
   FORM_ELSEWHERE_REPLY,
   MEAL_PHOTO_ELSEWHERE_REPLY,
-  UNREVIEWED_ROUTINE_REPLY,
   type SpecialistChat,
   type SpecialistCoachDeps,
 } from "../src/specialist-coach.ts";
@@ -122,11 +120,9 @@ describe("a specialist's chat", () => {
     expect(failed.text).toContain("el plan sí está activo");
   });
 
-  it("a failure gets a short notice; a routine without review, its reason", async () => {
+  it("a failure gets a short notice", async () => {
     answer = async () => Promise.reject(new Error("detalle interno"));
     expect((await send("trainer", { text: "hola" })).text).not.toContain("detalle");
-    answer = async () => Promise.reject(new UnreviewedRoutineError(new Error("x")));
-    expect((await send("trainer", { text: "rutina" })).text).toBe(UNREVIEWED_ROUTINE_REPLY);
   });
 
   it("the profile form goes to the main chat", async () => {

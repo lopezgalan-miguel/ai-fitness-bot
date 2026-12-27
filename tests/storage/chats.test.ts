@@ -36,6 +36,17 @@ describe("one conversation per chat", () => {
     expect(repo.recentTexts(1).map((m) => m.text)).toEqual(["Apuntado."]);
   });
 
+  it("leaves out what was written next to a call to a tool, unless it is all there was", () => {
+    const repo = new MessageRepo(openDatabase(":memory:"), USER_ID, "trainer");
+    const calling = (text: string) => ({
+      role: "assistant" as const,
+      message: { role: "assistant" as const, content: [{ type: "text" as const, text }, { type: "tool-call" as const, toolCallId: "a", toolName: "x", input: {} }] },
+    });
+    repo.append([said("user", "uno"), calling("Voy a guardarla."), said("assistant", "Guardada.")]);
+    repo.append([said("user", "dos"), calling("Hecho.")]);
+    expect(repo.recentTexts(9).map((m) => m.text)).toEqual(["uno", "Guardada.", "dos", "Hecho."]);
+  });
+
   it("the conversation there was becomes the manager's, and what was pending counts as seen there", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");

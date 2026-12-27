@@ -6,6 +6,7 @@ import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import { routineInjuryConflicts } from "../manager/tools/plans.ts";
 import { activeDietSection } from "../shared/active-plans.ts";
 import { systemMessages } from "../shared/model.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
@@ -130,13 +131,22 @@ export type TrainerDeps = TrainerToolDeps & {
  */
 export type TrainerAnswer = { reply: string; draftPlanId: number | null; injuryRelated: boolean; webSources?: WebSources };
 
+/** What the active routine has against the active injuries, by code: the trainer offers to adapt it. */
+function withConflicts(section: Section, deps: TrainerToolDeps): Section {
+  const routine = deps.plans.getActive("training");
+  const conflicts = routine === null ? [] : routineInjuryConflicts(deps, (routine.content as StoredRoutinePlan).plan);
+  if (conflicts.length === 0) return section;
+  const lines = ["La rutina activa choca con lesiones activas; ofrece adaptarla:", ...conflicts.map((c) => `- ${c}.`)];
+  return { ...section, body: [section.body, ...lines].join("\n") };
+}
+
 /** What the trainer knows of the user, in both modes. */
 export const trainerSections = (deps: TrainerToolDeps, now: Date): Section[] => [
   profileSection(deps.profiles.get()),
   phaseSection(deps.goalPhases.get()),
   goalSection(deps.goals.listCurrent()),
   routineSection({ ...deps, now: () => now }),
-  injuriesSection(deps.injuries.listActive()),
+  withConflicts(injuriesSection(deps.injuries.listActive()), deps),
   activeDietSection(deps.plans),
 ];
 

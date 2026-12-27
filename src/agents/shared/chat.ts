@@ -13,6 +13,7 @@ import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import type { MeasurementsRepo } from "../../storage/repos/measurements-repo.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
+import type { MessageRepo } from "../../storage/repos/message-repo.ts";
 import type { SettingsRepo } from "../../storage/repos/settings-repo.ts";
 import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import { retireOutOfRangeDiets } from "../dietitian/safety.ts";
@@ -26,7 +27,7 @@ import { withProfessionalAdvice } from "../physio/advice.ts";
 import { buildInstructions, type AgentKnowledge, type Section } from "./context.ts";
 import { onboardingSection } from "./onboarding-section.ts";
 import { otherChatsSection, type OtherChat } from "./other-chats.ts";
-import type { ProposalCheck } from "./proposals.ts";
+import { showProposalTool, type ProposalCheck } from "./proposals.ts";
 import { INCOMPLETE_TURN_REPLY, loadHistory, openTurn, type Turn, type TurnDeps } from "./turn.ts";
 import { withSources, type WebSources } from "./web-search.ts";
 
@@ -60,6 +61,10 @@ export type ChatOptions = { stored?: string };
 export type ChatReply = { text: string; activatedPlanIds: number[] };
 export type ChatAgent = { runTurn(text: string, options?: ChatOptions): Promise<ChatReply> };
 
+/** The user's own words a figure can come from: this message and the recent ones of this chat, never an agent's. */
+export const userWords = (messages: MessageRepo, text: string) =>
+  [...messages.recentTexts(10).flatMap((m) => (m.role === "user" ? [m.text] : [])), text].join("\n");
+
 const PLAN_TYPE = { trainer: "training", dietitian: "diet" } as const;
 
 /** What both specialists can do in their chat beyond their own trade. `acceptGeneric`: the user took a generic plan. */
@@ -68,6 +73,7 @@ export function chatTools(deps: SpecialistChatDeps, turnStartedAt: Date, acceptG
   const today = localIsoDate(turnStartedAt, deps.timezone);
   return {
     activate_plan: activatePlanTool({ ...turn, planType: PLAN_TYPE[deps.chat] }),
+    show_proposal: showProposalTool(deps.proposals),
     ask_physio: physioTool(deps),
     ...injuryTools(turn),
     update_profile: tool({
@@ -110,6 +116,9 @@ export function chatTools(deps: SpecialistChatDeps, turnStartedAt: Date, acceptG
   };
 }
 
+/** `withheld`: the model's text never reaches the user, nor stays in the history; what it proposed was not shown. */
+export type SpecialistReply = { text: string | undefined; injuryRelated: boolean; withheld?: boolean };
+
 type TurnSpec = {
   text: string;
   options: ChatOptions | undefined;
@@ -118,7 +127,7 @@ type TurnSpec = {
   sections: () => Section[] | Promise<Section[]>;
   tools: ToolSet;
   /** The trainer has its routines reviewed before anyone reads them. Without it, the model's answer is the reply. */
-  reply?: (turn: Turn) => Promise<{ text: string | undefined; injuryRelated: boolean }>;
+  reply?: (turn: Turn) => Promise<SpecialistReply>;
   /** Whether a tool of the specialist's touched an injury. */
   injuryRelated?: () => boolean;
   webSources: () => WebSources | null;
@@ -145,7 +154,7 @@ export async function runSpecialistTurn(deps: SpecialistChatDeps, spec: TurnSpec
     timezone,
   });
   const turn = openTurn(deps, { history, text: spec.text, instructions, tools: spec.tools });
-  let answer: { text: string | undefined; injuryRelated: boolean };
+  let answer: SpecialistReply;
   try {
     answer = spec.reply === undefined ? { text: await turn.answer(), injuryRelated: false } : await spec.reply(turn);
   } catch (error) {
@@ -157,6 +166,7 @@ export async function runSpecialistTurn(deps: SpecialistChatDeps, spec: TurnSpec
     throw error;
   }
   const reply = answer.text ?? INCOMPLETE_TURN_REPLY;
+  if (answer.text === undefined || answer.withheld === true) deps.proposals.failed();
   const results = turn.toolResults().map((r) => ({ name: r.toolName, output: r.output as { ok?: boolean; injuryRelated?: boolean; plan?: { id: number } } }));
   const aboutInjury =
     answer.injuryRelated ||
@@ -166,6 +176,6 @@ export async function runSpecialistTurn(deps: SpecialistChatDeps, spec: TurnSpec
   // The pages the physio read stand behind the answer too.
   const asked = turn.toolResults().flatMap((r) => (r.toolName === "ask_physio" ? ((r.output as { webSources?: WebSources }).webSources ?? []) : []));
   const text = [...asked, spec.webSources()].reduce<string>(withSources, aboutInjury ? withProfessionalAdvice(reply) : reply);
-  turn.save(text, spec.options?.stored);
+  turn.save(text, { stored: spec.options?.stored, onlyReply: answer.withheld === true });
   return { text, activatedPlanIds: results.flatMap((r) => (r.name === "activate_plan" && r.output.ok === true && r.output.plan !== undefined ? [r.output.plan.id] : [])) };
 }

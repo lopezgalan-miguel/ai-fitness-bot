@@ -58,6 +58,7 @@ beforeEach(() => {
     marks: new DayMarksRepo(db, USER_ID),
     reports: async ({ from, to }) => ({ text: `Informe ${from} ${to}`, documents: [{ name: "informe.pdf", content: new Uint8Array([1]) }] }),
     queue: new SerialQueue(),
+    proposals: { delivered: () => {} },
     timezone: "Europe/Madrid",
     now: () => clock,
     logger: createLogger("info", (line) => lines.push(line)),
@@ -238,6 +239,19 @@ describe("log reminder", () => {
     deps.meals.confirm(deps.meals.savePending(meal("2026-01-16T12:30:00Z", 500), clock).id);
     await tickAt("2026-01-16T20:00:10Z");
     expect(sent).toHaveLength(1);
+  });
+
+  it("the pending meals it asks about count as shown in the main chat, once sent", async () => {
+    const shown: unknown[] = [];
+    deps.proposals = { delivered: (chat, refs) => void shown.push([chat, refs]) };
+    const { id } = deps.meals.savePending(meal("2026-01-15T12:30:00Z", 500), clock);
+    add({ type: "log", time: "21:00" });
+    fail = true;
+    await tickAt("2026-01-15T20:00:10Z");
+    expect(shown).toEqual([]);
+    fail = false;
+    await tickAt("2026-01-15T20:00:40Z");
+    expect(shown).toEqual([["manager", [{ kind: "meal", id }]]]);
   });
 
   it("a meal pending from another day does not hide that today has none", async () => {

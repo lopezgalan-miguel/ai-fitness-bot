@@ -206,6 +206,7 @@ const READ_ONLY_TOOLS = new Set([
   "list_reminders",
   "get_recent_checkins",
   "get_progress",
+  "show_proposal",
 ]);
 
 /** The tools whose reply carries the body report. */
@@ -367,6 +368,7 @@ export function createAgent(deps: AgentDeps): Agent {
       // Without text from the manager, the only specialist's answer is better than asking again.
       const fallback = only !== null && typeof only.reply === "string" && only.reply.trim() !== "" ? only.reply.trim() : null;
       const final = reply ?? fallback ?? INCOMPLETE_TURN_REPLY;
+      if (reply === undefined && fallback === null) deps.proposals?.failed();
       // Safety net of the health notice: any turn about an injury recommends seeing a professional. That
       // is a call to the physio, whatever its result, a trainer's answer that touched an injury, or a
       // routine that could not be activated because of one.
