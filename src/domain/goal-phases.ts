@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { foodKey } from "./foods.ts";
 
 /** Energy balance of a phase; the dietitian turns it into a calorie target with the professional criteria. */
 export const PHASE_ENERGY = ["deficit", "maintenance", "surplus"] as const;
 export type PhaseEnergy = (typeof PHASE_ENERGY)[number];
+
+export const PHASE_ENERGY_ES: Record<PhaseEnergy, string> = { deficit: "déficit", maintenance: "mantenimiento", surplus: "superávit" };
 
 /** Optional so that phases saved before the energy type existed still load. */
 export const phaseSchema = z
@@ -36,3 +39,17 @@ export const newGoalPhasesSchema = withPhases(phaseSchema.required({ energy: tru
 export type GoalPhases = z.output<typeof goalPhasesSchema>;
 export type GoalPhasesInput = z.input<typeof goalPhasesSchema>;
 export type Phase = z.infer<typeof phaseSchema>;
+
+const activeOf = ({ phases, activePhase }: GoalPhases) => phases[activePhase] as Phase;
+
+/** Whether the final goal is another one, beyond how it is written. */
+export const isNewFinalGoal = (before: GoalPhases, after: GoalPhases): boolean => foodKey(before.finalGoal) !== foodKey(after.finalGoal);
+
+/**
+ * Whether the weight agreed for the active phase no longer holds: another final goal, another phase, or the
+ * opposite balance. Giving a balance to a phase that had none, or changing its weeks, keeps it.
+ */
+export function dropsWeightGoal(before: GoalPhases, after: GoalPhases): boolean {
+  const energy = activeOf(before).energy;
+  return isNewFinalGoal(before, after) || before.activePhase !== after.activePhase || (energy !== undefined && energy !== activeOf(after).energy);
+}

@@ -31,6 +31,9 @@ import { todayMeals } from "./agents/dietitian/today.ts";
 import type { DietitianAnswer } from "./agents/dietitian/agent.ts";
 import type { PhotoAnalysis, PhotoInput } from "./agents/dietitian/vision.ts";
 import type { FoodsRepo } from "./storage/repos/foods-repo.ts";
+import { goalText } from "./goal-text.ts";
+import type { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
+import type { GoalsRepo } from "./storage/repos/goals-repo.ts";
 import type { DayMarksRepo } from "./storage/repos/day-marks-repo.ts";
 import type { MealsRepo } from "./storage/repos/meals-repo.ts";
 import type { DateRange } from "./domain/checkin.ts";
@@ -58,18 +61,21 @@ const formReceived = (injuries: string | undefined) =>
 
 const DISCLAIMER_SETTING = "disclaimer_shown";
 const KEYBOARD_SETTING = "profile_keyboard_shown";
+// Every command in Spanish also answers to its name in English.
 const START_COMMAND = /^\/start(@\w+)?(\s|$)/;
-const WORKOUT_COMMAND = /^\/entreno(@\w+)?(\s|$)/;
+const WORKOUT_COMMAND = /^\/(?:entreno|workout)(@\w+)?(\s|$)/;
 const PDF_COMMAND = /^\/pdf(@\w+)?(\s|$)/;
-const TODAY_COMMAND = /^\/hoy(@\w+)?(\s|$)/;
+const TODAY_COMMAND = /^\/(?:hoy|today)(@\w+)?(\s|$)/;
 const CHECKIN_COMMAND = /^\/checkin(@\w+)?(\s|$)/;
-const REMINDERS_COMMAND = /^\/recordatorios(@\w+)?(\s|$)/;
-const PAUSE_COMMAND = /^\/pausa(@\w+)?(\s|$)/;
+const REMINDERS_COMMAND = /^\/(?:recordatorios|reminders)(@\w+)?(\s|$)/;
+const PAUSE_COMMAND = /^\/(?:pausa|pause)(@\w+)?(\s|$)/;
 
-const EXPORT_COMMAND = /^\/exportar(@\w+)?(\s|$)/;
-const REPORT_COMMAND = /^\/informe(@\w+)?(\s|$)/;
-const BODY_COMMAND = /^\/cuerpo(@\w+)?(\s|$)/;
-const SPEND_COMMAND = /^\/gasto(@\w+)?(\s|$)/;
+const EXPORT_COMMAND = /^\/(?:exportar|export)(@\w+)?(\s|$)/;
+const REPORT_COMMAND = /^\/(?:informe|report)(@\w+)?(\s|$)/;
+const BODY_COMMAND = /^\/(?:cuerpo|body)(@\w+)?(\s|$)/;
+/** With what the user wants after it, if anything. */
+const GOAL_COMMAND = /^\/(?:meta|goal)(?:@\w+)?(?:\s+([\s\S]*))?$/;
+const SPEND_COMMAND = /^\/(?:gasto|usage)(@\w+)?(\s|$)/;
 
 const CONFIDENCE_ES = { high: "alta", medium: "media", low: "baja" } as const;
 const decimal = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 });
@@ -90,6 +96,8 @@ export type CoachDeps = {
   settings: SettingsRepo;
   profiles: ProfileRepo;
   marks: DayMarksRepo;
+  goals: GoalsRepo;
+  goalPhases: GoalPhasesRepo;
   /** HTTPS page of the profile form (Telegram Mini App); without it only the .txt is offered. */
   formUrl: string | null;
   /** /entreno: today's session of the active routine, by code, stored in the history for the manager. */
@@ -331,6 +339,26 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     }
   }
 
+  /** /meta shows the goal without the model; with the new one, the manager agrees it as always. */
+  async function goalCommand(wanted: string, prefix: string): Promise<OutgoingMessage> {
+    const reply = (text: string) => ({ text: prefix + formatReply("manager", text), ...keyboardAfterTurn(false) });
+    if (!profileComplete()) return reply("Antes de acordar tu meta necesito tu perfil completo: escribe /start y te enseño el formulario.");
+    if (wanted !== "") return managerTurn(`Quiero cambiar mi meta: ${wanted}`, prefix);
+    try {
+      const text = goalText({
+        phases: deps.goalPhases.get(),
+        goals: deps.goals.listCurrent(),
+        profileGoal: profiles.get()?.goal,
+        showWeight: settings.get(BODY_PAUSE_SETTING) === null,
+      });
+      remember("/meta", text);
+      return reply(text);
+    } catch (error) {
+      logger.error("goal_command_failed", { error: error instanceof Error ? error.name : typeof error });
+      return { text: prefix + userFacingError(error) };
+    }
+  }
+
   /** /checkin, /recordatorios and /pausa without the model. */
   function proactiveCommand(command: "checkin" | "reminders" | "pause", prefix: string): OutgoingMessage {
     const reply = (text: string) => ({ text: prefix + formatReply("manager", text), ...keyboardAfterTurn(false) });
@@ -515,6 +543,8 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
       if (REPORT_COMMAND.test(text)) return reportCommand(prefix);
       if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
+      const goal = GOAL_COMMAND.exec(text);
+      if (goal !== null) return goalCommand(goal[1]?.trim() ?? "", prefix);
       if (TODAY_COMMAND.test(text)) return today(prefix);
       if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
       if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);

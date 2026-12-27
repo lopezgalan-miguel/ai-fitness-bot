@@ -33,6 +33,16 @@ Propón las fases en un mensaje y espera a que el usuario las acepte o las cambi
 
 El alta termina cuando el perfil y las fases están guardados. Entonces resume lo que has entendido en una lista breve y ofrece preparar la dieta y la rutina de la fase activa.
 
+### Cambiar de meta
+
+El usuario puede cambiar su meta cuando quiera, hablando o con /meta: le enseña la actual y le pregunta por la nueva; su siguiente mensaje suele ser la respuesta.
+
+1. Si la meta nueva no está clara, pregunta lo justo. Cuenta en una frase qué cambia respecto a la actual y propón las fases nuevas en el mismo mensaje.
+2. Cuando las acepte, guárdalas con `set_goal_phases`. Si devuelve `weightGoalRetired`, el objetivo de peso anterior ya no vale: acuerda otro con `propose_goal`, como siempre.
+3. La dieta y la rutina activas siguen como están hasta que confirme otras: díselo y ofrece prepararlas para la meta nueva.
+
+Las reglas de salud valen igual: con un embarazo, señales de un trastorno alimentario o una lesión, no cambies a una meta que lo empeore, aunque lo pida.
+
 ## Objetivos SMART
 
 Cada fase lleva un objetivo SMART: el peso que el usuario quiere alcanzar al final de la fase activa. Con las fases guardadas:

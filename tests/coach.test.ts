@@ -471,7 +471,6 @@ describe("commands of the bot's own messages", () => {
     const agent: Agent = { runTurn: async () => { throw new Error("sin modelo"); } };
     return createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
   };
-  const textOf = async (reply: ReturnType<ReturnType<typeof createCoachHandler>>) => ((await reply) as { text: string }).text;
 
   it("/checkin opens it by hand, without the model, and leaves it in the history", async () => {
     const handler = setup();
@@ -540,6 +539,93 @@ describe("/exportar and /gasto", () => {
     const reply = (await handler(msg("sí, actívala"))) as { text: string; documents: { name: string }[] };
     expect(reply.text).toMatch(/200 llamadas[\s\S]*sí está activ/);
     expect(reply.documents.map((d) => d.name)).toEqual([`plan-${id}.pdf`]);
+  });
+});
+
+const textOf = async (reply: ReturnType<ReturnType<typeof createCoachHandler>>) => ((await reply) as { text: string }).text;
+
+describe("/meta", () => {
+  const seen: string[] = [];
+  const agent: Agent = { runTurn: async (text) => (seen.push(text), { text: "Vamos a verlo.", speaker: "manager" }) };
+  const handler = () => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  beforeEach(() => {
+    seen.length = 0;
+    noticeAlreadyShown();
+  });
+
+  it("shows the goal, its phase and its weight, and asks for the new one, without the model", async () => {
+    training.goalPhases.save({ finalGoal: "Ganar músculo", phases: [{ name: "Definición", focus: "f", energy: "deficit" }, { name: "Volumen", focus: "f", energy: "surplus" }] });
+    training.goals.activate(training.goals.propose({ agent: "manager", phaseIndex: 0, metric: "weight", startValue: 61, targetValue: 58.5, unit: "kg", deadline: "2026-04-01" }));
+    for (const command of ["/meta", "/goal"]) {
+      const text = await textOf(handler()(msg(command)));
+      expect(text).toContain("Tu meta: Ganar músculo");
+      expect(text).toContain("Fase 1 de 2: Definición (déficit)");
+      expect(text).toContain("58,5 kg antes del 1 de abril de 2026");
+      expect(text).toMatch(/\?/);
+    }
+    expect(seen).toEqual([]);
+    // In the history: the manager knows what the next message answers.
+    expect(training.messages.unsummarized()).toHaveLength(4);
+  });
+
+  it("shows no weight while the tracking is paused for health", async () => {
+    training.goalPhases.save({ finalGoal: "Encontrarme bien", phases: [{ name: "Base", focus: "f", energy: "maintenance" }] });
+    training.goals.activate(training.goals.propose({ agent: "manager", phaseIndex: 0, metric: "weight", startValue: 61, targetValue: 58.5, unit: "kg", deadline: "2026-04-01" }));
+    settings.set("body_report_paused", "1");
+    expect(await textOf(handler()(msg("/meta")))).not.toContain("kg");
+  });
+
+  it("without phases agreed, shows what the profile says", async () => {
+    expect(await textOf(handler()(msg("/meta")))).toContain("Tu meta: Ganar fuerza");
+  });
+
+  it("with the new goal, the manager takes it from there", async () => {
+    await handler()(msg("/meta perder peso"));
+    await handler()(msg("/goal@mi_bot correr 10 km"));
+    expect(seen).toEqual(["Quiero cambiar mi meta: perder peso", "Quiero cambiar mi meta: correr 10 km"]);
+  });
+
+  it("waits for the profile", async () => {
+    settings.set("profile_keyboard_shown", "2026-01-01T00:00:00.000Z");
+    profiles.save({ goal: "Ganar fuerza" });
+    expect(await textOf(handler()(msg("/meta perder peso")))).toMatch(/perfil/);
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("commands in English", () => {
+  const seen: string[] = [];
+  const agent: Agent = { runTurn: async (text) => (seen.push(text), { text: "Modelo.", speaker: "manager" }) };
+  const handler = () => createCoachHandler({ ...training, agent, settings, profiles, formUrl: FORM_URL, logger: logger() });
+  beforeEach(() => {
+    seen.length = 0;
+    noticeAlreadyShown();
+  });
+
+  it.each([
+    ["/hoy", "/today"],
+    ["/entreno", "/workout"],
+    ["/informe", "/report"],
+    ["/cuerpo", "/body"],
+    ["/recordatorios", "/reminders"],
+    ["/exportar", "/export"],
+    ["/gasto", "/usage"],
+  ])("%s also answers to %s, without the model", async (spanish, english) => {
+    const expected = await textOf(handler()(msg(spanish)));
+    expect(await textOf(handler()(msg(english)))).toBe(expected);
+    expect(await textOf(handler()(msg(`${english}@mi_bot`)))).toBe(expected);
+    expect(seen).toEqual([]);
+  });
+
+  it("/pause pauses and resumes like /pausa", async () => {
+    expect(await textOf(handler()(msg("/pause")))).toContain("quedan en pausa");
+    expect(await textOf(handler()(msg("/pausa")))).toContain("vuelven a estar activos");
+    expect(seen).toEqual([]);
+  });
+
+  it("a longer word is not the command", async () => {
+    await handler()(msg("/reports"));
+    expect(seen).toEqual(["/reports"]);
   });
 });
 

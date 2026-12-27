@@ -74,6 +74,14 @@ export class GoalsRepo {
       .run(this.userId, since.toISOString());
   }
 
+  /** The user's goal is another one: neither its proposals nor its active goals count any more. Returns how many there were. */
+  retireCurrent(): number {
+    const { changes } = this.db
+      .prepare("UPDATE goals SET status = 'replaced' WHERE user_id = ? AND status IN ('proposed', 'active')")
+      .run(this.userId);
+    return Number(changes);
+  }
+
   get(id: number): Goal | null {
     const row = this.db.prepare("SELECT * FROM goals WHERE user_id = ? AND id = ?").get(this.userId, id);
     return row === undefined ? null : toGoal(row);

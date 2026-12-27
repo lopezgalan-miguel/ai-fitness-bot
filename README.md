@@ -8,6 +8,8 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
 
+**Cambiar de meta**: `/meta` te enseña la actual y te pregunta por la nueva; también vale `/meta perder peso`, o `/goal`. El manager te propone las fases y nada cambia hasta que lo confirmas.
+
 **Informe de comidas y entrenos**, el día 1 de cada mes a las 9:00 o cuando quieras con `/informe`, en dos PDF: las calorías de cada día frente a las de la dieta que tenías activa, y los entrenos hechos frente a los previstos, con una estimación del gasto. A las 21:30 el bot te pregunta por las comidas o el entreno que falten por apuntar; si está todo, no escribe. Las dos cosas se cambian hablando: «hazlo semanal», «pregúntame a las 21:00», «no me lo envíes».
 
 En la fase 7 llegó la proactividad: el bot también escribe por iniciativa propia, en hora de Madrid.
@@ -37,6 +39,25 @@ En la fase 3 llegaron dos especialistas más:
 - El fisioterapeuta registra lesiones y molestias, nunca diagnostica y recomienda siempre acudir a un profesional sanitario; si una respuesta sobre una lesión lo olvida, el código añade el aviso. Propone restricciones (movimientos y grupos musculares que evitar) que se aplican desde ese momento y que confirmas en el mensaje siguiente; si chocan con la rutina activa, el manager ofrece adaptarla. Con una lesión activa, revisa además cada borrador de rutina antes de que te llegue: si tiene reparos, el entrenador cambia esos ejercicios y se revisa de nuevo, hasta tres veces; lo que quede se marca con «*» y «Cuidado: …». El bucle lo coordina el código, no los agentes, y un ejercicio que incumple una restricción nunca entra en la rutina.
 
 Si la entrevista no está completa, el bot lo avisa y ofrece una dieta o una rutina genérica. Un plan solo se activa cuando lo confirmas. El diseño completo está en [`SPEC.md`](SPEC.md).
+
+## Comandos
+
+Todo se puede pedir hablando; los comandos son atajos.
+
+| Comando | Qué hace |
+| --- | --- |
+| `/start` | Abre el formulario del perfil, si aún no está completo. |
+| `/meta` (o `/goal`) | Enseña tu meta y te pregunta por la nueva. También admite texto: `/meta perder peso`. |
+| `/hoy` (o `/today`) | Las comidas confirmadas de hoy, su total, lo que te queda y el entreno del día. |
+| `/entreno` (o `/workout`) | La sesión que toca hoy. |
+| `/pdf` | Reenvía los PDF de la dieta y la rutina activas. |
+| `/informe` (o `/report`) | Los informes de comidas y entrenos de lo que va de mes, en PDF. El día 1, los del mes anterior. |
+| `/cuerpo` (o `/body`) | El informe de composición corporal, en PDF. |
+| `/checkin` | Empieza el check-in semanal cuando quieras. |
+| `/recordatorios` (o `/reminders`) | Lista tus recordatorios. |
+| `/pausa` (o `/pause`) | Pausa todos los avisos, también el check-in; otra vez, los reactiva. |
+| `/gasto` (o `/usage`) | Lo que llevas usado del límite diario de llamadas al modelo. |
+| `/exportar` (o `/export`) | Todos tus datos en un archivo JSON. |
 
 ## Qué hará
 

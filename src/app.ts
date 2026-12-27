@@ -281,6 +281,8 @@ export function createCoach(opts: {
     agent,
     settings,
     marks,
+    goals,
+    goalPhases,
     profiles,
     formUrl,
     messages,

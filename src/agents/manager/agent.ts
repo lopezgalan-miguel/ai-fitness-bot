@@ -6,7 +6,7 @@ import type { MessageRepo, StoredMessageInput } from "../../storage/repos/messag
 import { startAtUserMessage } from "../../storage/repos/message-repo.ts";
 import type { ProfileRepo } from "../../storage/repos/profile-repo.ts";
 import type { GoalPhasesRepo } from "../../storage/repos/goal-phases-repo.ts";
-import type { GoalPhases, PhaseEnergy } from "../../domain/goal-phases.ts";
+import { PHASE_ENERGY_ES, type GoalPhases } from "../../domain/goal-phases.ts";
 import type { DateRange } from "../../domain/checkin.ts";
 import type { Criteria } from "../../domain/criteria.ts";
 import type { Goal } from "../../domain/goals.ts";
@@ -63,12 +63,6 @@ export function loadManagerKnowledge(knowledgeDir: string): AgentKnowledge {
   });
 }
 
-const ENERGY_LABEL: Record<PhaseEnergy, string> = {
-  deficit: "déficit",
-  maintenance: "mantenimiento",
-  surplus: "superávit",
-};
-
 export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
   if (goalPhases === null) {
     return {
@@ -79,7 +73,7 @@ export function goalPhasesSection(goalPhases: GoalPhases | null): Section {
   const phases = goalPhases.phases.map((phase, i) => {
     const weeks = phase.approxWeeks === undefined ? "" : `, unas ${phase.approxWeeks} semanas`;
     const active = i === goalPhases.activePhase ? " (activa)" : "";
-    const energy = phase.energy === undefined ? "tipo sin acordar" : ENERGY_LABEL[phase.energy];
+    const energy = phase.energy === undefined ? "tipo sin acordar" : PHASE_ENERGY_ES[phase.energy];
     return `${i + 1}. ${phase.name} [${energy}]: ${phase.focus}${weeks}${active}`;
   });
   return { title: "Objetivo por fases", body: [`Objetivo final: ${goalPhases.finalGoal}`, ...phases].join("\n") };
