@@ -34,7 +34,7 @@ export const REMINDER_NAMES: Record<ReminderType, string> = {
   report: "informe de comidas y entrenos",
 };
 
-export const MEAL_REMINDER = "Es hora de comer. Cuando termines, cuéntame qué has comido o mándame una foto y lo registro.";
+export const MEAL_REMINDER = "A la mesa, que lo demás puede esperar. Cuando termines, cuéntame qué ha caído o mándame una foto y lo registro.";
 
 const trainedOn = ({ workouts }: JobDeps, date: string) =>
   workouts.sessions({ fromDate: date }).some((s) => s.date === date) || workouts.activities({ fromDate: date }).some((a) => a.date === date);
@@ -97,7 +97,7 @@ function logReminder(deps: JobDeps, { schedule }: Reminder, now: Date): string |
   }
 
   if (deps.settings.get(BODY_PAUSE_SETTING) === null) missing.push(...missingMeals(deps, days, today));
-  return missing.length === 0 ? null : `Te queda por apuntar:\n${missing.join("\n")}`;
+  return missing.length === 0 ? null : `Antes de cerrar, falta por apuntar:\n${missing.join("\n")}`;
 }
 
 function missingMeals(deps: JobDeps, days: string[], today: string): string[] {
@@ -171,7 +171,7 @@ export function weekLines(week: CheckinWeek): string[] {
 /** Instead of a new check-in, when the user answered the last one and it could not be finished. */
 export const UNFINISHED_CHECKIN: ProactiveMessage = {
   speaker: "manager",
-  text: "Tenemos un check-in a medias: ya me diste tus respuestas y falta cerrarlo. Escríbeme «seguimos» y lo terminamos.",
+  text: "Dejamos el check-in a medias: tú ya hiciste tu parte y falta cerrarlo. Escríbeme «seguimos» y lo terminamos.",
 };
 
 /** The weekly check-in: the figures of the week and the questions, in one message. */
@@ -179,13 +179,13 @@ export function checkinMessage(deps: JobDeps, now: Date): ProactiveMessage & { c
   const date = localIsoDate(now, deps.timezone);
   const week = weekOf(deps, date, now);
   const text = [
-    `Toca el check-in semanal. Así ha ido del ${dayName(week.from)} al ${dayName(week.to)}, según lo que has registrado:`,
+    `Toca el check-in semanal. Siéntate un momento y miramos la semana, del ${dayName(week.from)} al ${dayName(week.to)}, con lo que has registrado:`,
     ...weekLines(week),
     "",
-    "Contéstame en un solo mensaje:",
+    "Ahora te toca a ti. En un solo mensaje:",
     "- Tu peso de hoy.",
     "- Del 1 (muy bajo) al 5 (muy alto): cuánto has seguido la dieta y la rutina, energía, hambre y calidad del sueño.",
-    "- Si has tenido molestias o dolor, y cualquier otra cosa que deba saber.",
+    "- Si has tenido molestias o dolor, y cualquier otra cosa que deba saber. Aquí no se aprueba ni se suspende: cuéntamelo como ha sido.",
   ].join("\n");
   return { speaker: "manager", text, checkin: { date, week } };
 }

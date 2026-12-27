@@ -94,11 +94,11 @@ export const BODY_FAILED_NOTE = "No he podido preparar el PDF de tu informe corp
 /** The same, for the report of meals and training. */
 export const REPORT_FAILED_NOTE = "No he podido preparar tu informe de comidas y entrenos; inténtalo de nuevo en un rato con /informe.";
 export const NO_ACTIVE_PLANS_REPLY =
-  "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
+  "Todavía no tienes una dieta ni una rutina activas, y un PDF en blanco no te iba a servir. Cuando confirmes una, te lo envío; también puedes pedírmelo con /pdf.";
 export const AUDIO_OFF_REPLY =
   "Todavía no puedo escuchar audios: falta elegir el modelo que los transcribe, con LLM_TRANSCRIPTION_MODEL. Mientras tanto, escríbemelo.";
-export const AUDIO_UNHEARD_REPLY = "No he oído nada que pueda entender en el audio. Repítelo o escríbemelo.";
-export const AUDIO_FAILED_REPLY = "No he podido escuchar el audio. Inténtalo de nuevo en un momento o escríbemelo.";
+export const AUDIO_UNHEARD_REPLY = "No te he entendido nada en el audio. Repítemelo o escríbemelo.";
+export const AUDIO_FAILED_REPLY = "El audio se me ha resistido. Mándamelo otra vez en un momento o escríbemelo.";
 const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
 
 export type CoachDeps = {
@@ -249,7 +249,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         ? "Para tu informe corporal necesito tu sexo, fecha de nacimiento, altura y peso: escribe /start y te enseño el formulario."
         : report === "failed"
           ? "No he podido preparar tu informe corporal; inténtalo de nuevo en un rato."
-          : "Aquí tienes tu informe corporal. Para actualizarlo, dime tu cintura, tu cadera y tu peso.";
+          : "Tu informe corporal. Si las medidas ya tienen sus días, dime cintura, cadera y peso y lo pongo al día.";
     remember("/cuerpo", text);
     return {
       text: prefix + formatReply("manager", text),
@@ -394,8 +394,8 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       if (resume) settings.delete(PAUSE_SETTING);
       else settings.set(PAUSE_SETTING, now().toISOString());
       const text = resume
-        ? "Tus avisos vuelven a estar activos. Los que tocaban durante la pausa no te llegarán."
-        : "Tus avisos quedan en pausa, también el check-in semanal. Escribe /pausa otra vez para reactivarlos.";
+        ? "Se acabó el silencio: tus avisos vuelven a estar activos. Los que tocaban durante la pausa no te llegarán."
+        : "Me callo: tus avisos quedan en pausa, también el check-in semanal. Cuando me eches de menos, escribe /pausa otra vez.";
       remember("/pausa", text);
       logger.info("proactive_pause", { paused: !resume });
       return reply(text);
@@ -466,7 +466,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
       const text =
         `He leído la etiqueta de «${productName}» y la he guardado en tus alimentos. Por 100 g: ${decimal.format(per100g.kcal)} kcal, ` +
         `${decimal.format(per100g.proteinG)} g de proteínas, ${decimal.format(per100g.carbsG)} g de hidratos y ` +
-        `${decimal.format(per100g.fatG)} g de grasas. Si algún valor no cuadra con el envase, dímelo y lo corrijo.`;
+        `${decimal.format(per100g.fatG)} g de grasas. Tú tienes el envase delante: si algo no cuadra, dímelo y lo corrijo.`;
       remember(caption === "" ? "[Foto de una etiqueta nutricional]" : `[Foto de una etiqueta nutricional] ${caption}`, text);
       logger.info("photo_label_saved", {});
       return { text: prefix + formatReply("dietitian", text), ...keyboardAfterTurn(false) };

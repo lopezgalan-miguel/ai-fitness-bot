@@ -17,6 +17,25 @@ describe("the manager's voice", () => {
   });
 });
 
+describe("the manager's voice and the specialists' answers", () => {
+  const { prompt } = loadManagerKnowledge(knowledgeDir);
+
+  it("rewrites a specialist's answer in its own voice, with its figures exact and its warnings always there", () => {
+    expect(prompt).toMatch(/dala con tu voz, no la copies/);
+    expect(prompt).toMatch(/avisos, restricciones, preguntas de salud, reparos y fuentes van siempre/);
+    expect(prompt).toMatch(/cifras que des son exactamente las suyas/);
+  });
+
+  it("does not judge a day by the meals logged so far", () => {
+    expect(prompt).toMatch(/no digas que va corto o lejos del objetivo/);
+  });
+
+  it("does not nag, and drops the irony when there is pain, fear or a health problem", () => {
+    expect(voice).toMatch(/Lo pendiente se recuerda una vez/);
+    expect(voice).toMatch(/ninguna si hay dolor, miedo o un problema de salud/);
+  });
+});
+
 describe("the manager's prompt", () => {
   const { prompt } = loadManagerKnowledge(knowledgeDir);
 
