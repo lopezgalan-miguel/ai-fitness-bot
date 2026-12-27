@@ -12,6 +12,8 @@ import { createNightly } from "./backup/nightly.ts";
 import { createGmailDelivery } from "./email/gmail.ts";
 import { createEmailer } from "./email/service.ts";
 import { exportData } from "./export.ts";
+import { createProposalTracker } from "./agents/shared/proposals.ts";
+import { ProposalsRepo } from "./storage/repos/proposals-repo.ts";
 import { UsageRepo } from "./storage/repos/usage-repo.ts";
 import type { MessageHandler } from "./channels/channel.ts";
 import { createCoachHandler } from "./coach.ts";
@@ -249,7 +251,10 @@ export function createCoach(opts: {
   const emailer =
     config.email === null ? null : createEmailer({ pdfs, settings, deliver: createGmailDelivery(config.email), timezone: config.timezone, logger });
   logger.info("email", { enabled: emailer !== null });
+  // One for the whole team: the turns go one at a time.
+  const proposals = createProposalTracker({ repo: new ProposalsRepo(db, userId), now: () => new Date() });
   const agent = createAgent({
+    proposals,
     model: metered("manager"),
     profiles,
     messages,
@@ -286,6 +291,7 @@ export function createCoach(opts: {
   const queue = new SerialQueue();
   const handler = createCoachHandler({
     queue,
+    proposals,
     spend,
     exportData: () => exportData(db, userId, new Date()),
     checkins,

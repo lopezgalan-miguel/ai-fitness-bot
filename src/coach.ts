@@ -1,5 +1,6 @@
 import type { Agent } from "./agents/manager/agent.ts";
 import { spendLimitOf, userFacingError } from "./agents/shared/errors.ts";
+import type { ProposalTracker } from "./agents/shared/proposals.ts";
 import type { Spend } from "./agents/shared/spend.ts";
 import { formatReply } from "./agents/shared/speakers.ts";
 import type { IncomingMessage, MessageHandler, OutgoingDocument, OutgoingMessage } from "./channels/channel.ts";
@@ -135,6 +136,8 @@ export type CoachDeps = {
   reminders: RemindersRepo;
   /** Each message starts its own count of tokens; /gasto. */
   spend: Pick<Spend, "beginTurn" | "report">;
+  /** What the user has seen and can confirm; the app always connects it. */
+  proposals?: ProposalTracker;
   /** /exportar: everything stored about the user, as JSON. */
   exportData: () => string;
   /** Shared with the scheduler, so its messages never land in the middle of a turn. */
@@ -196,6 +199,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     try {
       reply = await agent.runTurn(text);
     } catch (error) {
+      deps.proposals?.failed();
       logger.error("turn_failed", {
         error: error instanceof Error ? error.name : typeof error,
         statusCode: (error as { statusCode?: number }).statusCode,
@@ -477,6 +481,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     } catch (error) {
       // The user never saw the meal the dietitian may have logged: it must not wait for a "sí".
       deps.meals.discardPendingSince(startedAt);
+      deps.proposals?.failed();
       logger.error("photo_failed", { stage: "dietitian", error: error instanceof Error ? error.name : typeof error });
       return { text: prefix + userFacingError(error) };
     }
@@ -546,53 +551,60 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
   return (msg) =>
     queue.run(async () => {
       deps.spend.beginTurn();
-      const form = readForm(msg);
-      if (form === "not_a_form") return { text: "Ese archivo no es el formulario del perfil." };
-      if (form !== null) return saveForm(form.source, form.result);
-
-      const text = msg.text.trim();
-      // FORM_BUTTON arrives as text from a client without Mini Apps: the .txt is the way out.
-      if (text === FILE_BUTTON || text === FILE_ONLY_BUTTON || text === FORM_BUTTON) {
-        return {
-          text:
-            "Te envío el formulario como archivo. Ábrelo, completa cada línea y envíamelo aquí adjunto. " +
-            "Si no puedes editarlo, copia el texto, rellénalo y pégalo en un mensaje.",
-          documents: [{ name: "perfil.txt", content: renderProfileTemplate(profiles.get()) }],
-        };
-      }
-
-      // The health notice goes with the first message of any kind, before anything else.
-      let prefix = "";
-      if (settings.get(DISCLAIMER_SETTING) === null) {
-        settings.set(DISCLAIMER_SETTING, new Date().toISOString());
-        prefix = `${START_DISCLAIMER}\n\n`;
-      }
-      // With the profile incomplete, the first message (or /start) gets the form, not the model.
-      const firstContact = settings.get(KEYBOARD_SETTING) === null;
-      if ((START_COMMAND.test(text) || firstContact) && !profileComplete()) {
-        const how =
-          formUrl === null
-            ? `pulsa «${FILE_ONLY_BUTTON}», aquí abajo, y te lo envío como archivo para que lo rellenes.`
-            : `pulsa «${FORM_BUTTON}», aquí abajo, y completa el formulario: son un par de minutos. ` +
-              `Si no se abre, pulsa «${FILE_BUTTON}» y te lo envío como archivo.`;
-        return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
-      }
-      if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
-      if (msg.audio !== undefined) return voiceTurn(msg.audio.data, text, prefix);
-      if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
-      if (PDF_COMMAND.test(text)) return activePdfs(prefix);
-      if (REPORT_COMMAND.test(text)) return reportCommand(prefix);
-      if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
-      const goal = GOAL_COMMAND.exec(text);
-      if (goal !== null) return goalCommand(goal[1]?.trim() ?? "", prefix);
-      if (TODAY_COMMAND.test(text)) return today(prefix);
-      if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
-      if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);
-      if (PAUSE_COMMAND.test(text)) return proactiveCommand("pause", prefix);
-      if (EXPORT_COMMAND.test(text)) return dataCommand("/exportar", prefix);
-      const email = EMAIL_COMMAND.exec(text);
-      if (email !== null) return emailCommand(email[1]?.trim() ?? "", prefix);
-      if (SPEND_COMMAND.test(text)) return dataCommand("/gasto", prefix);
-      return managerTurn(msg.text, prefix);
+      deps.proposals?.begin("manager", msg.receivedAt);
+      const reply = await answer(msg);
+      const onDelivered = deps.proposals?.seal();
+      return onDelivered === undefined ? reply : { ...reply, onDelivered };
     });
+
+  async function answer(msg: IncomingMessage): Promise<OutgoingMessage> {
+    const form = readForm(msg);
+    if (form === "not_a_form") return { text: "Ese archivo no es el formulario del perfil." };
+    if (form !== null) return saveForm(form.source, form.result);
+
+    const text = msg.text.trim();
+    // FORM_BUTTON arrives as text from a client without Mini Apps: the .txt is the way out.
+    if (text === FILE_BUTTON || text === FILE_ONLY_BUTTON || text === FORM_BUTTON) {
+      return {
+        text:
+          "Te envío el formulario como archivo. Ábrelo, completa cada línea y envíamelo aquí adjunto. " +
+          "Si no puedes editarlo, copia el texto, rellénalo y pégalo en un mensaje.",
+        documents: [{ name: "perfil.txt", content: renderProfileTemplate(profiles.get()) }],
+      };
+    }
+
+    // The health notice goes with the first message of any kind, before anything else.
+    let prefix = "";
+    if (settings.get(DISCLAIMER_SETTING) === null) {
+      settings.set(DISCLAIMER_SETTING, new Date().toISOString());
+      prefix = `${START_DISCLAIMER}\n\n`;
+    }
+    // With the profile incomplete, the first message (or /start) gets the form, not the model.
+    const firstContact = settings.get(KEYBOARD_SETTING) === null;
+    if ((START_COMMAND.test(text) || firstContact) && !profileComplete()) {
+      const how =
+        formUrl === null
+          ? `pulsa «${FILE_ONLY_BUTTON}», aquí abajo, y te lo envío como archivo para que lo rellenes.`
+          : `pulsa «${FORM_BUTTON}», aquí abajo, y completa el formulario: son un par de minutos. ` +
+            `Si no se abre, pulsa «${FILE_BUTTON}» y te lo envío como archivo.`;
+      return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
+    }
+    if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
+    if (msg.audio !== undefined) return voiceTurn(msg.audio.data, text, prefix);
+    if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
+    if (PDF_COMMAND.test(text)) return activePdfs(prefix);
+    if (REPORT_COMMAND.test(text)) return reportCommand(prefix);
+    if (BODY_COMMAND.test(text)) return bodyCommand(prefix);
+    const goal = GOAL_COMMAND.exec(text);
+    if (goal !== null) return goalCommand(goal[1]?.trim() ?? "", prefix);
+    if (TODAY_COMMAND.test(text)) return today(prefix);
+    if (CHECKIN_COMMAND.test(text)) return proactiveCommand("checkin", prefix);
+    if (REMINDERS_COMMAND.test(text)) return proactiveCommand("reminders", prefix);
+    if (PAUSE_COMMAND.test(text)) return proactiveCommand("pause", prefix);
+    if (EXPORT_COMMAND.test(text)) return dataCommand("/exportar", prefix);
+    const email = EMAIL_COMMAND.exec(text);
+    if (email !== null) return emailCommand(email[1]?.trim() ?? "", prefix);
+    if (SPEND_COMMAND.test(text)) return dataCommand("/gasto", prefix);
+    return managerTurn(msg.text, prefix);
+  }
 }

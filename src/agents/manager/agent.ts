@@ -46,6 +46,7 @@ import {
 } from "../shared/context.ts";
 import { mealSection } from "../shared/meals-section.ts";
 import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
+import type { ProposalCheck } from "../shared/proposals.ts";
 import type { Speaker } from "../shared/speakers.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
 
@@ -243,6 +244,8 @@ export type AgentDeps = {
   measurements: MeasurementsRepo;
   /** The plans and the progress by email; null without an account. */
   emailer: Emailer | null;
+  /** What the user has seen and can confirm; the app always connects it. */
+  proposals?: ProposalCheck;
   /** Specialists are tools of the manager: one level of delegation. */
   dietitian: { ask(request: string, options: { generic: boolean }): Promise<DietitianAnswer> };
   trainer: { ask(request: string, options: { generic?: boolean }): Promise<TrainerAnswer> };
@@ -305,6 +308,7 @@ export function createAgent(deps: AgentDeps): Agent {
         logger,
         now,
         turnStartedAt,
+        ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
       });
       // A diet outside the author's healthy ranges never continues: it goes before the model sees it.
       const retired = criteria === null ? [] : retireOutOfRangeDiets(plans, criteria, logger, profiles.get()?.sex);
