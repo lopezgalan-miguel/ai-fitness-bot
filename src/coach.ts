@@ -29,6 +29,7 @@ import type { WorkoutsRepo } from "./storage/repos/workouts-repo.ts";
 import { todayWorkout } from "./agents/trainer/today.ts";
 import { todayMeals } from "./agents/dietitian/today.ts";
 import type { DietitianAnswer } from "./agents/dietitian/agent.ts";
+import type { Transcriber } from "./agents/transcriber/agent.ts";
 import type { PhotoAnalysis, PhotoInput } from "./agents/dietitian/vision.ts";
 import type { FoodsRepo } from "./storage/repos/foods-repo.ts";
 import { goalText } from "./goal-text.ts";
@@ -89,6 +90,10 @@ export const BODY_FAILED_NOTE = "No he podido preparar el PDF de tu informe corp
 export const REPORT_FAILED_NOTE = "No he podido preparar tu informe de comidas y entrenos; inténtalo de nuevo en un rato con /informe.";
 export const NO_ACTIVE_PLANS_REPLY =
   "Todavía no tienes una dieta ni una rutina activas. Cuando confirmes una, te envío su PDF; también puedes pedírmelo con /pdf.";
+export const AUDIO_OFF_REPLY =
+  "Todavía no puedo escuchar audios: falta elegir el modelo que los transcribe, con LLM_TRANSCRIPTION_MODEL. Mientras tanto, escríbemelo.";
+export const AUDIO_UNHEARD_REPLY = "No he oído nada que pueda entender en el audio. Repítelo o escríbemelo.";
+export const AUDIO_FAILED_REPLY = "No he podido escuchar el audio. Inténtalo de nuevo en un momento o escríbemelo.";
 const PLAN_NAME: Record<PlanType, string> = { diet: "tu dieta", training: "tu rutina" };
 
 export type CoachDeps = {
@@ -109,6 +114,8 @@ export type CoachDeps = {
   timezone: string;
   /** Photos: the vision model classifies them; a meal goes to the dietitian, a label to the food list, anything else to the manager. */
   photos: { analyze(input: PhotoInput): Promise<PhotoAnalysis> };
+  /** Voice notes: what they say goes to the manager. null: no model configured for them. */
+  transcriber: Transcriber | null;
   /** The dietitian, asked by code with a photo's estimate: the photo does not go through the manager. */
   dietitian: { ask(request: string): Promise<DietitianAnswer> };
   foods: FoodsRepo;
@@ -460,6 +467,20 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
     return { text: prefix + formatReply("dietitian", answer.reply), ...keyboardAfterTurn(false) };
   }
 
+  /** A voice note: transcribed, then a turn like any other. The reply shows what was understood, to correct a misheard figure. */
+  async function voiceTurn(audio: Uint8Array, caption: string, prefix: string): Promise<OutgoingMessage> {
+    if (deps.transcriber === null) return { text: prefix + AUDIO_OFF_REPLY };
+    let said: string | null;
+    try {
+      said = await deps.transcriber.transcribe(audio);
+    } catch (error) {
+      logger.error("audio_failed", { error: error instanceof Error ? error.name : typeof error, statusCode: (error as { statusCode?: number }).statusCode });
+      return { text: prefix + (spendLimitOf(error) === null ? AUDIO_FAILED_REPLY : userFacingError(error)) };
+    }
+    if (said === null) return { text: prefix + AUDIO_UNHEARD_REPLY };
+    return managerTurn(`[Nota de voz] ${said}${caption === "" ? "" : `\n${caption}`}`, `${prefix}🎤 «${said}»\n\n`);
+  }
+
   function readForm(msg: IncomingMessage): { source: string; result: FormResult } | "not_a_form" | null {
     const { attachment } = msg;
     if (attachment?.kind === "form") return { source: "form", result: parseProfileFormData(attachment.data) };
@@ -539,6 +560,7 @@ export function createCoachHandler(deps: CoachDeps): MessageHandler {
         return { text: `${prefix}Hola. Para preparar tu plan necesito conocerte: ${how}`, keyboard: formKeyboard() };
       }
       if (msg.image !== undefined) return photoTurn({ ...msg, image: msg.image }, prefix);
+      if (msg.audio !== undefined) return voiceTurn(msg.audio.data, text, prefix);
       if (WORKOUT_COMMAND.test(text)) return workoutToday(prefix);
       if (PDF_COMMAND.test(text)) return activePdfs(prefix);
       if (REPORT_COMMAND.test(text)) return reportCommand(prefix);

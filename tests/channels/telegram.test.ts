@@ -1,7 +1,7 @@
 import { GrammyError } from "grammy";
 import { describe, expect, it, vi } from "vitest";
 import type { IncomingMessage, MessageHandler, OutgoingMessage } from "../../src/channels/channel.ts";
-import { FILE_REFUSED_REPLY, handleBotError, NON_TEXT_REPLY, PHOTO_DOWNLOAD_FAILED_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
+import { AUDIO_DOWNLOAD_FAILED_REPLY, AUDIO_REFUSED_REPLY, FILE_REFUSED_REPLY, handleBotError, NON_TEXT_REPLY, PHOTO_DOWNLOAD_FAILED_REPLY, TelegramChannel } from "../../src/channels/telegram.ts";
 import { createLogger } from "../../src/logger.ts";
 import {
   ALLOWED_USER_ID,
@@ -381,6 +381,53 @@ describe("TelegramChannel: forms, files and keyboards", () => {
       await channel.bot.handleUpdate(messageUpdate({ photoSizes: sizes }));
       expect(received).toEqual([]);
       expect(telegram.sent().map((c) => c.payload.text)).toEqual([PHOTO_DOWNLOAD_FAILED_REPLY]);
+    });
+  });
+
+  describe("audio", () => {
+    const bytes = new Uint8Array([0x4f, 0x67, 0x67, 0x53]);
+    const respond = (call: { method: string; payload: Record<string, unknown> }) =>
+      call.method === "getFile"
+        ? { ok: true as const, result: { file_id: call.payload.file_id, file_unique_id: "u", file_path: `voice/${String(call.payload.file_id)}` } }
+        : { ok: true as const, result: true };
+
+    it("downloads a voice note or an audio file in memory and passes it with its caption", async () => {
+      const received: IncomingMessage[] = [];
+      const paths: string[] = [];
+      const { channel } = setup(async (msg) => (received.push(msg), null), undefined, {
+        respond,
+        downloadBinary: async (path) => (paths.push(path), bytes),
+      });
+      await channel.bot.handleUpdate(messageUpdate({ voice: { file_id: "v", duration: 12, file_size: 30_000 } }));
+      await channel.bot.handleUpdate(messageUpdate({ audio: { file_id: "a", duration: 300 }, caption: "ayer" }));
+      expect(paths).toEqual(["voice/v", "voice/a"]);
+      expect(received).toEqual([
+        expect.objectContaining({ text: "", audio: { data: bytes } }),
+        expect.objectContaining({ text: "ayer", audio: { data: bytes } }),
+      ]);
+    });
+
+    it("refuses a long or heavy one before downloading it", async () => {
+      const handler = vi.fn<MessageHandler>(async () => null);
+      const { channel, telegram } = setup(handler, undefined, { respond });
+      await channel.bot.handleUpdate(messageUpdate({ voice: { file_id: "v", duration: 301 } }));
+      await channel.bot.handleUpdate(messageUpdate({ audio: { file_id: "a", duration: 60, file_size: 11_000_000 } }));
+      expect(telegram.calls.map((c) => c.method)).toEqual(["sendMessage", "sendMessage"]);
+      expect(telegram.sent()[0]?.payload.text).toBe(AUDIO_REFUSED_REPLY);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("says so when it cannot be downloaded", async () => {
+      const handler = vi.fn<MessageHandler>(async () => null);
+      const { channel, telegram } = setup(handler, undefined, {
+        respond,
+        downloadBinary: async () => {
+          throw new Error("network");
+        },
+      });
+      await channel.bot.handleUpdate(messageUpdate({ voice: { file_id: "v", duration: 5 } }));
+      expect(telegram.sent().map((c) => c.payload.text)).toEqual([AUDIO_DOWNLOAD_FAILED_REPLY]);
+      expect(handler).not.toHaveBeenCalled();
     });
   });
 });

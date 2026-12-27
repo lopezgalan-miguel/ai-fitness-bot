@@ -35,6 +35,7 @@ describe("loadConfig", () => {
         translator: "anthropic:claude-sonnet-5-5",
         vision: "anthropic:claude-sonnet-5-5",
       },
+      transcriptionModel: null,
       dbPath: "data/coach.sqlite",
       maxSteps: 8,
       specialistMaxSteps: 20,
@@ -163,6 +164,14 @@ describe("loadConfig", () => {
       expect(configErrorOf(env).variables).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY"]);
       const config = loadConfig({ ...env, GOOGLE_GENERATIVE_AI_API_KEY: "k" });
       expect(config.models.vision).toBe("google:gemini-test");
+    });
+
+    it("has no model for the audios unless one is set, with its key and from a provider that transcribes", () => {
+      expect(loadConfig({ ...validEnv, LLM_TRANSCRIPTION_MODEL: "" }).transcriptionModel).toBeNull();
+      const env = { ...validEnv, LLM_TRANSCRIPTION_MODEL: "google:gemini-test" };
+      expect(configErrorOf(env).variables).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY"]);
+      expect(loadConfig({ ...env, GOOGLE_GENERATIVE_AI_API_KEY: "k" }).transcriptionModel).toBe("google:gemini-test");
+      expect(configErrorOf({ ...validEnv, LLM_TRANSCRIPTION_MODEL: "anthropic:claude-test" }).variables).toEqual(["LLM_TRANSCRIPTION_MODEL"]);
     });
 
     it("lets each agent override LLM_MODEL", () => {

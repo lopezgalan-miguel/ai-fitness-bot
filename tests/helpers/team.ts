@@ -89,6 +89,7 @@ export function idlePhotoChannel(db: DatabaseSync, userId: number) {
     goals: new GoalsRepo(db, userId),
     goalPhases: new GoalPhasesRepo(db, userId),
     photos: { analyze: unused },
+    transcriber: null,
     dietitian: { ask: unused },
   };
 }

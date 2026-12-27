@@ -4,7 +4,10 @@ export type Attachment = { kind: "form"; data: string } | { kind: "file"; name: 
 /** A photo the user sent, held in memory only: it is analysed and discarded, never stored. */
 export type IncomingImage = { data: Uint8Array; mediaType: string };
 
-/** A message from the user, already free of any channel-specific detail. With a photo, `text` is its caption. */
+/** A voice note or an audio file, held in memory only: it is transcribed and discarded, never stored. */
+export type IncomingAudio = { data: Uint8Array };
+
+/** A message from the user, already free of any channel-specific detail. With a photo or an audio, `text` is its caption. */
 export type IncomingMessage = {
   userId: number;
   chatId: number;
@@ -12,6 +15,7 @@ export type IncomingMessage = {
   receivedAt: Date;
   attachment?: Attachment;
   image?: IncomingImage;
+  audio?: IncomingAudio;
 };
 
 /** A button under the text field; with `webAppUrl` it opens a form inside the messaging app. */

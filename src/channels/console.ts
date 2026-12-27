@@ -8,6 +8,8 @@ const EXIT = "/salir";
 const ATTACH = /^\/archivo\s+(.+)$/;
 const MAX_FILE_BYTES = 20_000;
 const PHOTO = /^\/foto\s+(\S+)(?:\s+(.*))?$/;
+const AUDIO = /^\/audio\s+(\S+)$/;
+const AUDIO_FILE = /\.(ogg|oga|mp3|m4a|wav)$/i;
 const MAX_PHOTO_BYTES = 10_000_000;
 const IMAGE_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
 
@@ -16,7 +18,7 @@ type ConsoleOptions = { input: Readable; output: Writable; userId: number; docum
 /**
  * Terminal chat for development: each line is a message from the user and the reply is printed
  * below it, one at a time and in order. Documents are saved to `documentDir`; `/archivo <ruta>`
- * attaches a file and `/foto <ruta> [pie]` sends a photo. `/salir` or the end of input stops it.
+ * attaches a file, `/foto <ruta> [pie]` sends a photo and `/audio <ruta>` a voice note. `/salir` or the end of input stops it.
  */
 export class ConsoleChannel implements Channel {
   private readonly opts: ConsoleOptions;
@@ -63,6 +65,12 @@ export class ConsoleChannel implements Channel {
     return { data, mediaType };
   }
 
+  private audio(path: string): IncomingMessage["audio"] | string {
+    if (!AUDIO_FILE.test(path)) return `${path} no es un audio (.ogg, .mp3, .m4a o .wav).`;
+    if (!existsSync(path)) return `No encuentro ${path}.`;
+    return { data: new Uint8Array(readFileSync(path)) };
+  }
+
   async start(handler: MessageHandler): Promise<void> {
     const { input, output, userId } = this.opts;
     const now = this.opts.now ?? (() => new Date());
@@ -73,7 +81,15 @@ export class ConsoleChannel implements Channel {
       const text = line.trim();
       if (text === EXIT || this.stopRequested) break;
       const photo = PHOTO.exec(text);
-      if (photo !== null) {
+      const voice = AUDIO.exec(text);
+      if (voice !== null) {
+        const audio = this.audio(voice[1]!);
+        if (typeof audio === "string") output.write(`\n${audio}\n\n`);
+        else {
+          const reply = await handler({ userId, chatId: userId, text: "", receivedAt: now(), audio });
+          if (reply !== null) this.print(reply);
+        }
+      } else if (photo !== null) {
         const image = this.photo(photo[1]!);
         if (typeof image === "string") output.write(`\n${image}\n\n`);
         else {

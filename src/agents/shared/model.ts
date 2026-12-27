@@ -35,6 +35,18 @@ export function resolveModel(id: string): Exclude<LanguageModel, string> {
   return registry.languageModel(id as `${Provider}:${string}`);
 }
 
+/** The providers with speech to text: Anthropic has none. */
+export const transcribes = (id: string): boolean => ["openai", "google"].includes(providerOf(id) ?? "");
+
+export function resolveTranscriptionModel(id: string) {
+  if (!transcribes(id)) throw new Error(`Este proveedor no transcribe audio: ${id}`);
+  return registry.transcriptionModel(id as `${Provider}:${string}`);
+}
+export type TranscriptionModel = ReturnType<typeof resolveTranscriptionModel>;
+
+/** The user speaks Spanish: said outright, a short note is not taken for another language. Each provider reads its own. */
+export const TRANSCRIPTION_OPTIONS = { google: { languageCodes: ["es-ES"] }, openai: { language: "es" } };
+
 /**
  * System messages with the part that never changes marked for Anthropic's prompt cache: later calls
  * within five minutes read it at a fraction of the input price. Other providers ignore the mark.

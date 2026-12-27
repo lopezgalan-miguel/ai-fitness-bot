@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveModel, systemMessages } from "../model.ts";
+import { resolveModel, resolveTranscriptionModel, systemMessages } from "../model.ts";
 
 // Building a provider model makes no network request, so these run offline.
 describe("resolveModel", () => {
@@ -17,6 +17,14 @@ describe("resolveModel", () => {
 
   it("throws for an unknown provider", () => {
     expect(() => resolveModel("mistral:large")).toThrow();
+  });
+});
+
+describe("resolveTranscriptionModel", () => {
+  it("resolves the providers that transcribe, and rejects the one that does not", () => {
+    expect(resolveTranscriptionModel("google:gemini-transcribe-1").modelId).toBe("gemini-transcribe-1");
+    expect(resolveTranscriptionModel("openai:gpt-test").provider).toMatch(/^openai/);
+    expect(() => resolveTranscriptionModel("anthropic:claude-test")).toThrow(/no transcribe/);
   });
 });
 

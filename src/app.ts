@@ -4,8 +4,9 @@ import { createAgent, loadManagerKnowledge } from "./agents/manager/agent.ts";
 import { createPhysio, loadPhysioKnowledge } from "./agents/physio/agent.ts";
 import { createTrainer, loadTrainerKnowledge } from "./agents/trainer/agent.ts";
 import { createTranslator } from "./agents/translator/agent.ts";
-import { resolveModel } from "./agents/shared/model.ts";
-import { createSpend, type SpendingAgent } from "./agents/shared/spend.ts";
+import { createTranscriber } from "./agents/transcriber/agent.ts";
+import { resolveModel, resolveTranscriptionModel } from "./agents/shared/model.ts";
+import { createSpend } from "./agents/shared/spend.ts";
 import { createBackup, hasBackup } from "./backup/backup.ts";
 import { createNightly } from "./backup/nightly.ts";
 import { exportData } from "./export.ts";
@@ -121,7 +122,7 @@ export function createCoach(opts: {
     now: () => new Date(),
     logger,
   });
-  const metered = (agent: SpendingAgent) => spend.meter(agent, resolveModel(config.models[agent]));
+  const metered = (agent: keyof CoreConfig["models"]) => spend.meter(agent, resolveModel(config.models[agent]));
 
   // The author's food list is reloaded on every start; corrections made by chat are kept.
   const foods = new FoodsRepo(db, userId);
@@ -270,6 +271,12 @@ export function createCoach(opts: {
     timezone: config.timezone,
     logger,
   });
+  const { transcriptionModel } = config;
+  const transcriber =
+    transcriptionModel === null
+      ? null
+      : createTranscriber({ model: spend.meterTranscription("transcriber", resolveTranscriptionModel(transcriptionModel)), logger });
+  logger.info("voice_notes", { enabled: transcriber !== null });
   const queue = new SerialQueue();
   const handler = createCoachHandler({
     queue,
@@ -291,6 +298,7 @@ export function createCoach(opts: {
     pdfs,
     // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
     photos: { analyze: (input) => analyzeMealPhoto({ model: metered("vision"), logger }, input) },
+    transcriber,
     dietitian: { ask: (request) => dietitian.ask(request) },
     foods,
     meals,

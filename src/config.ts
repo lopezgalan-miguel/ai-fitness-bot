@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_HEARTBEAT_PATH } from "./health.ts";
 import { isValidTimezone } from "./timezone.ts";
-import { PROVIDER_KEY_ENV, providerOf } from "./agents/shared/model.ts";
+import { PROVIDER_KEY_ENV, providerOf, transcribes } from "./agents/shared/model.ts";
 
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -13,6 +13,8 @@ export type CoreConfig = {
   heartbeatPath: string;
   /** `provider:model` per agent; each falls back to LLM_MODEL. The translator is meant for a small model. */
   models: { manager: string; dietitian: string; trainer: string; physio: string; translator: string; vision: string };
+  /** `provider:model` for the voice notes. Optional: without it, the bot does not listen to them. */
+  transcriptionModel: string | null;
   dbPath: string;
   maxSteps: number;
   /** Steps of a specialist per request: composing a weekly plan takes several tool calls. */
@@ -80,6 +82,7 @@ const coreSchema = z.object({
   LLM_MODEL_PHYSIO: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_MODEL_TRANSLATOR: z.preprocess(emptyAsUnset, modelId.optional()),
   LLM_VISION_MODEL: z.preprocess(emptyAsUnset, modelId.optional()),
+  LLM_TRANSCRIPTION_MODEL: z.preprocess(emptyAsUnset, z.string().refine(transcribes).optional()),
   DB_PATH: z.preprocess(emptyAsUnset, z.string().default("data/coach.sqlite")),
   MAX_STEPS: positiveInt(1, 8),
   SPECIALIST_MAX_STEPS: positiveInt(4, 20),
@@ -135,13 +138,14 @@ function toCoreConfig(env: Record<string, string | undefined>, parsed: z.output<
     translator: parsed.LLM_MODEL_TRANSLATOR ?? parsed.LLM_MODEL,
     vision: parsed.LLM_VISION_MODEL ?? parsed.LLM_MODEL,
   };
-  const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models)]);
+  const missingKeys = missingProviderKeys(env, [parsed.LLM_MODEL, ...Object.values(models), parsed.LLM_TRANSCRIPTION_MODEL]);
   if (missingKeys.length > 0) throw new ConfigError(missingKeys);
   return {
     logLevel: parsed.LOG_LEVEL,
     timezone: parsed.TZ,
     heartbeatPath: parsed.HEARTBEAT_PATH,
     models,
+    transcriptionModel: parsed.LLM_TRANSCRIPTION_MODEL ?? null,
     dbPath,
     maxSteps: parsed.MAX_STEPS,
     specialistMaxSteps: parsed.SPECIALIST_MAX_STEPS,
