@@ -8,10 +8,20 @@ import type { WorkoutsRepo } from "../../storage/repos/workouts-repo.ts";
 import { deloadSets, methodDetails, methodNotes } from "../../domain/training-methods.ts";
 import { routineProgress, type StoredRoutinePlan } from "./tools/index.ts";
 
-export type TodayWorkoutDeps = { plans: PlansRepo; workouts: WorkoutsRepo; timezone: string; now: Date };
+/** What changes with who shows the session: without a routine, whom to ask for one; after it, whom to tell. */
+export type TodayTexts = { noRoutine: string; closing: string };
+export type TodayWorkoutDeps = { plans: PlansRepo; workouts: WorkoutsRepo; timezone: string; now: Date; texts?: TodayTexts };
 
 export const NO_ROUTINE_REPLY =
   "Todavía no tienes una rutina activa. Si quieres, pídeme que te prepare una y se la encargo al entrenador.";
+
+const LOG_IT = "Cuando termines, cuéntame cómo ha ido (por ejemplo, «press banca 4x8 con 80») y lo apunto.";
+const MAIN_TEXTS: TodayTexts = { noRoutine: NO_ROUTINE_REPLY, closing: LOG_IT };
+export const TRAINER_TEXTS: TodayTexts = { noRoutine: "Todavía no tienes una rutina activa. Pídemela y la preparo.", closing: LOG_IT };
+export const DIETITIAN_TEXTS: TodayTexts = {
+  noRoutine: "Todavía no tienes una rutina activa: pídesela al entrenador.",
+  closing: "Cuando termines, cuéntale al entrenador cómo ha ido y te lo apunta.",
+};
 
 /** The physio's caution of an exercise or activity, after its line. */
 const cautionSuffix = (caution: string | undefined) => (caution === undefined ? "" : `. Cuidado: ${caution}`);
@@ -60,9 +70,9 @@ function nextByWeekday(days: RoutineDay[], today: Weekday): RoutineDay | null {
  * (by local weekday, or next in rotation after the last day logged), a rest day, or no routine.
  * Plain text: no Markdown.
  */
-export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDeps): string {
+export function todayWorkout({ plans, workouts, timezone, now, texts = MAIN_TEXTS }: TodayWorkoutDeps): string {
   const active = plans.getActive("training");
-  if (active === null) return NO_ROUTINE_REPLY;
+  if (active === null) return texts.noRoutine;
   const { plan } = active.content as StoredRoutinePlan;
   const today = weekdayOf(localIsoDate(now, timezone));
   // The rotation follows the newest log with a routine day, strength session or activity.
@@ -88,6 +98,6 @@ export function todayWorkout({ plans, workouts, timezone, now }: TodayWorkoutDep
     ...(notes.length === 0 ? [] : ["", ...notes]),
     ...(hasCaution(session.day) ? ["", CAUTION_FOOTNOTE] : []),
     "",
-    "Cuando termines, cuéntame cómo ha ido (por ejemplo, «press banca 4x8 con 80») y lo apunto.",
+    texts.closing,
   ].join("\n");
 }

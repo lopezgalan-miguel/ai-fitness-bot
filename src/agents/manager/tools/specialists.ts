@@ -57,8 +57,8 @@ export async function askSpecialist<T extends object>(
     return {
       ok: false,
       error: isCreditExhausted(error)
-        ? `Se ha agotado el crédito del modelo de lenguaje: el ${spec.name} no puede responder hasta que se renueve.`
-        : `El ${spec.name} no ha podido responder ahora. Díselo al usuario y que lo intente en un momento.`,
+        ? `Se ha agotado el crédito del modelo de lenguaje: ${spec.name} no puede responder hasta que se renueve.`
+        : `Ahora mismo ${spec.name} no ha podido responder. Díselo al usuario y que lo intente en un momento.`,
     };
   }
 }
@@ -88,7 +88,7 @@ export function askTrainer(
 ): Promise<ToolResult<ReviewedTrainerAnswer> | ({ ok: false } & InjuryFailure)> {
   return askSpecialist(deps, {
     tool: "ask_trainer",
-    name: "entrenador",
+    name: "el entrenador",
     request: input.request,
     ask: (request) => askTrainerWithReview(deps, request, { generic: input.generic === true }),
     logged: (answer) => ({
@@ -99,15 +99,30 @@ export function askTrainer(
   });
 }
 
-export function askPhysio(deps: SpecialistToolDeps, input: { request?: unknown }): Promise<ToolResult<PhysioAnswer>> {
+export type PhysioToolDeps = { physio: Pick<SpecialistToolDeps["physio"], "ask">; logger: Logger };
+
+export function askPhysio(deps: PhysioToolDeps, input: { request?: unknown }): Promise<ToolResult<PhysioAnswer>> {
   return askSpecialist(deps, {
     tool: "ask_physio",
-    name: "fisioterapeuta",
+    name: "el fisioterapeuta",
     request: input.request,
     ask: (request) => deps.physio.ask(request),
     logged: (answer) => ({ injuries: answer.injuryIds.length }),
   });
 }
+
+export const physioTool = (deps: PhysioToolDeps) =>
+  tool({
+    description:
+      "Delega en el fisioterapeuta: lesiones, dolores y molestias. Registra la lesión, propone sus restricciones " +
+      "(pendientes de que el usuario las confirme), las cambia o la da por resuelta. No diagnostica. No ve la " +
+      "conversación: escribe una petición completa con lo que el usuario ha contado (zona, desde cuándo, cómo empezó, " +
+      "si tiene diagnóstico). Devuelve su respuesta y los ids de las lesiones registradas o cambiadas. Vuelve a " +
+      "llamarlo solo si el usuario cuenta una señal de alarma, un dato que cambia la lesión o sus restricciones, o una " +
+      "lesión nueva; no lo llames para trasladarle que confirma las restricciones o que niega las señales de alarma.",
+    inputSchema: z.object({ request: z.string().describe("Petición completa para el fisioterapeuta") }),
+    execute: async (input) => askPhysio(deps, input),
+  });
 
 export const specialistTools = (deps: SpecialistToolDeps) => ({
   ask_trainer: tool({
@@ -126,15 +141,5 @@ export const specialistTools = (deps: SpecialistToolDeps) => ({
     }),
     execute: async (input) => askTrainer(deps, input),
   }),
-  ask_physio: tool({
-    description:
-      "Delega en el fisioterapeuta: lesiones, dolores y molestias. Registra la lesión, propone sus restricciones " +
-      "(pendientes de que el usuario las confirme), las cambia o la da por resuelta. No diagnostica. No ve la " +
-      "conversación: escribe una petición completa con lo que el usuario ha contado (zona, desde cuándo, cómo empezó, " +
-      "si tiene diagnóstico). Devuelve su respuesta y los ids de las lesiones registradas o cambiadas. Vuelve a " +
-      "llamarlo solo si el usuario cuenta una señal de alarma, un dato que cambia la lesión o sus restricciones, o una " +
-      "lesión nueva; no lo llames para trasladarle que confirma las restricciones o que niega las señales de alarma.",
-    inputSchema: z.object({ request: z.string().describe("Petición completa para el fisioterapeuta") }),
-    execute: async (input) => askPhysio(deps, input),
-  }),
+  ask_physio: physioTool(deps),
 });

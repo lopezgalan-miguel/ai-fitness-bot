@@ -42,7 +42,7 @@ describe("buildDietDocument", () => {
       ["Total del día", "", "", "1115", "100", "78", "41,8"],
     ]);
     expect(monday.rows.at(-1)?.style).toBe("total");
-    expect(texts(section(build(), "Notas del dietista").blocks)).toContain("Bebe agua a lo largo del día.");
+    expect(texts(section(build(), "Notas de la dietista").blocks)).toContain("Bebe agua a lo largo del día.");
   });
 
   it("next to the grams, counts the pieces of a food sold by units, in the menu and in the shopping list", () => {

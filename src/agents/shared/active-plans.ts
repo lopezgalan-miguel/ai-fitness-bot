@@ -25,8 +25,8 @@ export function activeRoutineSection(plans: PlansRepo): Section {
   const { plan, phase } = active.content as StoredRoutinePlan;
   const days = plan.days.map((day) => {
     const what = [
-      ...("exercises" in day && day.exercises !== undefined ? day.exercises.map((e) => e.exercise) : []),
-      ...("activity" in day && day.activity !== undefined ? [`${day.activity.type}, ${day.activity.durationMin} min`] : []),
+      ...day.exercises.map((e) => e.exercise),
+      ...(day.activity !== undefined ? [`${day.activity.type}, ${day.activity.durationMin} min`] : []),
     ];
     return `- ${day.name}${day.weekday === undefined ? "" : ` (${DAY_ES[day.weekday]})`}: ${what.join(", ")}.`;
   });

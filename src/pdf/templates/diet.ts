@@ -62,7 +62,7 @@ function shoppingBlocks(shopping: PlanShopping | null, budgetEur: number | null)
         style: "caution",
         text:
           "No he podido calcular la lista de la compra: faltan los datos de los alimentos del plan. Pídemela más tarde " +
-          "con /pdf o pregúntale al dietista.",
+          "con /pdf o pregúntale a la dietista.",
       },
     ];
   }
@@ -176,7 +176,7 @@ function recipeBlocks(plan: DietPlan, foods: Map<string, Food>): PdfBlock[] {
           {
             kind: "paragraph" as const,
             style: "caution" as const,
-            text: "Esta dieta se guardó sin indicaciones de cocina. Pídele al dietista que las añada y te llegarán al activar la nueva versión.",
+            text: "Esta dieta se guardó sin indicaciones de cocina. Pídele a la dietista que las añada y te llegarán al activar la nueva versión.",
           },
         ]),
     ...cards,
@@ -289,7 +289,7 @@ export function buildDietDocument(data: DietPdfData): PdfDocumentModel {
 
   const sections: PdfSection[] = [
     { title: "Tu objetivo diario", blocks: summary },
-    ...(plan.notes === undefined ? [] : [{ title: "Notas del dietista", blocks: [{ kind: "paragraph" as const, text: plan.notes }] }]),
+    ...(plan.notes === undefined ? [] : [{ title: "Notas de la dietista", blocks: [{ kind: "paragraph" as const, text: plan.notes }] }]),
     { title: "En este PDF", blocks: [contents] },
     { title: "Menú semanal", newPage: true, landscape: true, blocks: [weekGrid(plan, foods)] },
     { title: "Preparación", subtitle: "Cómo se cocina cada comida", newPage: true, blocks: recipeBlocks(plan, foods) },

@@ -30,7 +30,7 @@ export function askDietitian(
 ): Promise<ToolResult<DietitianAnswer>> {
   return askSpecialist(deps, {
     tool: "ask_dietitian",
-    name: "dietista",
+    name: "la dietista",
     request: input.request,
     ask: (request) => deps.dietitian.ask(request, { generic: input.generic === true }),
     logged: (answer) => ({ draft: answer.draftPlanId !== null }),
@@ -117,11 +117,11 @@ export const activatePlanTool = (deps: ActivationDeps) =>
 export const planTools = (deps: PlanToolDeps) => ({
   ask_dietitian: tool({
     description:
-      "Delega en el dietista: requerimientos, dieta, alimentos, comidas, presupuesto, coste y lista de la compra. " +
+      "Delega en la dietista: requerimientos, dieta, alimentos, comidas, presupuesto, coste y lista de la compra. " +
       "No ve la conversación: escribe una petición completa con lo que el usuario ha pedido o cambiado. Devuelve su " +
       "respuesta y, si ha guardado un borrador de dieta, su id.",
     inputSchema: z.object({
-      request: z.string().describe("Petición completa para el dietista"),
+      request: z.string().describe("Petición completa para la dietista"),
       generic: z
         .boolean()
         .optional()

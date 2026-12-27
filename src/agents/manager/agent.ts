@@ -42,7 +42,8 @@ import {
   type Section,
 } from "../shared/context.ts";
 import { mealSection } from "../shared/meals-section.ts";
-import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
+import { onboardingStatus } from "../../domain/onboarding.ts";
+import { onboardingSection } from "../shared/onboarding-section.ts";
 import type { ProposalCheck } from "../shared/proposals.ts";
 import type { Speaker } from "../shared/speakers.ts";
 import { otherChatsSection, type OtherChat } from "../shared/other-chats.ts";
@@ -92,14 +93,6 @@ export function goalsSection(goals: Goal[], criteriaAvailable: boolean): Section
   if (lines.length === 0) lines.push("Sin objetivos todavía.");
   if (!criteriaAvailable) lines.push("Faltan los criterios profesionales: aún no se pueden fijar objetivos SMART.");
   return { title: "Objetivos SMART", body: lines.join("\n") };
-}
-
-/** Computed by code: whether a diet or a routine can be specific or only generic. */
-export function onboardingSection(status: OnboardingStatus): Section {
-  return {
-    title: "Entrevista",
-    body: status.complete ? "Entrevista: completa." : `Entrevista pendiente: falta ${status.missing.join("; ")}.`,
-  };
 }
 
 /** The exercises of a routine with a caution of the physio, for the manager to present with their asterisk and note. */
@@ -327,7 +320,7 @@ export function createAgent(deps: AgentDeps): Agent {
                   title: "Aviso de seguridad",
                   body:
                     `${retired.join("\n")}\nCon los criterios profesionales, esos valores ya no son saludables y el código ` +
-                    "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir al dietista una dieta nueva dentro de los rangos.",
+                    "la ha retirado. Díselo al usuario en este mensaje y ofrécele pedir a la dietista una dieta nueva dentro de los rangos.",
                 },
               ]),
           {

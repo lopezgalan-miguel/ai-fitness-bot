@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { isStepCount, ToolLoopAgent, type LanguageModel } from "ai";
+import { activeRoutineSection } from "../shared/active-plans.ts";
 import { systemMessages } from "../shared/model.ts";
 import type { GoalPhases } from "../../domain/goal-phases.ts";
 import { localIsoDate } from "../../domain/dates.ts";
@@ -13,12 +14,14 @@ import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the dietitian's own prompt.md. */
-export function loadDietitianKnowledge(knowledgeDir: string): AgentKnowledge {
+export function loadDietitianKnowledge(knowledgeDir: string, mode: "request" | "chat" = "request"): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,
     promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
     roleFile: "dietista.md",
     criteriaFile: "criterios-nutricion.md",
+    ...(mode === "chat" ? { voiceFile: "voz-nutricionista.md" } : {}),
+    modePaths: (mode === "chat" ? ["../shared/chat.md", "./chat.md"] : ["./request.md"]).map((path) => fileURLToPath(new URL(path, import.meta.url))),
   });
 }
 
@@ -87,6 +90,20 @@ export type DietitianDeps = Omit<DietitianToolDeps, "web"> & {
 /** What the manager gets back: the dietitian's answer and, from code, the draft it saved and the web pages behind it. */
 export type DietitianAnswer = { reply: string; draftPlanId: number | null; webSources?: WebSources };
 
+/** What the dietitian knows of the user, in both modes. */
+export async function dietitianSections(deps: Omit<DietitianToolDeps, "web">, now: Date): Promise<Section[]> {
+  const evolution = evolutionLines(await fullHistory(deps.progress, now));
+  return [
+    profileSection(deps.profiles.get()),
+    phaseSection(deps.goalPhases.get()),
+    goalSection(deps.goals.listCurrent(), deps.profiles.get(), localIsoDate(now, deps.timezone)),
+    dietSection(deps.plans),
+    mealSection(deps.meals, { timezone: deps.timezone, now }),
+    ...(evolution.length === 0 ? [] : [{ title: "Evolución corporal", body: evolution.join("\n") }]),
+    activeRoutineSection(deps.plans),
+  ];
+}
+
 /**
  * The dietitian is a tool of the manager: it gets one request, reads what it needs with its tools
  * (never the conversation) and answers once. It never calls another agent.
@@ -101,17 +118,9 @@ export function createDietitian(deps: DietitianDeps) {
       const tools = createDietitianTools({ ...deps, web, generic: options.generic === true }, (id) => {
         draftPlanId = id;
       });
-      const evolution = evolutionLines(await fullHistory(deps.progress, deps.now()));
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
-        sections: [
-          profileSection(deps.profiles.get()),
-          phaseSection(deps.goalPhases.get()),
-          goalSection(deps.goals.listCurrent(), deps.profiles.get(), localIsoDate(deps.now(), deps.timezone)),
-          dietSection(deps.plans),
-          mealSection(deps.meals, { timezone: deps.timezone, now: deps.now() }),
-          ...(evolution.length === 0 ? [] : [{ title: "Evolución corporal", body: evolution.join("\n") }]),
-        ],
+        sections: await dietitianSections(deps, deps.now()),
         now: deps.now(),
         timezone: deps.timezone,
       });
@@ -142,7 +151,7 @@ export function createDietitian(deps: DietitianDeps) {
       const reply = [...result.steps].reverse().map((step) => step.text.trim()).find((text) => text !== "");
       const sources = web?.sources() ?? null;
       return {
-        reply: withSources(reply ?? "El dietista no ha llegado a una respuesta; prueba a concretar la petición.", sources),
+        reply: withSources(reply ?? "La dietista no ha llegado a una respuesta; prueba a concretar la petición.", sources),
         draftPlanId,
         ...(sources === null ? {} : { webSources: sources }),
       };

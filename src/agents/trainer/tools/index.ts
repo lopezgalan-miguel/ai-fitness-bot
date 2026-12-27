@@ -138,11 +138,11 @@ export function routineProgress(active: StoredPlan, timezone: string, now: Date,
 }
 
 const MISSING_CRITERIA =
-  "Faltan los criterios profesionales (config/criteria.json): no puedo validar el volumen de la rutina. Díselo al manager.";
+  "Faltan los criterios profesionales (config/criteria.json): no puedo validar el volumen de la rutina. Díselo a quien te lo ha pedido.";
 
 const MISSING_TRAINING_CRITERIA =
   "Faltan los criterios de entrenamiento (sección training de config/criteria.json): no puedo validar el " +
-  "volumen de la rutina. Díselo al manager.";
+  "volumen de la rutina. Díselo a quien te lo ha pedido.";
 
 /** The author's training criteria, or null while criteria.json is missing or has no training section. */
 type TrainingCriteria = NonNullable<Criteria["training"]>;
@@ -804,7 +804,7 @@ export function saveRoutine(
           ok: false,
           error:
             `La entrevista con el usuario no está completa (falta: ${status.missing.join("; ")}). No guardes la rutina: ` +
-            "responde que el manager debe preguntar al usuario si quiere una rutina genérica mientras tanto.",
+            "hay que preguntar al usuario si quiere una rutina genérica mientras tanto.",
         },
         "onboarding",
       );

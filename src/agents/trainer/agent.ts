@@ -6,17 +6,20 @@ import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
 import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import { activeDietSection } from "../shared/active-plans.ts";
 import { systemMessages } from "../shared/model.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the trainer's own prompt.md. */
-export function loadTrainerKnowledge(knowledgeDir: string): AgentKnowledge {
+export function loadTrainerKnowledge(knowledgeDir: string, mode: "request" | "chat" = "request"): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,
     promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
     roleFile: "entrenador.md",
     criteriaFile: "criterios-entrenamiento.md",
+    ...(mode === "chat" ? { voiceFile: "voz-entrenador.md" } : {}),
+    modePaths: (mode === "chat" ? ["../shared/chat.md", "./chat.md"] : ["./request.md"]).map((path) => fileURLToPath(new URL(path, import.meta.url))),
   });
 }
 
@@ -102,7 +105,7 @@ function routineSection(deps: Pick<TrainerToolDeps, "plans" | "criteria" | "time
 }
 
 /** Active injuries and what they rule out. Pending restrictions apply all the same. */
-function injuriesSection(injuries: Injury[]): Section {
+export function injuriesSection(injuries: Injury[]): Section {
   if (injuries.length === 0) return { title: "Lesiones activas", body: "Sin lesiones activas." };
   const lines = injuries.map(
     (injury) =>
@@ -126,6 +129,16 @@ export type TrainerDeps = TrainerToolDeps & {
  * the web pages behind it.
  */
 export type TrainerAnswer = { reply: string; draftPlanId: number | null; injuryRelated: boolean; webSources?: WebSources };
+
+/** What the trainer knows of the user, in both modes. */
+export const trainerSections = (deps: TrainerToolDeps, now: Date): Section[] => [
+  profileSection(deps.profiles.get()),
+  phaseSection(deps.goalPhases.get()),
+  goalSection(deps.goals.listCurrent()),
+  routineSection({ ...deps, now: () => now }),
+  injuriesSection(deps.injuries.listActive()),
+  activeDietSection(deps.plans),
+];
 
 /**
  * The trainer is a tool of the manager: it gets one request, reads what it needs with its tools
@@ -153,13 +166,7 @@ export function createTrainer(deps: TrainerDeps) {
       );
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
-        sections: [
-          profileSection(deps.profiles.get()),
-          phaseSection(deps.goalPhases.get()),
-          goalSection(deps.goals.listCurrent()),
-          routineSection({ ...deps, now: () => startedAt }),
-          injuriesSection(deps.injuries.listActive()),
-        ],
+        sections: trainerSections(deps, startedAt),
         now: startedAt,
         timezone: deps.timezone,
       });
