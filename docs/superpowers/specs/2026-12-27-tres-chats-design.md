@@ -1,6 +1,6 @@
 # Diseño: un chat para cada especialista
 
-Estado: borrador, pendiente de la aprobación de Miguel.
+Aprobado por Miguel el 27 de diciembre de 2026.
 
 ## Qué se quiere y por qué
 
