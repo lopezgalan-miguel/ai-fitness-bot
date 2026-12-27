@@ -77,6 +77,16 @@ describe("body report", () => {
     expect(await textOf(service)).toContain(compact("-13 kg"));
   });
 
+  it("carries every measurement when the full history is asked for, over as many pages as it needs", async () => {
+    const { measurements, service } = setup();
+    for (let i = 0; i < 90; i++) measurements.save(new Date(Date.UTC(2025, 9, 1 + i)).toISOString().slice(0, 10), { weightKg: 90 - i / 10 });
+    const file = (await service.bodyReport({ fullHistory: true }))!;
+    const text = compact(pdfText(file.content));
+    for (const date of ["1 de octubre de 2025", "15 de noviembre de 2025", "29 de diciembre de 2025"]) expect(text).toContain(compact(date));
+    expect(pdfPageTexts(file.content).length).toBeGreaterThan(1);
+    expect(await textOf(service)).not.toContain(compact("1 de octubre de 2025"));
+  });
+
   it("gives nothing without the data of the profile", async () => {
     const { service } = setup({ heightCm: undefined });
     expect(await service.bodyReport()).toBeNull();

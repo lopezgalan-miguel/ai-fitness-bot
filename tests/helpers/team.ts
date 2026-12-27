@@ -35,6 +35,7 @@ export function proactiveStores(db: DatabaseSync, userId: number) {
     marks: new DayMarksRepo(db, userId),
     spend: { beginTurn: () => {}, report: () => "" },
     exportData: () => "{}",
+    emailer: null,
   };
 }
 

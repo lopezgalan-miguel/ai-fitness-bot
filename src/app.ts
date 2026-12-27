@@ -9,6 +9,8 @@ import { resolveModel, resolveTranscriptionModel } from "./agents/shared/model.t
 import { createSpend } from "./agents/shared/spend.ts";
 import { createBackup, hasBackup } from "./backup/backup.ts";
 import { createNightly } from "./backup/nightly.ts";
+import { createGmailDelivery } from "./email/gmail.ts";
+import { createEmailer } from "./email/service.ts";
 import { exportData } from "./export.ts";
 import { UsageRepo } from "./storage/repos/usage-repo.ts";
 import type { MessageHandler } from "./channels/channel.ts";
@@ -224,33 +226,6 @@ export function createCoach(opts: {
   const reminders = new RemindersRepo(db, userId);
   reminders.ensureDefaults();
   const marks = new DayMarksRepo(db, userId);
-  const agent = createAgent({
-    model: metered("manager"),
-    profiles,
-    messages,
-    goalPhases,
-    goals,
-    plans,
-    injuries,
-    exercises,
-    workouts,
-    meals,
-    reminders,
-    settings,
-    checkins,
-    marks,
-    progress,
-    measurements,
-    dietitian,
-    trainer,
-    physio,
-    criteria,
-    knowledge,
-    logger,
-    maxSteps: config.maxSteps,
-    historyMaxMessages: config.historyMaxMessages,
-    timezone: config.timezone,
-  });
   // The PDFs of the plans, by code: on activation and with /pdf.
   const pdfs = createPdfService({
     plans,
@@ -270,6 +245,37 @@ export function createCoach(opts: {
     theme: reportPdfConfig(loadPdfConfig(configFile("pdf.json")), logger),
     timezone: config.timezone,
     logger,
+  });
+  const emailer =
+    config.email === null ? null : createEmailer({ pdfs, settings, deliver: createGmailDelivery(config.email), timezone: config.timezone, logger });
+  logger.info("email", { enabled: emailer !== null });
+  const agent = createAgent({
+    model: metered("manager"),
+    profiles,
+    messages,
+    goalPhases,
+    goals,
+    plans,
+    injuries,
+    exercises,
+    workouts,
+    meals,
+    reminders,
+    settings,
+    checkins,
+    marks,
+    progress,
+    measurements,
+    emailer,
+    dietitian,
+    trainer,
+    physio,
+    criteria,
+    knowledge,
+    logger,
+    maxSteps: config.maxSteps,
+    historyMaxMessages: config.historyMaxMessages,
+    timezone: config.timezone,
   });
   const { transcriptionModel } = config;
   const transcriber =
@@ -299,6 +305,7 @@ export function createCoach(opts: {
     // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
     photos: { analyze: (input) => analyzeMealPhoto({ model: metered("vision"), logger }, input) },
     transcriber,
+    emailer,
     dietitian: { ask: (request) => dietitian.ask(request) },
     foods,
     meals,

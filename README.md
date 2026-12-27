@@ -10,6 +10,8 @@ Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un inf
 
 **Notas de voz**: háblale al bot como le escribes. Pasa el audio a texto, te enseña lo que ha entendido («🎤 …») y te responde. Admite hasta 5 minutos y el audio no se guarda.
 
+**Correo**: `/correo` te envía la dieta y la rutina activas, los informes de comidas y entrenos de los tres últimos meses, con la evolución de las cargas, y el informe corporal con todo tu historial de peso y medidas. También puedes pedir solo una parte («mándame la rutina por correo»). El bot nunca lo envía por su cuenta y solo escribe a la dirección configurada.
+
 **Cambiar de meta**: `/meta` te enseña la actual y te pregunta por la nueva; también vale `/meta perder peso`, o `/goal`. El manager te propone las fases y nada cambia hasta que lo confirmas.
 
 **Informe de comidas y entrenos**, el día 1 de cada mes a las 9:00 o cuando quieras con `/informe`, en dos PDF: las calorías de cada día frente a las de la dieta que tenías activa, y los entrenos hechos frente a los previstos, con una estimación del gasto. A las 21:30 el bot te pregunta por las comidas o el entreno que falten por apuntar; si está todo, no escribe. Las dos cosas se cambian hablando: «hazlo semanal», «pregúntame a las 21:00», «no me lo envíes».
@@ -55,6 +57,7 @@ Todo se puede pedir hablando; los comandos son atajos.
 | `/pdf` | Reenvía los PDF de la dieta y la rutina activas. |
 | `/informe` (o `/report`) | Los informes de comidas y entrenos de lo que va de mes, en PDF. El día 1, los del mes anterior. |
 | `/cuerpo` (o `/body`) | El informe de composición corporal, en PDF. |
+| `/correo` (o `/email`) | Te envía por correo tus planes, tus informes y tu evolución. También admite texto: `/correo la rutina`. |
 | `/checkin` | Empieza el check-in semanal cuando quieras. |
 | `/recordatorios` (o `/reminders`) | Lista tus recordatorios. |
 | `/pausa` (o `/pause`) | Pausa todos los avisos, también el check-in; otra vez, los reactiva. |
@@ -112,6 +115,11 @@ Requisitos: Docker con Docker Compose.
    Opcional, para las notas de voz:
 
    - `LLM_TRANSCRIPTION_MODEL`: modelo que las pasa a texto, de `google` o de `openai` (Claude no transcribe audio), con la clave de ese proveedor. Recomendado: `google:gemini-transcribe-1`, con una clave de [Google AI Studio](https://aistudio.google.com/apikey). A diciembre de 2026 tiene cuota gratuita (300 audios al día) y, con facturación, cuesta unos 0,003 $ por minuto. El audio llega a ese proveedor: lee sus condiciones, porque en la cuota gratuita pueden permitirle usarlo para mejorar sus productos. Sin esta variable, el bot no escucha audios.
+
+   Opcional, para recibir tus planes e informes por correo:
+
+   - `GMAIL_USER` y `GMAIL_APP_PASSWORD`: cuenta de Gmail que los envía y su [contraseña de aplicación](https://myaccount.google.com/apppasswords), que exige la verificación en dos pasos y se anula al cambiar la contraseña de Google.
+   - `EMAIL_TO`: dirección que los recibe; vacía, la misma cuenta. Los PDF llevan datos de salud y quedan guardados en ese buzón.
 
    Opcional, para buscar en internet:
 

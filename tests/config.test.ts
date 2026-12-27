@@ -36,6 +36,7 @@ describe("loadConfig", () => {
         vision: "anthropic:claude-sonnet-5-5",
       },
       transcriptionModel: null,
+      email: null,
       dbPath: "data/coach.sqlite",
       maxSteps: 8,
       specialistMaxSteps: 20,
@@ -55,6 +56,15 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...validEnv, DAILY_CALL_LIMIT: "" }).dailyCallLimit).toBe(200);
     expect(() => loadConfig({ ...validEnv, DAILY_CALL_LIMIT: "0" })).toThrow(/DAILY_CALL_LIMIT/);
     expect(loadChatConfig(env)).toMatchObject({ dailyCallLimit: 50, backupDir: null });
+  });
+
+  it("reads the email account, whose password comes with spaces, and writes to it unless told otherwise", () => {
+    const env = { ...validEnv, GMAIL_USER: "bot@example.org", GMAIL_APP_PASSWORD: "abcd efgh ijkl mnop" };
+    expect(loadConfig(env).email).toEqual({ user: "bot@example.org", appPassword: "abcdefghijklmnop", to: "bot@example.org" });
+    expect(loadConfig({ ...env, EMAIL_TO: "otra@example.org" }).email?.to).toBe("otra@example.org");
+    expect(configErrorOf({ ...env, GMAIL_APP_PASSWORD: "" }).variables).toEqual(["GMAIL_APP_PASSWORD"]);
+    expect(configErrorOf({ ...env, GMAIL_USER: "" }).variables).toEqual(["GMAIL_USER"]);
+    expect(configErrorOf({ ...env, GMAIL_APP_PASSWORD: "mi-clave-normal" }).variables).toEqual(["GMAIL_APP_PASSWORD"]);
   });
 
   it("reads the food sources and the specialists' step limit (phase 2)", () => {

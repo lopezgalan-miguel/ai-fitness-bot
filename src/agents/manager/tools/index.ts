@@ -9,6 +9,7 @@ import { specialistTools, type SpecialistToolDeps } from "./specialists.ts";
 import { mealTools, type MealToolDeps } from "./meals.ts";
 import { reminderTools, type ReminderToolDeps } from "./reminders.ts";
 import { moveCheckinTool, type MoveCheckinDeps } from "./move-checkin.ts";
+import { emailTools, type EmailToolDeps } from "./email.ts";
 import { reportTools, type ReportToolDeps } from "./reports.ts";
 import { localIsoDate } from "../../../domain/dates.ts";
 import { dateProfileChange } from "../../../progress/record.ts";
@@ -24,6 +25,7 @@ export type ManagerToolDeps = ToolDeps & GoalPhasesDeps & GoalToolDeps & PlanToo
   CheckinToolDeps &
   BodyToolDeps &
   ReportToolDeps &
+  EmailToolDeps &
   MoveCheckinDeps;
 
 export function createTools(turnDeps: ManagerToolDeps) {
@@ -50,5 +52,6 @@ export function createTools(turnDeps: ManagerToolDeps) {
     ...checkin.tools,
     ...bodyTools(deps),
     ...reportTools(deps),
+    ...emailTools(deps),
   };
 }
