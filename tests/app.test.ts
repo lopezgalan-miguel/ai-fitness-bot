@@ -12,6 +12,7 @@ import { RemindersRepo } from "../src/storage/repos/reminders-repo.ts";
 import { ProfileRepo } from "../src/storage/repos/profile-repo.ts";
 import { UsageRepo } from "../src/storage/repos/usage-repo.ts";
 import { SettingsRepo } from "../src/storage/repos/settings-repo.ts";
+import { WorkoutsRepo } from "../src/storage/repos/workouts-repo.ts";
 import { createCoach, reportCriteria, reportPdfConfig } from "../src/app.ts";
 import { loadChatConfig } from "../src/config.ts";
 import { DEFAULT_PDF_THEME } from "../src/pdf/config.ts";
@@ -213,6 +214,53 @@ describe("createCoach: limits and copies", () => {
   });
 });
 
+describe("createCoach: the specialists' chats", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("the trainer's chat logs a workout without the manager, and the other chats know what was said", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "clave-de-prueba");
+    const calls: { tools: string[]; system: string }[] = [];
+    const script = [
+      { type: "tool_use", id: "t1", name: "log_activity", input: { type: "Judo", durationMin: 60, intensity: "moderate" } },
+      { type: "text", text: "Sesenta minutos de judo, apuntados." },
+      { type: "text", text: "Hola." },
+      { type: "text", text: "Buenas." },
+    ];
+    vi.stubGlobal("fetch", async (_url: unknown, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { tools?: { name: string }[]; system: unknown };
+      const content = [script[calls.length]!];
+      calls.push({ tools: (body.tools ?? []).map((t) => t.name), system: JSON.stringify(body.system) });
+      const stop_reason = content[0]!.type === "tool_use" ? "tool_use" : "end_turn";
+      return new Response(
+        JSON.stringify({ type: "message", id: "m", role: "assistant", model: "x", content, stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }),
+        { headers: { "content-type": "application/json" } },
+      );
+    });
+    const dbPath = join(mkdtempSync(join(tmpdir(), "fitness-bot-")), "bot.sqlite");
+    const config = { ...loadChatConfig({ ANTHROPIC_API_KEY: "clave-de-prueba", LLM_MODEL: "anthropic:modelo-de-prueba" }), dbPath };
+    const coach = createCoach({ config, userId: 1, logger: logged().logger, formUrl: null });
+    const db = openDatabase(dbPath);
+    new SettingsRepo(db, 1).set("profile_keyboard_shown", "x");
+    const msg = (text: string) => ({ userId: 1, chatId: 1, receivedAt: new Date(), text });
+
+    expect(await coach.specialists.trainer(msg("He hecho una hora de judo"))).toMatchObject({ text: expect.stringMatching(/apuntados\.$/) });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.tools).toContain("log_activity");
+    expect(calls[0]!.tools).not.toContain("ask_trainer");
+    expect(new WorkoutsRepo(db, 1).activities({ fromDate: "2020-01-01" })).toHaveLength(1);
+
+    await coach.specialists.dietitian(msg("hola"));
+    await coach.handler(msg("hola"));
+    expect(calls[2]!.system).toContain("He hecho una hora de judo");
+    expect(calls[3]!.system).toContain("He hecho una hora de judo");
+    db.close();
+    coach.close();
+  });
+});
+
 describe("runCoach", () => {
   it("starts the scheduler with the channel, sends through it and closes everything in order", async () => {
     const events: string[] = [];
@@ -235,5 +283,40 @@ describe("runCoach", () => {
     await running.stop();
     await running.done;
     expect(events).toEqual(["scheduler start", "send 7 Aviso", "channel start", "scheduler stop", "channel stop", "scheduler stop", "close"]);
+  });
+
+  const quiet = {
+    handler: async () => null,
+    scheduler: () => ({ start: () => {}, stop: async () => {}, tick: async () => {} }),
+  };
+  const lasting = (name: string, events: string[]): Channel => {
+    let end = () => {};
+    return {
+      start: () => (events.push(`${name} start`), new Promise<void>((resolve) => (end = resolve))),
+      send: async () => {},
+      stop: async () => (events.push(`${name} stop`), end()),
+    };
+  };
+
+  it("a specialist's bot that does not start is logged and stops nobody else", async () => {
+    const events: string[] = [];
+    const { logger, entries } = logged();
+    const broken: Channel = { start: async () => Promise.reject(new Error("401")), send: async () => {}, stop: async () => {} };
+    const coach = { ...quiet, specialists: { trainer: async () => null, dietitian: async () => null }, close: () => void events.push("close") };
+    const running = runCoach({ coach, channel: lasting("main", events), chatId: 7, specialists: { trainer: broken, dietitian: lasting("dietitian", events) }, logger });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual(["dietitian start", "main start"]);
+    expect(entries()).toEqual([expect.objectContaining({ msg: "specialist_bot_failed", chat: "trainer" })]);
+    await running.stop();
+    await running.done;
+    expect(events.at(-1)).toBe("close");
+  });
+
+  it("if the main one fails, the specialists stop before the database closes", async () => {
+    const events: string[] = [];
+    const main: Channel = { start: async () => Promise.reject(new Error("caído")), send: async () => {}, stop: async () => {} };
+    const coach = { ...quiet, specialists: { trainer: async () => null, dietitian: async () => null }, close: () => void events.push("close") };
+    await expect(runCoach({ coach, channel: main, chatId: 7, specialists: { trainer: lasting("trainer", events) } }).done).rejects.toThrow("caído");
+    expect(events).toEqual(["trainer start", "trainer stop", "close"]);
   });
 });

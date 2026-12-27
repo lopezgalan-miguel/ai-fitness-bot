@@ -31,9 +31,22 @@ const channel = new TelegramChannel({
   onPoll: () => writeHeartbeat(config.heartbeatPath),
 });
 
+/** A specialist's own bot, if it has a token. Only the main one keeps the heartbeat. */
+const specialistBot = (token: string | null) =>
+  token === null ? null : new TelegramChannel({ token, allowedUserId: config.telegramAllowedUserId, logger });
+const trainer = specialistBot(config.specialistBotTokens.trainer);
+const dietitian = specialistBot(config.specialistBotTokens.dietitian);
+logger.info("specialist_bots", { trainer: trainer !== null, dietitian: dietitian !== null });
+
 logger.info("starting", { timezone: config.timezone, models: config.models });
 // In a private chat, the chat's id is the user's.
-const running = runCoach({ coach, channel, chatId: config.telegramAllowedUserId });
+const running = runCoach({
+  coach,
+  channel,
+  chatId: config.telegramAllowedUserId,
+  specialists: { ...(trainer === null ? {} : { trainer }), ...(dietitian === null ? {} : { dietitian }) },
+  logger,
+});
 installShutdown(process, running.stop, logger);
 try {
   await running.done;

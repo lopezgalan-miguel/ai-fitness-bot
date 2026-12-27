@@ -1,4 +1,7 @@
 import { fileURLToPath } from "node:url";
+import { createDietitianChat } from "./agents/dietitian/chat.ts";
+import { createTrainerChat } from "./agents/trainer/chat.ts";
+import { createSpecialistHandler, type SpecialistChat } from "./specialist-coach.ts";
 import { createDietitian, loadDietitianKnowledge } from "./agents/dietitian/agent.ts";
 import { createAgent, loadManagerKnowledge } from "./agents/manager/agent.ts";
 import { createPhysio, loadPhysioKnowledge } from "./agents/physio/agent.ts";
@@ -48,10 +51,10 @@ import { FoodsRepo } from "./storage/repos/foods-repo.ts";
 import { GoalPhasesRepo } from "./storage/repos/goal-phases-repo.ts";
 import { GoalsRepo } from "./storage/repos/goals-repo.ts";
 import { InjuriesRepo } from "./storage/repos/injuries-repo.ts";
-import { MessageRepo } from "./storage/repos/message-repo.ts";
+import { MessageRepo, CHATS, type Chat } from "./storage/repos/message-repo.ts";
 import { PlansRepo } from "./storage/repos/plans-repo.ts";
 import { MealsRepo } from "./storage/repos/meals-repo.ts";
-import { analyzeMealPhoto } from "./agents/dietitian/vision.ts";
+import { analyzeMealPhoto, type PhotoInput } from "./agents/dietitian/vision.ts";
 import { PricesRepo } from "./storage/repos/prices-repo.ts";
 import { ProfileRepo } from "./storage/repos/profile-repo.ts";
 import { SettingsRepo } from "./storage/repos/settings-repo.ts";
@@ -100,6 +103,8 @@ export function createCoach(opts: {
   formUrl: string | null;
 }): {
   handler: MessageHandler;
+  /** The chats of the trainer and the dietitian, over the same data. */
+  specialists: Record<SpecialistChat, MessageHandler>;
   /** What the bot sends on its own, through the channel that `send` writes to. */
   scheduler(send: SchedulerDeps["send"]): Scheduler;
   close(): void;
@@ -169,9 +174,8 @@ export function createCoach(opts: {
   const measurements = new MeasurementsRepo(db, userId);
   const progress = new BodyProgressSource(measurements);
 
-  const dietitian = createDietitian({
+  const dietitianDeps = {
     model: metered("dietitian"),
-    knowledge: dietitianKnowledge,
     maxSteps: config.specialistMaxSteps,
     profiles,
     goalPhases,
@@ -189,11 +193,11 @@ export function createCoach(opts: {
     logger,
     timezone: config.timezone,
     now: () => new Date(),
-  });
+  };
+  const dietitian = createDietitian({ ...dietitianDeps, knowledge: dietitianKnowledge });
 
-  const trainer = createTrainer({
+  const trainerDeps = {
     model: metered("trainer"),
-    knowledge: trainerKnowledge,
     maxSteps: config.specialistMaxSteps,
     profiles,
     goalPhases,
@@ -207,7 +211,8 @@ export function createCoach(opts: {
     logger,
     timezone: config.timezone,
     now: () => new Date(),
-  });
+  };
+  const trainer = createTrainer({ ...trainerDeps, knowledge: trainerKnowledge });
 
   const physio = createPhysio({
     model: metered("physio"),
@@ -223,7 +228,13 @@ export function createCoach(opts: {
     now: () => new Date(),
   });
 
-  const messages = new MessageRepo(db, userId);
+  const histories: Record<Chat, MessageRepo> = {
+    manager: new MessageRepo(db, userId),
+    dietitian: new MessageRepo(db, userId, "dietitian"),
+    trainer: new MessageRepo(db, userId, "trainer"),
+  };
+  const messages = histories.manager;
+  const otherChats = (chat: Chat) => CHATS.filter((other) => other !== chat).map((other) => ({ chat: other, messages: histories[other] }));
   const settings = new SettingsRepo(db, userId);
   const reminders = new RemindersRepo(db, userId);
   reminders.ensureDefaults();
@@ -255,6 +266,7 @@ export function createCoach(opts: {
   const proposals = createProposalTracker({ repo: new ProposalsRepo(db, userId), now: () => new Date() });
   const agent = createAgent({
     proposals,
+    otherChats: otherChats("manager"),
     model: metered("manager"),
     profiles,
     messages,
@@ -288,6 +300,8 @@ export function createCoach(opts: {
       ? null
       : createTranscriber({ model: spend.meterTranscription("transcriber", resolveTranscriptionModel(transcriptionModel)), logger });
   logger.info("voice_notes", { enabled: transcriber !== null });
+  // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
+  const photos = { analyze: (input: PhotoInput) => analyzeMealPhoto({ model: metered("vision"), logger }, input) };
   const queue = new SerialQueue();
   const handler = createCoachHandler({
     queue,
@@ -308,8 +322,7 @@ export function createCoach(opts: {
     plans,
     workouts,
     pdfs,
-    // Photos: the vision model classifies them (LLM_VISION_MODEL, or LLM_MODEL); a meal goes straight to the dietitian.
-    photos: { analyze: (input) => analyzeMealPhoto({ model: metered("vision"), logger }, input) },
+    photos,
     transcriber,
     emailer,
     dietitian: { ask: (request) => dietitian.ask(request) },
@@ -318,6 +331,33 @@ export function createCoach(opts: {
     timezone: config.timezone,
     logger,
   });
+  const chatDeps = {
+    profiles, goalPhases, goals, plans, injuries, exercises, workouts, meals, marks, measurements, settings, criteria, proposals, physio,
+    historyMaxMessages: config.historyMaxMessages,
+    timezone: config.timezone,
+    logger,
+  };
+  const channelDeps = { queue, proposals, spend, settings, profiles, plans, workouts, meals, foods, pdfs, photos, transcriber, timezone: config.timezone, logger };
+  const specialists: Record<SpecialistChat, MessageHandler> = {
+    trainer: createSpecialistHandler({
+      ...channelDeps,
+      chat: "trainer",
+      messages: histories.trainer,
+      agent: createTrainerChat({
+        ...trainerDeps, ...chatDeps, chat: "trainer", knowledge: loadTrainerKnowledge(knowledgeDir, "chat"),
+        messages: histories.trainer, otherChats: otherChats("trainer"),
+      }),
+    }),
+    dietitian: createSpecialistHandler({
+      ...channelDeps,
+      chat: "dietitian",
+      messages: histories.dietitian,
+      agent: createDietitianChat({
+        ...dietitianDeps, ...chatDeps, chat: "dietitian", knowledge: loadDietitianKnowledge(knowledgeDir, "chat"),
+        messages: histories.dietitian, otherChats: otherChats("dietitian"),
+      }),
+    }),
+  };
   const { timezone, backupDir } = config;
   const scheduler = (send: SchedulerDeps["send"]): Scheduler => {
     const own = createScheduler({ reminders, checkins, settings, messages, plans, workouts, meals, profiles, marks, reports: (range) => pdfs.periodReports(range), queue, send, timezone, logger });
@@ -333,5 +373,5 @@ export function createCoach(opts: {
       tick: async () => void (await Promise.all([own.tick(), nightly.tick()])),
     };
   };
-  return { handler, scheduler, close: () => db.close() };
+  return { handler, specialists, scheduler, close: () => db.close() };
 }

@@ -21,6 +21,7 @@ function configErrorOf(env: Record<string, string | undefined>): ConfigError {
 describe("loadConfig", () => {
   it("parses a valid environment and applies defaults", () => {
     expect(loadConfig(validEnv)).toEqual({
+      specialistBotTokens: { trainer: null, dietitian: null },
       telegramBotToken: "test-token",
       telegramAllowedUserId: 111111111,
       profileFormUrl: null,
@@ -269,5 +270,36 @@ describe("PROFILE_FORM_URL", () => {
 
   it("is not used by the terminal chat", () => {
     expect(loadChatConfig({ LLM_MODEL: "anthropic:claude-sonnet-5-5", ANTHROPIC_API_KEY: "k" })).not.toHaveProperty("profileFormUrl");
+  });
+});
+
+describe("the specialists' own bots", () => {
+  const env = (extra: Record<string, string>) => ({
+    TELEGRAM_BOT_TOKEN: "ficticio-principal",
+    TELEGRAM_ALLOWED_USER_ID: "111111111",
+    LLM_MODEL: "anthropic:modelo-de-prueba",
+    ANTHROPIC_API_KEY: "clave-de-prueba",
+    ...extra,
+  });
+
+  it("are optional, each on its own", () => {
+    expect(loadConfig(env({ TELEGRAM_BOT_TOKEN_TRAINER: "ficticio-entrenador", TELEGRAM_BOT_TOKEN_DIETITIAN: "" })).specialistBotTokens).toEqual({
+      trainer: "ficticio-entrenador",
+      dietitian: null,
+    });
+  });
+
+  it.each([
+    [{ TELEGRAM_BOT_TOKEN_TRAINER: "ficticio-principal" }, "TELEGRAM_BOT_TOKEN_TRAINER"],
+    [{ TELEGRAM_BOT_TOKEN_TRAINER: "ficticio-igual", TELEGRAM_BOT_TOKEN_DIETITIAN: "ficticio-igual" }, "TELEGRAM_BOT_TOKEN_DIETITIAN"],
+  ])("a repeated token is an error that never shows it", (extra, variable) => {
+    let message = "";
+    try {
+      loadConfig(env(extra as Record<string, string>));
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(variable);
+    expect(message).not.toContain("ficticio");
   });
 });
