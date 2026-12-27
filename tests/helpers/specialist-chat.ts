@@ -35,6 +35,9 @@ export function specialistChatDeps<C extends "trainer" | "dietitian">(chat: C, d
     workouts: new WorkoutsRepo(db, userId),
     meals: new MealsRepo(db, userId),
     proposals: createProposalTracker({ repo: new ProposalsRepo(db, userId), now: opts.now }),
+    // Whom each one consults; the tests of the consultations bring their own.
+    dietitian: { ask: async (_request: string) => ({ reply: "Arroz." }) },
+    trainer: { ask: async (_request: string) => ({ reply: "Pierna." }) },
     physio: {
       ask: async (_request: string) => ({ reply: "Registrada.", injuryIds: [1] }),
       review: async () => ({ concerns: [] as RoutineConcern[], tokens: { input: 0, output: 0 } }),

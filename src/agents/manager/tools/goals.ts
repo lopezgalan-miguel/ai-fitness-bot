@@ -6,6 +6,7 @@ import type { Logger } from "../../../logger.ts";
 import type { GoalPhasesRepo } from "../../../storage/repos/goal-phases-repo.ts";
 import type { GoalsRepo } from "../../../storage/repos/goals-repo.ts";
 import type { ProfileRepo } from "../../../storage/repos/profile-repo.ts";
+import type { ProposalCheck } from "../../shared/proposals.ts";
 import type { ToolResult } from "../../shared/types.ts";
 
 export type GoalToolDeps = {
@@ -17,6 +18,7 @@ export type GoalToolDeps = {
   logger: Logger;
   /** When the current turn began: a goal proposed before it is one the user has already seen. */
   turnStartedAt: Date;
+  proposals?: ProposalCheck;
 };
 
 export const MISSING_CRITERIA_ERROR =
@@ -110,6 +112,11 @@ export function confirmGoal(deps: GoalToolDeps, input: { goalId: number }): Tool
         ok: false,
         error: "El objetivo se acaba de proponer: preséntaselo al usuario y espera a que lo confirme.",
       };
+    }
+    const unseen = deps.proposals?.check({ kind: "goal", id: goal.id, changedAt: goal.proposedAt }) ?? null;
+    if (unseen !== null) {
+      deps.logger.info("tool_called", { tool: "confirm_goal", ok: false, reason: "not_seen" });
+      return { ok: false, error: unseen };
     }
     deps.goals.activate(goal.id, deps.turnStartedAt);
     deps.logger.info("tool_called", { tool: "confirm_goal", ok: true });

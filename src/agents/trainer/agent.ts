@@ -5,22 +5,23 @@ import type { Goal } from "../../domain/goals.ts";
 import { describeRestrictions, type Injury } from "../../domain/injuries.ts";
 import { DAY_ES } from "../../domain/profile-form.ts";
 import { cautionLines, type RoutinePlan } from "../../domain/training.ts";
-import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import { buildInstructions, loadAgentKnowledge, MODE_PROMPTS, profileSection, type AgentKnowledge, type Section, type SpecialistMode } from "../shared/context.ts";
 import { routineInjuryConflicts } from "../manager/tools/plans.ts";
 import { activeDietSection } from "../shared/active-plans.ts";
+import { onlyTools } from "../shared/consult.ts";
 import { systemMessages } from "../shared/model.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools, withSources, type WebSources } from "../shared/web-search.ts";
 import { createTrainerTools, routineProgress, type StoredRoutinePlan, type TrainerToolDeps } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the trainer's own prompt.md. */
-export function loadTrainerKnowledge(knowledgeDir: string, mode: "request" | "chat" = "request"): AgentKnowledge {
+export function loadTrainerKnowledge(knowledgeDir: string, mode: SpecialistMode = "request"): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,
     promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
     roleFile: "entrenador.md",
     criteriaFile: "criterios-entrenamiento.md",
     ...(mode === "chat" ? { voiceFile: "voz-entrenador.md" } : {}),
-    modePaths: (mode === "chat" ? ["../shared/chat.md", "./chat.md"] : ["./request.md"]).map((path) => fileURLToPath(new URL(path, import.meta.url))),
+    modePaths: MODE_PROMPTS[mode].map((path) => fileURLToPath(new URL(path, import.meta.url))),
   });
 }
 
@@ -122,7 +123,14 @@ export type TrainerDeps = TrainerToolDeps & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
+  /** Consulted by a colleague from its own chat: only the tools that read. */
+  readOnly?: boolean;
 };
+
+/** What it keeps when a colleague consults it: it only reads. */
+export const TRAINER_READ_TOOLS = [
+  "list_exercises", "find_exercise", "get_workout_history", "get_exercise_progress", "estimate_loads", "get_active_plan", "search_web",
+] as const;
 
 /**
  * What the manager gets back: the trainer's answer and, from code, the routine draft it saved and
@@ -151,7 +159,7 @@ export const trainerSections = (deps: TrainerToolDeps, now: Date): Section[] => 
 ];
 
 /**
- * The trainer is a tool of the manager: it gets one request, reads what it needs with its tools
+ * The trainer as a tool of the manager or, with `readOnly`, consulted by a colleague: it gets one request, reads what it needs with its tools
  * (never the conversation) and answers once. It never calls another agent.
  */
 export function createTrainer(deps: TrainerDeps) {
@@ -174,6 +182,7 @@ export function createTrainer(deps: TrainerDeps) {
           },
         },
       );
+      const all = { ...tools, ...webSearchTools(web) };
       const instructions = buildInstructions({
         knowledge: deps.knowledge,
         sections: trainerSections(deps, startedAt),
@@ -183,7 +192,7 @@ export function createTrainer(deps: TrainerDeps) {
       const agent = new ToolLoopAgent({
         model: deps.model,
         instructions: systemMessages(instructions),
-        tools: { ...tools, ...webSearchTools(web) },
+        tools: deps.readOnly === true ? onlyTools(all, TRAINER_READ_TOOLS) : all,
         stopWhen: isStepCount(deps.maxSteps),
       });
       let result;
@@ -198,6 +207,7 @@ export function createTrainer(deps: TrainerDeps) {
       }
       deps.logger.info("specialist_completed", {
         agent: "trainer",
+        ...(deps.readOnly === true ? { consulted: true } : {}),
         steps: result.steps.length,
         inputTokens: result.usage.inputTokens,
         cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,

@@ -1,4 +1,5 @@
 import { chatTools, runSpecialistTurn, userWords, type ChatAgent, type SpecialistChatDeps, type SpecialistReply } from "../shared/chat.ts";
+import { consultTool, type Consultant } from "../shared/consult.ts";
 import { isCreditExhausted, spendLimitOf } from "../shared/errors.ts";
 import { askTrainerWithReview, RoutineReviewError, type ReviewedTrainerAnswer, type RoutineReviewDeps } from "../shared/routine-review.ts";
 import type { Turn } from "../shared/turn.ts";
@@ -6,14 +7,14 @@ import { createWebSession, SPECIALIST_WEB_SEARCHES, webSearchTools } from "../sh
 import { trainerSections } from "./agent.ts";
 import { createTrainerTools, type TrainerToolDeps } from "./tools/index.ts";
 
-export type TrainerChatDeps = SpecialistChatDeps & TrainerToolDeps & { chat: "trainer"; physio: RoutineReviewDeps["physio"] };
+export type TrainerChatDeps = SpecialistChatDeps & TrainerToolDeps & { chat: "trainer"; physio: RoutineReviewDeps["physio"]; dietitian: Consultant };
 
 export const UNREVIEWED_ROUTINE_REPLY =
   "El fisioterapeuta no ha podido revisar la rutina y, con una lesión de por medio, no te la doy sin que la vea. Pídemela otra vez en un momento.";
 const LOGGED_ANYWAY = "Lo que me has contado de tus entrenos sí está guardado.";
 const LOG_TOOLS = new Set(["log_workout", "log_activity", "correct_workout", "correct_activity", "delete_log"]);
 
-/** The trainer talking with the user. It never calls the manager. */
+/** The trainer talking with the user. It never calls the manager, and consults the dietitian at most once per message. */
 export function createTrainerChat(deps: TrainerChatDeps): ChatAgent {
   return {
     async runTurn(text, options) {
@@ -29,6 +30,7 @@ export function createTrainerChat(deps: TrainerChatDeps): ChatAgent {
         ...createTrainerTools(toolDeps, { onDraftSaved: (id) => (draftPlanId = id), onInjuryRelated: () => (injuryRelated = true) }),
         ...webSearchTools(web),
         ...chatTools(deps, startedAt, () => (toolDeps.generic = true)),
+        consult_dietitian: consultTool(deps, "dietitian", deps.dietitian),
       };
 
       /** Code has the physio review the routine; its concerns go on in this turn, before the user reads anything. */

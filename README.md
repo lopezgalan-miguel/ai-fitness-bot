@@ -6,7 +6,7 @@ Agente de IA que hace de preparador físico personal por Telegram: crea y ajusta
 
 ## Estado
 
-**Un chat para cada especialista** (fase 10, opcional): además del bot principal, puedes hablar directamente con el entrenador y con la nutricionista, cada uno en su propio bot y con su voz. Comparten tu perfil, tus planes, tus lesiones y lo hablado en los otros chats. El principal sigue haciéndolo todo y es el único que escribe por iniciativa propia.
+**Un chat para cada especialista** (fase 10, opcional): además del bot principal, puedes hablar directamente con el entrenador y con la nutricionista, cada uno en su propio bot y con su voz. Comparten tu perfil, tus planes, tus lesiones y lo hablado en los otros chats, y se consultan entre ellos: pregúntale al entrenador «mañana hago pierna, ¿qué ceno?» y te responderá con lo que diga la nutricionista. El principal sigue haciéndolo todo y es el único que escribe por iniciativa propia.
 
 Fase 9 (informe corporal): dile tu cintura, tu cadera y tu peso y recibes un informe en PDF con tu composición corporal y su evolución; también con `/cuerpo`.
 

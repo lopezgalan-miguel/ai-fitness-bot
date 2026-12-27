@@ -44,7 +44,7 @@ export async function askSpecialist<T extends object>(
   const request = typeof spec.request === "string" ? spec.request.trim() : "";
   if (request === "") {
     deps.logger.info("tool_called", { tool: spec.tool, ok: false });
-    return { ok: false, error: `Escribe la petición para el ${spec.name} con los datos que necesite.` };
+    return { ok: false, error: `Escribe la petición para ${spec.name} con los datos que necesite.` };
   }
   try {
     const answer = await spec.ask(request);

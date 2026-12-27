@@ -2,7 +2,7 @@ import { getProfileTool } from "./get-profile.ts";
 import { getGoalPhasesTool, setGoalPhasesTool, type GoalPhasesDeps } from "./goal-phases.ts";
 import type { ToolDeps } from "../../shared/types.ts";
 import { updateProfileTool } from "./update-profile.ts";
-import { showProposalTool } from "../../shared/proposals.ts";
+import { MANAGER_KINDS, showProposalTool } from "../../shared/proposals.ts";
 import { goalTools, type GoalToolDeps } from "./goals.ts";
 import { planTools, type PlanToolDeps } from "./plans.ts";
 import { injuryTools, type InjuryToolDeps } from "./injuries.ts";
@@ -45,7 +45,7 @@ export function createTools(turnDeps: ManagerToolDeps) {
     set_goal_phases: setGoalPhasesTool(deps),
     ...goalTools(deps),
     ...planTools(deps),
-    show_proposal: showProposalTool(deps.proposals),
+    show_proposal: showProposalTool(deps.proposals, MANAGER_KINDS),
     ...specialistTools(deps),
     ...injuryTools(deps),
     ...mealTools(deps),

@@ -65,6 +65,9 @@ export type ChatAgent = { runTurn(text: string, options?: ChatOptions): Promise<
 export const userWords = (messages: MessageRepo, text: string) =>
   [...messages.recentTexts(10).flatMap((m) => (m.role === "user" ? [m.text] : [])), text].join("\n");
 
+/** The tools that ask another agent. */
+const ASKED = new Set(["ask_physio", "consult_dietitian", "consult_trainer"]);
+
 const PLAN_TYPE = { trainer: "training", dietitian: "diet" } as const;
 
 /** What both specialists can do in their chat beyond their own trade. `acceptGeneric`: the user took a generic plan. */
@@ -173,8 +176,8 @@ export async function runSpecialistTurn(deps: SpecialistChatDeps, spec: TurnSpec
     spec.injuryRelated?.() === true ||
     turn.toolCalls().some((call) => call.toolName === "ask_physio") ||
     results.some((r) => r.name === "activate_plan" && r.output.injuryRelated === true);
-  // The pages the physio read stand behind the answer too.
-  const asked = turn.toolResults().flatMap((r) => (r.toolName === "ask_physio" ? ((r.output as { webSources?: WebSources }).webSources ?? []) : []));
+  // The pages read by whoever was asked stand behind the answer too.
+  const asked = turn.toolResults().flatMap((r) => (ASKED.has(r.toolName) ? ((r.output as { webSources?: WebSources }).webSources ?? []) : []));
   const text = [...asked, spec.webSources()].reduce<string>(withSources, aboutInjury ? withProfessionalAdvice(reply) : reply);
   turn.save(text, { stored: spec.options?.stored, onlyReply: answer.withheld === true });
   return { text, activatedPlanIds: results.flatMap((r) => (r.name === "activate_plan" && r.output.ok === true && r.output.plan !== undefined ? [r.output.plan.id] : [])) };

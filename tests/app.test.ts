@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Channel, OutgoingMessage } from "../src/channels/channel.ts";
 import { InjuriesRepo } from "../src/storage/repos/injuries-repo.ts";
+import { GoalsRepo } from "../src/storage/repos/goals-repo.ts";
 import { MealsRepo } from "../src/storage/repos/meals-repo.ts";
 import { PlansRepo } from "../src/storage/repos/plans-repo.ts";
 import { WEEKDAYS } from "../src/domain/profile.ts";
@@ -271,6 +272,7 @@ describe("createCoach: what a yes confirms, in each chat", () => {
   });
 
   type Chat = "manager" | "trainer" | "dietitian";
+  type Request = { system: unknown; tools?: { name: string }[]; messages: unknown[] };
   const CHATS: Chat[] = ["manager", "trainer", "dietitian"];
   const say = (text: string) => ({ type: "text", text });
   let calls = 0;
@@ -282,10 +284,12 @@ describe("createCoach: what a yes confirms, in each chat", () => {
   function setup() {
     vi.stubEnv("ANTHROPIC_API_KEY", "clave-de-prueba");
     const script: { type: string }[] = [];
+    const requests: Request[] = [];
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
       // The PDF engine loads itself with a data: URL.
       if (String(url).startsWith("data:")) return realFetch(url, init);
+      requests.push(JSON.parse(String(init?.body)) as Request);
       const next = script.shift() ?? say("Fin del guion.");
       const stop_reason = next.type === "tool_use" ? "tool_use" : "end_turn";
       const body = { type: "message", id: "m", role: "assistant", model: "x", content: [next], stop_reason, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
@@ -308,7 +312,7 @@ describe("createCoach: what a yes confirms, in each chat", () => {
       if (arrives) reply.onDelivered?.();
       return reply;
     };
-    return { coach, db, id, send, confirmed: () => injuries.listActive()[0]!.restrictionsConfirmed, close: () => (db.close(), coach.close()) };
+    return { coach, db, id, send, requests, confirmed: () => injuries.listActive()[0]!.restrictionsConfirmed, close: () => (db.close(), coach.close()) };
   }
 
   it.each(CHATS)("%s: a yes to what was shown there is enough", async (chat) => {
@@ -351,6 +355,42 @@ describe("createCoach: what a yes confirms, in each chat", () => {
     expect((await send(chat, "/hoy", [])).text).toContain("Arroz");
     await send(chat, "sí", [use("confirm_meal", { mealId: meal.id }), say("Apuntada.")]);
     expect(meals.listPending()).toEqual([]);
+    close();
+  });
+
+  it("a goal, only with a yes to a message that had arrived", async () => {
+    const { db, send, close } = setup();
+    const goals = new GoalsRepo(db, 1);
+    const propose = () =>
+      goals.propose({ agent: "manager", phaseIndex: 0, metric: "weight", startValue: 80, targetValue: 76, unit: "kg", deadline: "2027-03-01" }, new Date(Date.now() - 60_000));
+    const id = propose();
+    const present = () => [use("show_proposal", { kind: "goal", id }), say("76 kg. ¿Lo fijamos?")];
+    const yes = () => [use("confirm_goal", { goalId: id }), say("Hecho.")];
+    await send("manager", "¿qué objetivo hay?", present(), { arrives: false });
+    await send("manager", "sí", yes(), { arrives: false });
+    expect(goals.get(id)?.status).toBe("proposed");
+    await send("manager", "¿qué objetivo hay?", present());
+    await send("manager", "sí", yes(), { sentAt: new Date(Date.now() - 60_000), arrives: false });
+    expect(goals.get(id)?.status).toBe("proposed");
+    await send("manager", "sí", yes());
+    expect(goals.get(id)?.status).toBe("active");
+    close();
+  });
+
+  it.each([
+    ["trainer", "consult_dietitian", "log_meal"],
+    ["dietitian", "consult_trainer", "log_workout"],
+  ] as const)("the %s answers with what its colleague says, who only reads", async (chat, consult, writes) => {
+    const { send, requests, close } = setup();
+    const reply = await send(chat, "mañana hago pierna, ¿qué ceno?", [use(consult, { question: "¿Qué cena antes de pierna?" }), say("DATO-DEL-OTRO"), say("Según tu otro especialista: DATO-DEL-OTRO.")]);
+    expect(reply.text).toContain("Según tu otro especialista: DATO-DEL-OTRO.");
+    expect(requests).toHaveLength(3);
+    const tools = requests.map((r) => (r.tools ?? []).map((t) => t.name));
+    expect(tools[0]).toContain(consult);
+    expect(tools[1]).toContain("get_active_plan");
+    for (const name of [writes, "save_plan", "consult_dietitian", "consult_trainer", "ask_physio"]) expect(tools[1]).not.toContain(name);
+    expect(JSON.stringify(requests[1]?.system)).toContain("Te consulta otro especialista");
+    expect(JSON.stringify(requests[2]?.messages)).toContain("DATO-DEL-OTRO");
     close();
   });
 
