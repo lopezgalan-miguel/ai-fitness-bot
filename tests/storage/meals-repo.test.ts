@@ -20,12 +20,12 @@ describe("MealsRepo", () => {
     const repo = new MealsRepo(openDatabase(":memory:"), USER_ID);
     const saved = repo.savePending(meal("2026-01-15T12:30:00Z"), new Date("2026-01-15T12:31:00Z"));
     expect(saved).toMatchObject({ status: "pending", origin: "photo", confidence: "medium", totals: { kcal: 400 } });
-    expect(repo.latestPending()?.id).toBe(saved.id);
+    expect(repo.listPending()[0]?.id).toBe(saved.id);
     expect(repo.listConfirmed("2026-01-15", "2026-01-15", TZ)).toEqual([]);
 
     repo.confirm(saved.id, new Date("2026-01-15T12:35:00Z"));
     expect(repo.get(saved.id)).toMatchObject({ status: "confirmed", confirmedAt: "2026-01-15T12:35:00.000Z" });
-    expect(repo.latestPending()).toBeNull();
+    expect(repo.listPending()).toEqual([]);
     expect(repo.listConfirmed("2026-01-15", "2026-01-15", TZ).map((m) => m.id)).toEqual([saved.id]);
   });
 
@@ -56,7 +56,27 @@ describe("MealsRepo", () => {
     const before = repo.savePending(meal("2026-01-15T08:00:00Z"), new Date("2026-01-15T08:01:00Z"));
     repo.savePending(meal("2026-01-15T12:30:00Z"), new Date("2026-01-15T12:31:00Z"));
     repo.discardPendingSince(new Date("2026-01-15T12:00:00Z"));
-    expect(repo.latestPending()?.id).toBe(before.id);
-    expect(new MealsRepo(db, OTHER).latestPending()).toBeNull();
+    expect(repo.listPending()[0]?.id).toBe(before.id);
+    expect(new MealsRepo(db, OTHER).listPending()).toEqual([]);
+  });
+
+  it("keeps the type, and a meal from before the types has none", () => {
+    const repo = new MealsRepo(openDatabase(":memory:"), USER_ID);
+    expect(repo.savePending({ ...meal("2026-01-15T12:30:00Z"), type: "extra" }).type).toBe("extra");
+    expect(repo.savePending(meal("2026-01-15T12:30:00Z")).type).toBeNull();
+  });
+
+  it("a request to delete a meal in a failed turn is forgotten, and deleting it takes its pending correction", () => {
+    const repo = new MealsRepo(openDatabase(":memory:"), USER_ID);
+    const { id } = repo.savePending(meal("2026-01-15T12:30:00Z"), new Date("2026-01-15T12:31:00Z"));
+    repo.confirm(id);
+    repo.requestDeletion(id, new Date("2026-01-15T13:00:00Z"));
+    expect(repo.get(id)?.deleteRequestedAt).toBe("2026-01-15T13:00:00.000Z");
+    repo.discardPendingSince(new Date("2026-01-15T13:00:00Z"));
+    expect(repo.get(id)?.deleteRequestedAt).toBeNull();
+    repo.savePending({ ...meal("2026-01-15T12:30:00Z"), replacesId: id });
+    repo.delete(id);
+    expect(repo.get(id)).toBeNull();
+    expect(repo.listPending()).toEqual([]);
   });
 });

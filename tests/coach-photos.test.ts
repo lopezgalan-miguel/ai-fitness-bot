@@ -145,7 +145,7 @@ describe("photos", () => {
       throw new Error("provider down");
     };
     expect(await createCoachHandler(deps)(photo("texto-privado"))).toEqual({ text: GENERIC_ERROR_REPLY });
-    expect(deps.meals.latestPending()).toBeNull();
+    expect(deps.meals.listPending()).toEqual([]);
     expect(history()).toEqual([]);
     expect(lines.join("")).not.toContain("texto-privado");
   });

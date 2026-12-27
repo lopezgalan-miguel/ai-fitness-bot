@@ -1,6 +1,6 @@
 import { localIsoDate } from "../../domain/dates.ts";
 import type { Totals } from "../../domain/diet.ts";
-import { dayProgress } from "../../domain/meals.ts";
+import { dayProgress, MEAL_TYPE_NAME, mealLabel } from "../../domain/meals.ts";
 import type { MealsRepo } from "../../storage/repos/meals-repo.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import type { StoredDietPlan } from "./tools/index.ts";
@@ -41,7 +41,7 @@ function remainderLines(eaten: Totals, target: Totals): string[] {
 
 /**
  * What /hoy answers about food, computed by code without the model: today's confirmed meals in local
- * time, their total and, with an active diet, what is left; and the pending meal, if any. Plain text.
+ * time, their total and, with an active diet, what is left; and the pending meals, if any. Plain text.
  */
 export function todayMeals({ meals, plans, timezone, now }: TodayMealsDeps): string {
   const today = localIsoDate(now, timezone);
@@ -53,7 +53,7 @@ export function todayMeals({ meals, plans, timezone, now }: TodayMealsDeps): str
   if (eaten.length === 0) lines.push("Hoy aún no has registrado ninguna comida.");
   else {
     lines.push(`Hoy llevas ${eaten.length === 1 ? "1 comida" : `${eaten.length} comidas`}:`);
-    lines.push(...eaten.map((meal) => `- ${time.format(new Date(meal.eatenAt))} ${meal.description}: ${kcal(meal.totals.kcal)}`));
+    lines.push(...eaten.map((meal) => `- ${time.format(new Date(meal.eatenAt))} ${meal.type === null ? `${meal.description}:` : `${MEAL_TYPE_NAME[meal.type]}: ${meal.description},`} ${kcal(meal.totals.kcal)}`));
     lines.push(`Total: ${amounts(progress.eaten)}.`);
   }
   if (progress.target === null) lines.push("No tienes una dieta activa con la que compararlo.");
@@ -61,9 +61,13 @@ export function todayMeals({ meals, plans, timezone, now }: TodayMealsDeps): str
     lines.push(`Objetivo de tu dieta: ${amounts(progress.target)}.`);
     if (eaten.length > 0) lines.push(...remainderLines(progress.eaten, progress.target));
   }
-  const pending = meals.latestPending();
-  if (pending !== null) {
-    lines.push(`Tienes una comida pendiente de confirmar: ${pending.description} (${kcal(pending.totals.kcal)}). Dime si la registro.`);
+  const pending = meals.listPending().sort((a, b) => a.eatenAt.localeCompare(b.eatenAt));
+  if (pending.length > 0) {
+    lines.push("Pendiente de confirmar:");
+    lines.push(
+      ...pending.map((meal) => `- ${mealLabel(meal.type, localIsoDate(new Date(meal.eatenAt), timezone), today)}: ${meal.description} (${kcal(meal.totals.kcal)})`),
+    );
+    lines.push(pending.length === 1 ? "Dime si la registro." : "Dime si las registro.");
   }
   return lines.join("\n");
 }

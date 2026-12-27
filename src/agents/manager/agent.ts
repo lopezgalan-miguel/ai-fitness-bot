@@ -41,6 +41,7 @@ import {
   type AgentKnowledge,
   type Section,
 } from "../shared/context.ts";
+import { mealSection } from "../shared/meals-section.ts";
 import { onboardingStatus, type OnboardingStatus } from "../../domain/onboarding.ts";
 import type { Speaker } from "../shared/speakers.ts";
 import { summarizeIfNeeded } from "./summarizer.ts";
@@ -202,17 +203,6 @@ export function injuriesSection(injuries: InjuriesRepo, plans: PlansRepo, exerci
   return { title: "Lesiones", body: lines.join("\n") };
 }
 
-/** The pending meal, computed by code, for the manager to confirm with the user's yes. */
-export function mealSection(meals: MealsRepo): Section {
-  const pending = meals.latestPending();
-  if (pending === null) return { title: "Comidas", body: "Sin comida pendiente de confirmar." };
-  const origin = pending.origin === "photo" ? "estimada a partir de una foto" : "contada por el usuario";
-  return {
-    title: "Comidas",
-    body: `Comida pendiente de confirmar: id ${pending.id}, «${pending.description}», ${Math.round(pending.totals.kcal)} kcal (${origin}).`,
-  };
-}
-
 /** The specialists whose answer reached the manager, by tool. */
 const SPECIALIST_TOOLS: Record<string, Speaker> = {
   ask_dietitian: "dietitian",
@@ -329,7 +319,7 @@ export function createAgent(deps: AgentDeps): Agent {
           onboardingSection(onboarding),
           planSection(plans, { criteria, timezone, now: turnStartedAt }),
           injuriesSection(injuries, plans, exercises),
-          mealSection(meals),
+          mealSection(meals, { timezone, now: turnStartedAt }),
           ...checkinSection({ checkins: deps.checkins, timezone }, turnStartedAt),
           ...(retired.length === 0
             ? []

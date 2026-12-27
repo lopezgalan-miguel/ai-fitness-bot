@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MealsRepo } from "../../src/storage/repos/meals-repo.ts";
 import { describe, expect, it } from "vitest";
 import { openDatabase } from "../../src/storage/db.ts";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +19,7 @@ describe("openDatabase", () => {
     const db = openDatabase(":memory:");
     expect(migrate(db)).toEqual([]);
     const versions = db.prepare("SELECT version FROM schema_migrations").all();
-    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }]);
+    expect(versions).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }, { version: 8 }, { version: 9 }, { version: 10 }, { version: 11 }, { version: 12 }, { version: 13 }, { version: 14 }, { version: 15 }, { version: 16 }, { version: 17 }, { version: 18 }, { version: 19 }, { version: 20 }, { version: 21 }, { version: 22 }]);
   });
 
   it("upgrades a USDA cache from before the translator: its foods keep their English name until translated", () => {
@@ -31,7 +32,7 @@ describe("openDatabase", () => {
     db.prepare(
       "INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(USER_ID, 171477, "Chicken, broiler, breast, raw", 120, 22.5, 0, 2.6, "2026-12-20T22:05:26.092Z");
-    expect(migrate(db)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    expect(migrate(db)).toEqual([8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     const foods = new FoodsRepo(db, USER_ID);
     expect(foods.getByRef("usda:171477")).toMatchObject({ name: "Chicken, broiler, breast, raw", sourceName: "Chicken, broiler, breast, raw" });
     expect(foods.usdaWithoutSpanishName()).toEqual([{ fdcId: 171477, name: "Chicken, broiler, breast, raw" }]);
@@ -47,7 +48,7 @@ describe("openDatabase", () => {
     db.exec(`INSERT INTO food_search_cache VALUES (1, 'usda', 'potato roasted cooked', '["usda:7"]', 'x');
       INSERT INTO food_name_cache (user_id, name_key, refs, saved_at) VALUES (1, 'patata asada', '["usda:7"]', 'x');
       INSERT INTO foods_usda (user_id, fdc_id, name, kcal, protein_g, carbs_g, fat_g, fetched_at) VALUES (1, 7, 'Chicken', 223, 1, 1, 1, 'x');`);
-    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21]);
+    expect(migrate(db)).toEqual([14, 15, 16, 17, 18, 19, 20, 21, 22]);
     const count = (table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n);
     expect([count("food_search_cache"), count("food_name_cache"), count("foods_usda")]).toEqual([0, 0, 1]);
   });
@@ -61,7 +62,7 @@ describe("openDatabase", () => {
     }
     const columns = () => db.prepare("PRAGMA table_info(activity_sessions)").all().map((c) => c.name);
     expect(columns()).not.toContain("routine_day");
-    expect(migrate(db)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    expect(migrate(db)).toEqual([7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
     expect(columns()).toContain("routine_day");
   });
 
@@ -76,7 +77,7 @@ describe("openDatabase", () => {
       (1, '2026-01-04', 'done', '{}', '{"weightKg":80}', 'x'), (1, '2026-01-11', 'done', '{}', '{"energy":3}', 'x'),
       (1, '2026-01-18', 'skipped', '{}', NULL, 'x'), (1, '2026-01-25', 'done', '{}', '{"weightKg":79}', 'x'),
       (1, '2026-01-25', 'answered', '{}', '{"weightKg":78.5}', 'x'), (2, '2026-01-04', 'done', '{}', '{"weightKg":60}', 'x')`);
-    expect(migrate(db)).toEqual([18, 19, 20, 21]);
+    expect(migrate(db)).toEqual([18, 19, 20, 21, 22]);
     expect(db.prepare("SELECT user_id, date, weight_kg FROM body_measurements ORDER BY user_id, date").all().map((r) => ({ ...r }))).toEqual([
       { user_id: 1, date: "2026-01-04", weight_kg: 80 },
       { user_id: 1, date: "2026-01-25", weight_kg: 78.5 },
@@ -98,5 +99,20 @@ describe("openDatabase", () => {
     expect(new MessageRepo(second, USER_ID).getSummary()?.text).toBe("Resumen");
     expect(new SettingsRepo(second, USER_ID).get("disclaimer_shown")).toBe("1");
     second.close();
+  });
+
+  it("keeps the meals logged before the types, without one", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.filter((m) => m.version < 22)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(m.version, "2026-12-20T22:05:26.092Z");
+    }
+    db.exec(`INSERT INTO meals (user_id, eaten_at, description, items, kcal, protein_g, carbs_g, fat_g, origin, confidence, status, created_at, confirmed_at)
+      VALUES (1, '2026-01-15T12:30:00.000Z', 'Arroz', '[]', 400, 30, 40, 10, 'text', 'high', 'confirmed', '2026-01-15T12:31:00.000Z', '2026-01-15T12:32:00.000Z')`);
+    expect(migrate(db)).toEqual([22]);
+    expect(new MealsRepo(db, 1).listConfirmed("2026-01-15", "2026-01-15", "Europe/Madrid")).toMatchObject([
+      { description: "Arroz", type: null, replacesId: null, deleteRequestedAt: null, totals: { kcal: 400 } },
+    ]);
   });
 });

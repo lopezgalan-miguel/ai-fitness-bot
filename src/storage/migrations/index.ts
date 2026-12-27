@@ -20,6 +20,7 @@ import { sql as bodyMeasurements } from "./018-body-measurements.ts";
 import { sql as foodGroups } from "./019-food-groups.ts";
 import { sql as exerciseDetails } from "./020-exercise-details.ts";
 import { sql as exerciseKind } from "./021-exercise-kind.ts";
+import { sql as mealType } from "./022-meal-type.ts";
 
 type Migration = { version: number; sql: string };
 
@@ -49,6 +50,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 19, sql: foodGroups },
   { version: 20, sql: exerciseDetails },
   { version: 21, sql: exerciseKind },
+  { version: 22, sql: mealType },
 ];
 
 /** Applies pending migrations in order, each in its own transaction. Returns the versions applied. */

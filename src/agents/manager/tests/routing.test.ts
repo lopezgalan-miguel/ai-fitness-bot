@@ -333,7 +333,20 @@ describe("routing to the trainer and the physio", () => {
       return original.call(model, options);
     };
     await expect(createAgent({ ...base, dietitian, model }).runTurn("He comido arroz con pollo")).rejects.toThrow();
-    expect(base.meals.latestPending()?.id).toBe(earlier.id);
+    expect(base.meals.listPending()[0]?.id).toBe(earlier.id);
+  });
+
+  it("shows the manager every pending meal and the recent ones, with their type and day", async () => {
+    const values = { items: [], totals: { kcal: 400, proteinG: 30, carbsG: 40, fatG: 10 }, origin: "text" as const, confidence: "high" as const };
+    base.meals.confirm(base.meals.savePending({ ...values, type: "breakfast", description: "Avena", eatenAt: new Date("2026-01-14T08:00:00Z") }).id);
+    base.meals.savePending({ ...values, type: "lunch", description: "Lentejas", eatenAt: new Date("2026-01-14T13:00:00Z") });
+    base.meals.savePending({ ...values, type: "extra", description: "Plátano", eatenAt: clock });
+    const model = scriptedModel([textResult("Hola")]);
+    await createAgent({ ...base, model }).runTurn("Hola");
+    const prompt = systemPromptOf(model, 0);
+    expect(prompt).toContain("Registrada: id 1, Desayuno de ayer, miércoles 14, «Avena», 400 kcal");
+    expect(prompt).toContain("Comida pendiente de confirmar: id 2, Comida de ayer, miércoles 14, «Lentejas»");
+    expect(prompt).toContain("Comida pendiente de confirmar: id 3, Comida extra de hoy, jueves 15, «Plátano»");
   });
 
   it("shows the manager the pending meal with its id, so it can confirm it with the user's yes", async () => {
@@ -350,7 +363,7 @@ describe("routing to the trainer and the physio", () => {
     );
     const model = scriptedModel([textResult("¿La registro?")]);
     await createAgent({ ...base, model }).runTurn("¿Qué te parece?");
-    expect(systemPromptOf(model, 0)).toContain("Comida pendiente de confirmar: id 1, «Arroz con pollo», 541 kcal (estimada a partir de una foto).");
+    expect(systemPromptOf(model, 0)).toContain("Comida pendiente de confirmar: id 1, Comida sin tipo de hoy, jueves 15, «Arroz con pollo», 541 kcal (estimada a partir de una foto).");
   });
 
   it("only confirms injury restrictions in a later turn, after the user saw them", async () => {

@@ -232,6 +232,13 @@ describe("log reminder", () => {
     await tickAt("2026-01-16T20:00:10Z");
     expect(sent).toHaveLength(1);
   });
+
+  it("a meal pending from another day does not hide that today has none", async () => {
+    deps.meals.savePending(meal("2026-01-14T12:30:00Z", 500), clock);
+    add({ type: "log", time: "21:00" });
+    await tickAt("2026-01-15T20:00:10Z");
+    expect(sent).toEqual([expect.stringMatching(/de ayer, miércoles 14: Arroz[\s\S]*Las comidas de hoy/)]);
+  });
 });
 
 describe("weekly check-in", () => {

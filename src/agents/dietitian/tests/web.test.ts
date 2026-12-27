@@ -78,8 +78,8 @@ describe("nutrition values from the web", () => {
     const { deps } = await webFixture();
     const saved = addFood(deps, oatsFromWeb);
     const ref = saved.ok ? saved.food.ref : "";
-    logMeal(deps, { description: "Avena", items: [{ food: ref, grams: 50 }, { food: mixRef, grams: 10 }], origin: "text" });
-    const items = deps.meals.latestPending()?.items ?? [];
+    logMeal(deps, { mealType: "breakfast", description: "Avena", items: [{ food: ref, grams: 50 }, { food: mixRef, grams: 10 }], origin: "text" });
+    const items = deps.meals.listPending()[0]?.items ?? [];
     expect(items.map((item) => [item.estimated, item.sourceUrl])).toEqual([[true, OATS.url], [false, undefined]]);
   });
 });
