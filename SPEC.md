@@ -1,10 +1,10 @@
 # Spec: agente preparador físico en Telegram
 
-Versión del 18 de diciembre de 2026, revisada el 22 de diciembre de 2026 (búsqueda web de la fase 6, entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta, decisiones de la fase 3 y PDF de la fase 4)
+Versión del 18 de diciembre de 2026, revisada el 22 de diciembre de 2026 (búsqueda web de la fase 6, entrevista antes de los planes, otros datos del perfil, memoria, fisioterapeuta, decisiones de la fase 3 y PDF de la fase 4) y el 27 de diciembre de 2026 (un chat para cada especialista)
 
 ## Objetivo y alcance
 
-El bot es un equipo de preparación física para un único usuario, Miguel: un manager que coordina a un dietista, a un entrenador personal y a un fisioterapeuta. Miguel habla con él por Telegram y el proceso corre en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
+El bot es un equipo de preparación física para un único usuario, Miguel: un manager que coordina a una dietista, a un entrenador personal y a un fisioterapeuta. Miguel habla con él por Telegram y el proceso corre en su VPS. Este documento es la especificación para implementarlo con Claude Code, fase a fase.
 
 Qué hace la primera versión:
 
@@ -17,6 +17,7 @@ Qué hace la primera versión:
 - Escribe por iniciativa propia: check-in semanal y recordatorios configurables.
 - Envía por correo los planes, los informes y la evolución, solo cuando el usuario lo pide (añadido el 27 de diciembre de 2026).
 - Entiende notas de voz, que pasa a texto (añadido el 27 de diciembre de 2026).
+- Atiende en tres chats, cada uno con su bot: el principal, el del entrenador y el de la nutricionista (añadido el 27 de diciembre de 2026).
 
 Qué queda fuera de la primera versión:
 
@@ -31,7 +32,7 @@ Estas decisiones no se reabren durante la implementación; cualquier cambio pasa
 
 | Aspecto | Decisión | Motivo |
 | --- | --- | --- |
-| Canal | Telegram, bot propio creado con BotFather, long polling con [grammY](https://github.com/grammyjs/grammy) | Conexión saliente: sin dominio, HTTPS ni puertos abiertos |
+| Canal | Telegram, bots propios creados con BotFather (el principal y, opcionales, los del entrenador y la nutricionista), long polling con [grammY](https://github.com/grammyjs/grammy) | Conexión saliente: sin dominio, HTTPS ni puertos abiertos |
 | Lenguaje | TypeScript en modo estricto sobre Node LTS | Stack habitual de Miguel |
 | LLM | [AI SDK](https://vercel.com/blog/ai-sdk-7), con proveedor y modelo en variables de entorno; proveedor inicial: Claude por API | Agnóstico al LLM; cambiar de modelo no toca código |
 | Persistencia | SQLite en un volumen de Docker | Un solo usuario; la copia de seguridad es un archivo |
@@ -44,7 +45,7 @@ Nota de versiones: a 16 de diciembre de 2026 el AI SDK va por la versión 7 (jun
 
 ## Equipo de agentes
 
-El bot son cuatro agentes: un manager que habla con el usuario y tres especialistas a los que delega. Aparte, un agente pequeño de apoyo, el traductor, al que solo llama el código.
+El bot son cuatro agentes: un manager y tres especialistas a los que delega. El entrenador y la dietista pueden, además, atender su propio chat (ver «Un chat para cada especialista»). Aparte, un agente pequeño de apoyo, el traductor, al que solo llama el código.
 
 | Agente | Responsabilidad | Herramientas propias | Instrucciones |
 | --- | --- | --- | --- |
@@ -56,9 +57,9 @@ El bot son cuatro agentes: un manager que habla con el usuario y tres especialis
 
 Reglas de orquestación:
 
-- El manager lleva la conversación. Los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`, `ask_physio`), con entrada y salida estructuradas, y no conversan entre sí.
-- Hay un solo nivel de delegación: un especialista nunca llama a otro agente.
-- Única excepción, acotada: la revisión de la rutina entre el entrenador y el fisioterapeuta (ver «Revisión de la rutina por el fisioterapeuta»). La coordina el código dentro de `ask_trainer`, no los agentes: ninguno llama al otro ni conversa con él; el código pasa la rutina al fisioterapeuta y sus reparos al entrenador, con entrada y salida estructuradas.
+- Cada chat lo lleva su agente: el principal, el manager; los otros dos, su especialista. En el principal, los especialistas se invocan como herramientas (`ask_dietitian`, `ask_trainer`, `ask_physio`), con entrada y salida estructuradas, y no conversan entre sí.
+- Hay un solo nivel de delegación: un agente al que llaman nunca llama a otro. Un especialista solo llama a alguien cuando atiende su propio chat, y solo al fisioterapeuta.
+- Única excepción, acotada: la revisión de la rutina entre el entrenador y el fisioterapeuta (ver «Revisión de la rutina por el fisioterapeuta»). La coordina el código, dentro de `ask_trainer` o del turno del chat del entrenador, no los agentes: ninguno llama al otro ni conversa con él; el código pasa la rutina al fisioterapeuta y sus reparos al entrenador, con entrada y salida estructuradas.
 - El estado compartido vive en SQLite. Un especialista recibe la petición y lee lo que necesita con sus herramientas; no recibe la conversación entera.
 - Fisioterapeuta y entrenador trabajan juntos a través del estado compartido: las lesiones activas y sus restricciones entran en el contexto del entrenador, y la validación de la rutina rechaza los ejercicios que las incumplen. Si se registra una lesión con una rutina activa, la rutina no se retira: el código calcula qué ejercicios chocan, el manager lo ve en su contexto y ofrece adaptarla.
 - Cuando una decisión cruza dos áreas, el manager consulta a los especialistas implicados y resuelve. Ejemplos: repartir hidratos según los días de entreno o reducir volumen con un déficit alto.
@@ -68,12 +69,25 @@ Reglas de orquestación:
 
 Entradas que no pasan por el manager, para ahorrar una llamada al modelo:
 
-- Una foto va directa al dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
+- Una foto va directa a la dietista. `analyze_meal_photo` la clasifica primero: plato de comida, etiqueta nutricional u otra cosa.
 - Un plato sigue el flujo de comida por foto. Una etiqueta se lee y su alimento se guarda en `foods_own`. Cualquier otra imagen pasa al manager.
 - Una nota de voz se pasa antes a texto con `LLM_TRANSCRIPTION_MODEL` (`src/agents/transcriber/`, sin prompt ni herramientas) y llega al manager como un mensaje del usuario, con la marca «[Nota de voz]». La respuesta empieza por lo que se ha entendido, para que el usuario corrija una cifra mal oída. Hasta 5 minutos; cuenta en el tope diario de llamadas. Sin esa variable, el bot avisa de que no puede escuchar audios.
-- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` al dietista. Ninguno llama al modelo: `/entreno` muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador; `/hoy`, las comidas confirmadas de hoy frente a la dieta activa, la comida pendiente y el entreno del día, con la etiqueta del dietista. El código guarda la respuesta en el historial para que el manager la vea, igual que el intercambio de una foto. Con el perfil incompleto, el formulario sigue teniendo prioridad.
+- Los comandos van directos a su especialista: `/entreno` al entrenador y `/hoy` a la dietista. Ninguno llama al modelo: `/entreno` muestra la sesión que toca hoy según la rutina activa, con la etiqueta del entrenador; `/hoy`, las comidas confirmadas de hoy frente a la dieta activa, la comida pendiente y el entreno del día, con la etiqueta de la dietista. El código guarda la respuesta en el historial para que el manager la vea, igual que el intercambio de una foto. Con el perfil incompleto, el formulario sigue teniendo prioridad.
 - Cada respuesta lleva arriba la etiqueta del agente que la ha preparado (icono y nombre: manager, dietista, entrenador o fisioterapeuta), en Telegram y en cualquier otro canal. El manager da la respuesta de un especialista con su propia voz: las cifras son exactamente las suyas y los avisos, restricciones, reparos y fuentes van siempre; el cálculo y el desglose, si el usuario los pide o los necesita para confirmar algo. El formato y el tono son comunes a todos. Si en un turno responde con éxito exactamente un especialista y el manager no cambia nada por su cuenta, la respuesta lleva la etiqueta del especialista y se escribe en su primera persona («te sugiero», nunca «el entrenador sugiere»). Lleva la del manager si no responde ninguno, si responden varios o si el manager, además, conduce el turno con una herramienta propia que cambia algo con éxito (guardar las fases, proponer o confirmar un objetivo, confirmar unas restricciones, activar un plan…); las que solo leen (`get_profile`, `get_goal_phases`, `get_goals`) no cuentan. Las preguntas sobre lesiones forman parte del alta: mientras la entrevista tenga pendientes, la respuesta que escribe el manager tras consultar al fisioterapeuta lleva la etiqueta del manager, que conduce la entrevista. Así, un mensaje del alta que resume el perfil, traslada lo del fisioterapeuta y adelanta las fases no va firmado por el fisioterapeuta. Una dieta o una rutina genérica pedida durante el alta conserva la etiqueta de su especialista.
 - Red de seguridad del aviso sanitario: si la respuesta de un turno sobre una lesión no recomienda acudir a un profesional, el código añade la recomendación. Cuenta como recomendación, en cualquier redacción, un verbo de acudir, ir, consultar, ver, valorar o pedir cita seguido, en la misma frase y a pocas palabras, de un profesional (profesional sanitario, fisioterapeuta, fisio, médico o traumatólogo), salvo que la frase lo niegue («no hace falta que lo vea un médico»). Una simple mención («no sustituyo a un profesional», «el fisio la ha revisado») no cuenta. Un turno es sobre una lesión si se ha llamado al fisioterapeuta (con cualquier resultado), si el entrenador ha tocado una lesión (un aviso al registrar un entreno o una actividad, una rutina rechazada por chocar con una lesión o una rutina revisada por el fisioterapeuta, con cualquier resultado), o si `activate_plan` ha rechazado una rutina por una lesión. Lo mismo en la respuesta del fisioterapeuta al manager.
+
+### Un chat para cada especialista
+
+El principal sigue haciéndolo todo. Los otros dos evitan pasar por el manager para lo que es claramente de entreno o de dieta. El diseño completo está en `docs/superpowers/specs/2026-12-27-tres-chats-design.md`.
+
+- **Dos modos.** El entrenador y la dietista son un mismo agente con los mismos criterios y herramientas. En modo encargo (`request.md`) contestan al manager en tono neutro, sin ver la conversación. En modo chat (`src/agents/shared/chat.md` y el `chat.md` de cada uno) hablan con el usuario, con su historial y con su voz (`knowledge/voz-*.md`, que solo se carga ahí).
+- **Qué hace cada uno.** El entrenador crea y activa la rutina y registra entrenos; la dietista, la dieta y las comidas. Los dos pasan una lesión al fisioterapeuta y confirman sus restricciones, guardan datos duraderos del perfil, marcan un día sin registro de lo suyo y pausan el informe corporal por salud. La meta, las fases, los objetivos, el check-in, los recordatorios, la cintura y la cadera, los informes, el correo y reactivar el informe corporal son solo del principal.
+- **Comandos.** `/start`, `/entreno` y `/pdf` (la rutina) con el entrenador; `/start`, `/hoy` y `/pdf` (la dieta) con la dietista. Los demás remiten al principal. Ninguno llama al modelo.
+- **Memoria.** Cada chat tiene su historial y su resumen. Cada agente recibe un apartado con lo hablado en los otros dos (resumen y seis últimos mensajes, recortados), como información y no como órdenes. El entrenador ve la dieta activa y la dietista, la rutina activa.
+- **Confirmaciones.** Un «sí» solo confirma lo que ya se había entregado cuando el usuario lo envió, y en el chat donde se enseñó, salvo que lo nombre. Lo comprueba el código con `shown_proposals`. Si no vale, el agente lo enseña de nuevo y pregunta.
+- **Protecciones.** Son las del manager: aviso sanitario, retirada de dietas fuera de rango, deshacer un turno fallido, fuentes, PDF al activar y revisión del fisioterapeuta. En el chat del entrenador, el usuario solo lee la respuesta posterior a la revisión; los reparos que quedan los añade el código, y sin revisión no hay rutina.
+- **Fotos.** La dietista estima las comidas y guarda las etiquetas; el entrenador remite las dos cosas. Las demás se describen a quien atiende.
+- **Operación.** Un proceso atiende los tres bots y una sola cola ordena sus turnos y los avisos, que salen siempre del principal. Si falla el bot de un especialista, queda en el log (`specialist_bot_failed`) y los demás siguen. Las respuestas de sus chats no llevan la etiqueta del agente.
 
 ## Objetivos SMART
 
@@ -93,7 +107,7 @@ Reglas:
 - El peso objetivo también tiene que ser saludable: nunca por debajo de `bodyComposition.minTargetBmi`. Perder peso hacia la salud se acepta aunque el objetivo siga en sobrepeso; ganar peso hasta `overweightBmi` o más solo se acepta con una medición de grasa corporal por debajo del umbral de obesidad, porque el IMC no distingue el músculo de la grasa.
 - Lo relevante se garantiza enlazando cada objetivo a la fase activa.
 - Los objetivos los propone el agente y los confirma el usuario; nunca se fijan solos.
-- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo. Un objetivo de peso está en riesgo si el ritmo que haría falta desde hoy supera el máximo de `criteria.json`, si ha llegado su fecha límite, o si el peso no se ha acercado al objetivo desde el check-in anterior (o desde el peso de partida, si el objetivo es posterior). Un objetivo de mantener el peso está cumplido en su fecha si la diferencia cabe en una semana al ritmo máximo. Por ahora solo se evalúa el de peso: los del dietista y del entrenador están por hacer.
+- En el check-in, el código calcula el avance de cada objetivo y el manager lo resume: cumplido, en curso o en riesgo. Un objetivo de peso está en riesgo si el ritmo que haría falta desde hoy supera el máximo de `criteria.json`, si ha llegado su fecha límite, o si el peso no se ha acercado al objetivo desde el check-in anterior (o desde el peso de partida, si el objetivo es posterior). Un objetivo de mantener el peso está cumplido en su fecha si la diferencia cabe en una semana al ritmo máximo. Por ahora solo se evalúa el de peso: los de la dietista y del entrenador están por hacer.
 - El check-in informa, pero no cambia el estado guardado de un objetivo: el siguiente lo propone el manager y lo confirma el usuario.
 - Un objetivo en riesgo dos semanas seguidas obliga al agente responsable a proponer un ajuste del plan o del propio objetivo.
 
@@ -123,18 +137,20 @@ ai-fitness-bot/
     channels/             channel.ts, telegram.ts
     agents/
       manager/            agent.ts, prompt.md, tools/, tests/
-      dietitian/          agent.ts, prompt.md, tools/, tests/
-      trainer/            agent.ts, prompt.md, tools/, tests/
+      dietitian/          agent.ts, chat.ts, prompt.md, request.md, chat.md, tools/, tests/
+      trainer/            agent.ts, chat.ts, prompt.md, request.md, chat.md, tools/, tests/
       physio/             agent.ts, prompt.md, tools/, tests/
       translator/         agent.ts, prompt.md, tests/ (sin herramientas; lo llama el código)
       transcriber/        agent.ts, tests/ (notas de voz; lo llama el código)
-      shared/             model.ts, context.ts, types.ts
+      shared/             model.ts, context.ts, types.ts, turn.ts, chat.ts, proposals.ts
     foods/                fuentes de alimentos: usda.ts, off.ts, lookup.ts, translation.ts
     email/                envío por correo: service.ts, gmail.ts
     web/                  búsqueda web: search.ts (interfaz), brave.ts
     domain/               nutrition.ts, training.ts
     storage/              db.ts, migrations/, repos/
     scheduler/            scheduler.ts, jobs.ts, describe.ts
+    coach.ts              el chat principal: comandos, formulario, fotos y audios
+    specialist-coach.ts   lo mismo para el chat de un especialista
     run.ts                une el equipo, el canal y el programador, y los cierra en orden
     progress/             progress-source.ts, profile-source.ts
     pdf/                  render.ts, document.ts, config.ts, service.ts, templates/ (dieta, rutina)
@@ -158,7 +174,7 @@ Ciclo de un mensaje:
 1. Telegram entrega la actualización; el canal descarta todo lo que no venga del usuario permitido.
 2. El canal la convierte en `IncomingMessage` (texto, imagen o audio opcionales, fecha); si trae foto o audio, lo descarga en memoria.
 3. Una cola en memoria procesa los mensajes de uno en uno, para no cruzar turnos.
-4. El agente monta el contexto: persona, criterios, perfil, plan activo resumido, resumen e historial reciente.
+4. El agente que atiende ese chat monta el contexto: persona, criterios, perfil, plan activo resumido, resumen e historial reciente, y lo hablado en los otros chats.
 5. El LLM responde o llama herramientas en bucle, con un máximo de pasos por turno.
 6. Se guardan el turno y las llamadas a herramientas; el canal envía la respuesta, troceada si supera los 4096 caracteres de Telegram.
 7. Ante un error, el usuario recibe un aviso breve y el detalle va al log.
@@ -182,8 +198,9 @@ Todo el estado vive en un archivo SQLite, con migraciones SQL numeradas que se a
 | `model_usage` | Llamadas, fallos y tokens por día y agente | De aquí sale el tope diario, que sobrevive a un reinicio |
 | `day_marks` | Fecha, tipo (`no_training`, `meals_closed`) | Lo que el usuario dice de un día sin registro: no entrenó, o no apunta más comidas |
 | `reminders` | Tipo (`workout`, `meal`, `log`, `checkin`, `report`), expresión cron (con `L`, el último día del mes), texto, activo, si llega también en el silencio, y desde cuándo cuenta (`since`: su última ejecución o su último cambio) | El programador los lee en cada pasada |
-| `messages` | Rol, contenido, fecha, tokens usados | Historial de conversación |
-| `conversation_summary` | Resumen rodante del historial antiguo | Una fila, se reescribe |
+| `messages` | Chat (`manager`, `dietitian`, `trainer`), rol, contenido, fecha, tokens usados | Un historial por chat |
+| `conversation_summary` | Resumen rodante del historial antiguo | Una fila por chat, se reescribe |
+| `shown_proposals` | Qué plan, comida, borrado o restricciones se enseñaron, en qué chat y cuándo se entregó el mensaje | Una fila por propuesta: la última vez. De aquí sale si un «sí» la confirma |
 | `settings` | Pares clave-valor: zona horaria, franja de silencio, pausa de recordatorios | — |
 
 Las fechas se guardan en UTC (ISO 8601) y se muestran en Europe/Madrid. El contenido de cada plan se valida con un esquema Zod antes de guardarse. Las fotos de comidas no se guardan: se analizan en memoria y se descartan.
@@ -214,9 +231,10 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `save_plan` | Valida un plan de dieta o de rutina y lo guarda como borrador | Sí |
 | `activate_plan` | Activa un borrador y archiva el plan anterior | Sí, con confirmación |
 | `get_active_plan` | Devuelve el plan activo de un tipo | No |
-| `ask_dietitian`, `ask_trainer`, `ask_physio` | El manager delega una petición en un especialista y recibe su respuesta | Según el especialista |
+| `ask_dietitian`, `ask_trainer`, `ask_physio` | El manager delega una petición en un especialista y recibe su respuesta. En su propio chat, el entrenador y la dietista solo tienen `ask_physio` | Según el especialista |
+| `accept_generic_plan` | En el chat de un especialista, permite guardar en ese turno un plan genérico que el usuario acaba de aceptar | No |
 | `confirm_injury_restrictions` | Confirma las restricciones de una lesión que el usuario vio en un mensaje anterior | Sí, con confirmación |
-| `delete_meal` | El manager descarta una comida pendiente o borra una registrada, tras preguntar al usuario en un mensaje anterior | Sí, con confirmación |
+| `delete_meal` | El manager, o la dietista en su chat, descarta una comida pendiente o borra una registrada, tras preguntar al usuario en un mensaje anterior | Sí, con confirmación |
 | `find_exercise`, `add_exercise` | Busca un ejercicio en el catálogo por nombre o alias, y añade uno nuevo | Sí |
 | `log_workout` | Guarda una sesión con sus series y el día de la rutina, la compara con la anterior de cada ejercicio, sugiere la carga de la siguiente y avisa si un ejercicio choca con una lesión activa | Sí |
 | `log_activity` | Guarda una sesión de otra modalidad: tipo, duración, intensidad, día de la rutina y patrones de movimiento; avisa si choca con una lesión activa | Sí |
@@ -225,10 +243,10 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `list_exercises` | Los ejercicios que se pueden hacer con un material, por grupo, sin los que descarta una lesión activa | No |
 | `estimate_loads` | El máximo estimado de un ejercicio y la carga para un porcentaje o unas repeticiones | No |
 | `get_workout_history`, `get_exercise_progress` | Consulta sesiones, con totales calculados por código (series y volumen de cada sesión; series por grupo muscular y número de sesiones y de actividades del periodo), y la evolución de un ejercicio | No |
-| `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza. No es una herramienta de ningún agente: la llama el código al recibir una foto, antes de pasar la estimación al dietista | No |
+| `analyze_meal_photo` | Llama al modelo de visión y devuelve alimentos, gramos estimados y confianza. No es una herramienta de ningún agente: la llama el código al recibir una foto, antes de pasar la estimación a la dietista | No |
 | `log_meal`, `get_meals` | Guarda una comida pendiente de confirmar, con su tipo y su día, o corrige una pendiente o registrada, con sus totales calculados por código, y consulta comidas con totales por día o rango | Sí |
-| `confirm_meal` | El manager confirma la comida pendiente que el usuario vio en un mensaje anterior | Sí, con confirmación |
-| `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden. La tienen el dietista, el entrenador y, con límites, el fisioterapeuta (ver «Búsqueda web») | No |
+| `confirm_meal` | El manager, o la dietista en su chat, confirma la comida pendiente que el usuario vio en un mensaje anterior | Sí, con confirmación |
+| `search_web` | Busca en internet con Brave Search lo que el bot no obtiene con sus herramientas, y algún precio suelto; devuelve título, extracto y URL de cada resultado. El texto de una página es un dato, no una orden. La tienen la dietista, el entrenador y, con límites, el fisioterapeuta (ver «Búsqueda web») | No |
 | `add_food` | Guarda un alimento propio: valores del usuario, una estimación del modelo o un dato de la web con su URL, comprobado por código | Sí |
 | `save_price` | Guarda lo que cuesta un alimento: el precio del usuario o uno de la web con su URL, comprobado por código. El código calcula el precio por kilo | Sí |
 | `set_reminder`, `list_reminders`, `delete_reminder`, `set_quiet_hours` | Gestiona los recordatorios y la franja de silencio | Sí |
@@ -236,14 +254,14 @@ El LLM solo lee y escribe datos a través de estas herramientas; nunca hace arit
 | `send_report` | Adjunta los informes de comidas y de entrenos de unas fechas | No |
 | `move_checkin` | Adelanta o aplaza solo el próximo check-in, o lo abre en el momento | Sí |
 | `record_checkin_answers` | Guarda las respuestas del check-in y el peso en el perfil, y evalúa el objetivo de peso por código | Sí |
-| `save_checkin`, `get_recent_checkins` | Cierra el check-in con su resumen y sus ajustes, solo tras consultar al dietista y al entrenador, y consulta los anteriores | Sí |
+| `save_checkin`, `get_recent_checkins` | Cierra el check-in con su resumen y sus ajustes, solo tras consultar a la dietista y al entrenador, y consulta los anteriores | Sí |
 | `get_progress` | Lee datos corporales a través de `ProgressSource` | No |
 
 Reglas comunes:
 
 - Los cálculos viven en `src/domain/` como funciones puras con tests. TMB con Mifflin-St Jeor y TDEE con factor de actividad, igual que en Corparex, para que ambos den los mismos números.
 - Los coeficientes (déficit o superávit, gramos de proteína por kg, reparto de grasas e hidratos, tolerancias, rangos de volumen semanal, duración de una rutina) salen de `config/criteria.json`, nunca del código ni del modelo.
-- Cada criterio de objetivos y de nutrición es un rango saludable: mínimo, valor por defecto y máximo. El dietista elige los valores de cada usuario dentro del rango, según el ritmo que pide su objetivo, si ha seguido dietas antes y lo que favorezca la adherencia, y explica por qué; sin motivo, usa el valor por defecto. El código calcula con esos valores y rechaza cualquiera fuera de rango, sin excepciones, ni con la confirmación del usuario. Además, un déficit nunca quita al gasto diario más kcal que `maxDailyDeficitKcal` ni deja las calorías por debajo de `minDailyKcal` (el mínimo para adultos, por sexo), sea cual sea su %: si se pasa, el código dice el % más profundo que admite ese gasto. La proteína se calcula sobre un peso de referencia: el real, salvo con obesidad, en que se usa el peso que daría `bodyComposition.obesityBmi`. Si el usuario trae su propia medición de grasa corporal (`bodyFatPct`, opcional), decide ella si hay obesidad, con los umbrales por sexo de `obesityBodyFatPct`, porque el IMC no distingue el músculo de la grasa. El bot es solo para adultos: el perfil rechaza una fecha de nacimiento de menor de 18 años y el cálculo no hace dietas para menores.
+- Cada criterio de objetivos y de nutrición es un rango saludable: mínimo, valor por defecto y máximo. La dietista elige los valores de cada usuario dentro del rango, según el ritmo que pide su objetivo, si ha seguido dietas antes y lo que favorezca la adherencia, y explica por qué; sin motivo, usa el valor por defecto. El código calcula con esos valores y rechaza cualquiera fuera de rango, sin excepciones, ni con la confirmación del usuario. Además, un déficit nunca quita al gasto diario más kcal que `maxDailyDeficitKcal` ni deja las calorías por debajo de `minDailyKcal` (el mínimo para adultos, por sexo), sea cual sea su %: si se pasa, el código dice el % más profundo que admite ese gasto. La proteína se calcula sobre un peso de referencia: el real, salvo con obesidad, en que se usa el peso que daría `bodyComposition.obesityBmi`. Si el usuario trae su propia medición de grasa corporal (`bodyFatPct`, opcional), decide ella si hay obesidad, con los umbrales por sexo de `obesityBodyFatPct`, porque el IMC no distingue el músculo de la grasa. El bot es solo para adultos: el perfil rechaza una fecha de nacimiento de menor de 18 años y el cálculo no hace dietas para menores.
 - Cada dieta guarda los valores con que se hizo y su motivo. Al empezar cada turno, el código retira la dieta activa y los borradores con algún valor fuera de los rangos vigentes, o sin valores que comprobar, y el manager avisa al usuario en ese mensaje.
 - `save_plan` recalcula los totales del plan y lo rechaza si se desvía del objetivo más que la tolerancia; devuelve la desviación para que el modelo corrija.
 - `activate_plan` solo se ejecuta si el usuario ha confirmado de forma explícita en su último mensaje. Una rutina se vuelve a comprobar contra las lesiones activas al activarla: si choca con una registrada después del borrador, se rechaza con el detalle.
@@ -273,20 +291,20 @@ Reglas:
 - Todo alimento resuelto por API se guarda en la caché; cuando se repite, no se vuelve a consultar. La caché también recuerda el nombre en español con el que se buscó, para que una traducción distinta al inglés no provoque otra consulta. Solo los alimentos genéricos se recuerdan por nombre: un código de barras identifica el producto de una marca.
 - Cada fuente tiene su propia tabla. Los datos de Open Food Facts no se mezclan con los de otras fuentes.
 - USDA devuelve alimentos que coinciden con cualquier palabra de la búsqueda, también solo con la forma de cocinado («patata asada» traía pollo asado). El código descarta los que no coinciden con ninguna palabra del nombre del alimento, ordena primero los que coinciden con más y, si no queda ninguno, repite la búsqueda sin la forma de cocinado, solo con crudo o cocinado (`src/foods/relevance.ts`).
-- USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta. El nombre que se muestra (plan, respuestas, PDF, lista de la compra y coste) se traduce al español con el agente traductor y se guarda en la caché; el inglés se conserva para buscar y para citar la fuente. Se traducen, en una sola llamada, los candidatos de cada búsqueda antes de devolverlos al dietista, y al arrancar, en segundo plano y por lotes, los alimentos de la caché que aún no tienen nombre en español. Si la traducción falla, se usa el nombre en inglés, se registra `food_translation_failed` y se reintenta la próxima vez. Open Food Facts (`product_name_es`) y los alimentos propios ya vienen en español y no se traducen.
+- USDA está en inglés: el modelo traduce el nombre para buscar y distingue crudo de cocinado. Si hay varios candidatos, el agente pregunta. El nombre que se muestra (plan, respuestas, PDF, lista de la compra y coste) se traduce al español con el agente traductor y se guarda en la caché; el inglés se conserva para buscar y para citar la fuente. Se traducen, en una sola llamada, los candidatos de cada búsqueda antes de devolverlos a la dietista, y al arrancar, en segundo plano y por lotes, los alimentos de la caché que aún no tienen nombre en español. Si la traducción falla, se usa el nombre en inglés, se registra `food_translation_failed` y se reintenta la próxima vez. Open Food Facts (`product_name_es`) y los alimentos propios ya vienen en español y no se traducen.
 - Alimentos que se cuentan por piezas (un huevo, una pieza de fruta): el peso de una pieza (`unitWeightG`) sale de la lista del autor, del usuario (`add_food`) o, para USDA, de sus porciones: la pieza mediana, o la grande o la pequeña si no hay mediana; nunca una taza, una onza o una ración. Las porciones de un alimento de USDA se leen una sola vez, al devolverlo como candidato o, para la caché anterior, al arrancar en segundo plano; si fallan, se registra `food_units_failed` y se reintenta la próxima vez. El menú y la lista de la compra del PDF muestran las unidades junto a los gramos: en el menú, las piezas redondeadas («110 g (2 ud.)»); en la lista, las de la semana redondeadas hacia arriba, porque se compran enteras. Los gramos siguen siendo la cantidad del plan.
 - La lista inicial vive en `config/foods.seed.json`, con plantilla `.example` en el repositorio. Puede generarse con `npm run foods:seed` desde `config/foods.seed.sources.json`, también fuera de git: el nombre en español y el identificador de USDA de cada alimento se fijan a mano una vez; los valores por 100 g, el peso de una pieza y el rendimiento de los cocinados salen de USDA y del código, y cada alimento guarda el de USDA del que salen sus valores para citarlo.
 - Miguel puede corregir o añadir un alimento hablando con el bot; su valor pasa a alimentos propios y tiene prioridad.
 - Cada comida guarda de qué fuente salió cada valor.
-- Cada alimento tiene un grupo de una lista cerrada (`foodGroup`, en `src/domain/food-groups.ts`: ave, carne roja, pescado blanco, pescado azul, cereal integral, cereal refinado, tubérculo…) y una familia (`foodFamily`: pasta, arroz). Dice qué es el alimento y distingue los hidratos complejos, los refinados y los simples; el grupo de intercambio dice por cuál se puede cambiar. En la lista inicial los da la lista; los demás los clasifica el dietista con `classify_foods` antes de usarlos en una dieta, una sola vez.
+- Cada alimento tiene un grupo de una lista cerrada (`foodGroup`, en `src/domain/food-groups.ts`: ave, carne roja, pescado blanco, pescado azul, cereal integral, cereal refinado, tubérculo…) y una familia (`foodFamily`: pasta, arroz). Dice qué es el alimento y distingue los hidratos complejos, los refinados y los simples; el grupo de intercambio dice por cuál se puede cambiar. En la lista inicial los da la lista; los demás los clasifica la dietista con `classify_foods` antes de usarlos en una dieta, una sola vez.
 - La clave va en `USDA_API_KEY` y el identificador en `OFF_USER_AGENT`, ambos en `.env`. El `README.md` cita las dos fuentes.
 
 ### Presupuesto y lista de la compra
 
-El dietista ajusta la dieta al presupuesto semanal del usuario y entrega con ella la lista de la compra. Ambos salen de código, no del modelo.
+La dietista ajusta la dieta al presupuesto semanal del usuario y entrega con ella la lista de la compra. Ambos salen de código, no del modelo.
 
 - `estimate_plan_cost` suma el coste semanal del plan con el precio por kilo de `foods_own`. Un alimento sin precio cuenta como desconocido y el bot lo avisa.
-- Si el coste supera el presupuesto, `save_plan` lo devuelve como desviación y el dietista sustituye alimentos hasta entrar.
+- Si el coste supera el presupuesto, `save_plan` lo devuelve como desviación y la dietista sustituye alimentos hasta entrar.
 - `build_shopping_list` suma los gramos de cada alimento en la semana, convierte peso cocinado a crudo cuando aplica y agrupa por sección de tienda.
 - Los precios los mantiene Miguel en su lista de alimentos; Open Prices cubre los que falten. El coste se presenta siempre como aproximado.
 
@@ -297,7 +315,7 @@ El precio de un alimento se busca en este orden:
 3. Caché local de precios ya consultados.
 4. [Open Prices](https://openfoodfacts.github.io/open-prices/), a través de la interfaz `PriceSource`.
 5. Precio estimado de la web, con su URL (`food_prices`).
-6. Si no hay precio, el dietista busca un alimento del mismo grupo de intercambio que sí lo tenga y lo propone como alternativa; por ejemplo, pavo por pollo.
+6. Si no hay precio, la dietista busca un alimento del mismo grupo de intercambio que sí lo tenga y lo propone como alternativa; por ejemplo, pavo por pollo.
 
 Reglas de las alternativas:
 
@@ -307,7 +325,7 @@ Reglas de las alternativas:
 - Las alternativas respetan las exclusiones y preferencias del perfil.
 - El mismo mecanismo sirve para entrar en presupuesto: cambiar un alimento por otro más barato de su grupo.
 - Los precios de la lista inicial toman Mercadona como única referencia. El bot no compara supermercados.
-- `PriceSource` admite más implementaciones sin tocar al dietista; Open Prices es la primera.
+- `PriceSource` admite más implementaciones sin tocar a la dietista; Open Prices es la primera.
 - Los precios de Open Prices llevan licencia ODbL, van en tabla propia y el `README.md` cita la fuente.
 
 ### Búsqueda web
@@ -315,7 +333,7 @@ Reglas de las alternativas:
 `search_web` busca con [Brave Search](https://brave.com/search/api/) detrás de la interfaz `WebSearchSource`, solo para lo que un especialista no obtiene con sus herramientas y algún precio suelto. El manager no la tiene: delega.
 
 - Sin `BRAVE_SEARCH_API_KEY`, ningún agente tiene la herramienta y no sale ninguna petición.
-- Límite por encargo, contando las búsquedas que fallan: tres el dietista, tres el entrenador y una el fisioterapeuta. Cada búsqueda devuelve hasta cinco resultados; el bot lee los extractos y no abre las páginas.
+- Límite por encargo, contando las búsquedas que fallan: tres la dietista, tres el entrenador y una el fisioterapeuta. Cada búsqueda devuelve hasta cinco resultados; el bot lee los extractos y no abre las páginas.
 - El fisioterapeuta es un caso excepcional: el código solo le deja buscar con una lesión activa que tenga un diagnóstico escrito dado por el usuario, y con un término de ese diagnóstico en la consulta, nunca a partir de síntomas; no puede buscar al revisar una rutina.
 - Un valor nutricional o un precio de la web se guarda como estimado y con su URL, solo si la URL es un resultado de ese encargo y todas las cifras aparecen en su título o su extracto. El código convierte a 100 g o a precio por kilo. Los valores por mililitros no se admiten. El precio y su cantidad tienen que ir juntos: un precio por kilo no vale para el envase, ni al revés. Si falta alguna cifra, se le pide el dato al usuario. Tras una búsqueda, un dato solo se guarda como del usuario si sus cifras están en la petición.
 - Un dato de la web sustituye a una estimación del modelo, nunca a un valor del autor o del usuario. Si el usuario lo corrige, pasa a ser suyo, pierde la URL y ninguna búsqueda posterior lo cambia.
@@ -330,7 +348,7 @@ El PDF es un servicio común del código en `src/pdf/`, sin modelo: recibe un pl
 - Un modelo de documento puro (`src/pdf/templates/`) convierte el plan guardado en secciones, tablas y textos. Todas las cifras salen del código existente: los totales de cada alimento y de cada día (`dailyTotals`), la lista de la compra (`buildShoppingList`), el coste (`estimateCost`) y las series semanales que `save_plan` guardó con la rutina.
 - `renderPdf(template, data)` lo maqueta con `@react-pdf/renderer`, la misma librería que Corparex, con dos plantillas:
   - Dieta, con cada parte en su página: el objetivo diario y las notas; el menú semanal, en una cuadrícula apaisada de comidas y días, solo con alimentos y cantidades; la preparación; los macronutrientes, con el reparto de la energía de cada día (4, 4 y 9 kcal por gramo) y los totales frente al objetivo; el detalle por día, con las kcal y los macros de cada alimento; y la lista de la compra con su coste, agrupada por sección de la tienda, con los gramos de la semana de cada alimento (comprados en crudo cuando corresponde), una casilla vacía junto a cada producto, el coste aproximado frente al presupuesto y los alimentos sin precio. Si no se puede calcular, la sección lo dice en vez de desaparecer.
-  - Preparación: sale del campo opcional `preparation` de cada comida del plan, que escribe el dietista (300 caracteres como máximo). El código rechaza el que lleve gramos o kcal, porque ajusta las cantidades después, y el que nombre un alimento excluido. Junta los días que repiten una comida y pone el peso en crudo de lo que se pesa cocinado. Una dieta guardada sin preparación lo dice. No es un recetario: los menús por platos y las recetas del usuario siguen aplazados.
+  - Preparación: sale del campo opcional `preparation` de cada comida del plan, que escribe la dietista (300 caracteres como máximo). El código rechaza el que lleve gramos o kcal, porque ajusta las cantidades después, y el que nombre un alimento excluido. Junta los días que repiten una comida y pone el peso en crudo de lo que se pesa cocinado. Una dieta guardada sin preparación lo dice. No es un recetario: los menús por platos y las recetas del usuario siguen aplazados.
   - Rutina: un resumen con la semana (día, sesión, contenido, músculos y duración aproximada), las notas y cómo se leen el RIR y los métodos; una página por día, con su día de la semana o su lugar en la rotación, y una ficha por ejercicio con series × repeticiones, RIR, descanso, tempo, carga, notas y material, o por actividad con duración e intensidad; y la progresión con las series semanales por grupo muscular. Los ejercicios y actividades con `caution` van con «*» y «Cuidado: …»; con lesiones activas o reparos, el PDF recomienda consultar a un profesional sanitario.
   - Cada día y cada ejercicio llevan un dibujo del cuerpo con los grupos musculares que trabajan, según el catálogo (`src/pdf/body-map.ts`). Es un dibujo propio, no fotos: sirve para cualquier ejercicio y no depende de licencias. Un ejercicio que no está en el catálogo va sin dibujo.
 - Cada PDF lleva la versión del plan y la fecha de generación en Europe/Madrid, en la cabecera y al pie de cada página, junto a un resumen del aviso de salud del `README.md`.
@@ -379,10 +397,10 @@ Todos los flujos son conversación libre; los comandos son atajos, no la única 
 
 ### Dieta
 
-1. El manager delega en el dietista con `ask_dietitian`.
+1. El manager delega en la dietista con `ask_dietitian`.
 2. `calculate_requirements` devuelve el objetivo calórico y de macros para la fase activa.
-3. El dietista lee el catálogo completo con `list_foods` (cada alimento por grupo, con sus valores, su tipo de hidratos y su precio) y propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
-4. `save_plan` valida el esquema y ajusta los gramos por código hacia las calorías y los macros (`src/domain/diet-fit.ts`): cada ración entre el 60 % y el 160 % de la propuesta y dentro de lo que se come de una vez (`src/domain/portions.ts`), sin tocar verduras, fruta, huevos ni dulces. Después comprueba los totales diarios, las frecuencias semanales y el coste. Si algo no cumple, devuelve todo lo que falla a la vez; el dietista corrige y reintenta.
+3. La dietista lee el catálogo completo con `list_foods` (cada alimento por grupo, con sus valores, su tipo de hidratos y su precio) y propone número de comidas, reparto y un menú semanal con cantidades en gramos, dentro del presupuesto.
+4. `save_plan` valida el esquema y ajusta los gramos por código hacia las calorías y los macros (`src/domain/diet-fit.ts`): cada ración entre el 60 % y el 160 % de la propuesta y dentro de lo que se come de una vez (`src/domain/portions.ts`), sin tocar verduras, fruta, huevos ni dulces. Después comprueba los totales diarios, las frecuencias semanales y el coste. Si algo no cumple, devuelve todo lo que falla a la vez; la dietista corrige y reintenta.
    - Frecuencias (`src/domain/food-rules.ts`): mínimos de verdura, fruta, legumbres, pescado y frutos secos; máximos de ave, carne roja y procesada, pescado blanco y azul, huevos, lácteos y dulces; variedad de cereales, legumbres y queso; tamaño máximo de cada ración; tope diario de pan, claras y bebida de soja; y parte de los hidratos que puede ser refinada. Las cifras y sus fuentes están en `knowledge/criterios-nutricion.md`. Un alimento que el perfil excluye, por su nombre o por su grupo («carne», «lactosa», vegetariano), no aparece en `list_foods` y `save_plan` lo rechaza; tampoco se exige el mínimo de su grupo.
    - La proteína en polvo solo se acepta si las preferencias o los otros datos del perfil la piden, y una toma al día como mucho.
 5. El usuario pide cambios o confirma; al confirmar, `activate_plan`.
@@ -462,14 +480,14 @@ El entrenador diseña la rutina teniendo ya en cuenta cada lesión activa (zona,
 2. `log_meal` sin `mealId` apunta una comida nueva. Con `mealId` corrige esa, y el código rechaza la llamada si no coinciden el tipo y el día, salvo que el usuario haya pedido cambiarlos (`changeSlot`). Así, un desayuno de hoy no ocupa el sitio de una comida pendiente de ayer.
 3. Corregir una comida registrada crea una copia pendiente. La original cuenta hasta que el usuario confirma la copia, que entonces la sustituye.
 4. `delete_meal` descarta una pendiente en el momento. Una registrada solo se borra si se preguntó al usuario en un mensaje anterior, de menos de 24 horas.
-5. El manager y el dietista ven todas las comidas pendientes y las registradas de los tres últimos días, con su id, su tipo y su día. El código escribe el día en palabras («Desayuno de hoy, sábado 26»).
+5. El manager y la dietista ven todas las comidas pendientes y las registradas de los tres últimos días, con su id, su tipo y su día. El código escribe el día en palabras («Desayuno de hoy, sábado 26»).
 
 ### Comida por foto
 
 1. El usuario envía una foto, con pie opcional. La foto se procesa en memoria y no se guarda nunca.
 2. `analyze_meal_photo` identifica los alimentos y estima los gramos; `lookup_food` aporta las kcal y los macros de cada uno.
-3. El dietista guarda la comida con `log_meal` como pendiente, con sus totales calculados por código, y muestra la estimación con el acumulado del día si se confirma. Pide confirmación o corrección, por ejemplo «eran 150 g de arroz».
-4. Una corrección llega al manager, que la pasa al dietista con el id de la comida: `log_meal` corrige la pendiente y conserva su hora.
+3. La dietista guarda la comida con `log_meal` como pendiente, con sus totales calculados por código, y muestra la estimación con el acumulado del día si se confirma. Pide confirmación o corrección, por ejemplo «eran 150 g de arroz».
+4. Una corrección llega al manager, que la pasa a la dietista con el id de la comida: `log_meal` corrige la pendiente y conserva su hora.
 5. Al confirmar, en un mensaje posterior, el manager llama a `confirm_meal`; la respuesta incluye el acumulado del día frente al objetivo. Hasta entonces la comida no cuenta en los totales.
 
 Prueba comparativa de los modelos de visión (22 de diciembre de 2026). Por decisión de Miguel se hizo con 15 platos de [Nutrition5k](https://github.com/google-research-datasets/Nutrition5k) (Google Research, CC BY 4.0), con cada ingrediente pesado, y no con platos suyos: son platos de cafetería vistos desde arriba, así que con fotos de móvil el error puede ser otro.
@@ -481,7 +499,7 @@ Prueba comparativa de los modelos de visión (22 de diciembre de 2026). Por deci
 
 Las kcal de la tabla emparejan a mano cada alimento con el equivalente de la lista propia, porque la búsqueda en USDA fallaba entonces con los alimentos asados (corregido después, ver «Composición de alimentos»). Resultado: Sonnet 5.5 para las fotos. Si `LLM_MODEL` es ese modelo, `LLM_VISION_MODEL` puede quedarse vacío; con otro, se fija a `anthropic:claude-sonnet-5-5`.
 
-Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el manager la pasa al dietista con `ask_dietitian`. La estimación por foto es aproximada: se guarda siempre con su confianza y su origen. Si un turno falla, la comida que dejó pendiente se descarta.
+Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el manager la pasa a la dietista con `ask_dietitian`. La estimación por foto es aproximada: se guarda siempre con su confianza y su origen. Si un turno falla, la comida que dejó pendiente se descarta.
 
 ### Check-in semanal
 
@@ -489,8 +507,8 @@ Una comida descrita por texto sigue el mismo flujo sin el paso de visión: el ma
    - El usuario puede avisar hablando de que ese día no le viene bien: `move_checkin` abre el check-in en el momento o lo mueve a otro día y hora, antes del siguiente. Sustituye solo al de esa semana; los demás no cambian.
 2. El código envía en un solo mensaje el resumen de los siete días completos anteriores (entrenos hechos frente a los previstos y media de las comidas registradas) y las preguntas: peso, adherencia, energía, hambre y sueño, del 1 al 5, y molestias.
 3. Con la respuesta, `record_checkin_answers` guarda el peso en el perfil y evalúa el objetivo. Las respuestas de varios mensajes se suman. Un check-in sin respuesta caduca a los tres días; uno cerrado sin peso lo admite durante ese plazo.
-4. En el mismo turno, el manager consulta al dietista y al entrenador, y al fisioterapeuta si hay molestias. El código adjunta los datos del check-in a las peticiones al dietista y al entrenador, para que ninguna cifra se pierda por el camino. Resume la semana y propone ajustes coordinados, o ninguno.
-5. `save_checkin` cierra el flujo. El código lo rechaza si falta la respuesta del dietista o del entrenador, o si el objetivo lleva dos semanas seguidas en riesgo y no se propone ningún ajuste.
+4. En el mismo turno, el manager consulta a la dietista y al entrenador, y al fisioterapeuta si hay molestias. El código adjunta los datos del check-in a las peticiones a la dietista y al entrenador, para que ninguna cifra se pierda por el camino. Resume la semana y propone ajustes coordinados, o ninguno.
+5. `save_checkin` cierra el flujo. El código lo rechaza si falta la respuesta de la dietista o del entrenador, o si el objetivo lleva dos semanas seguidas en riesgo y no se propone ningún ajuste.
 6. Cualquier cambio de plan pasa por borrador y confirmación.
 7. Si el turno que lo cierra falla, el check-in vuelve a quedar abierto con sus respuestas. Si sigue a medias cuando toca el siguiente, el bot pide terminarlo en lugar de empezar otro.
 
@@ -513,7 +531,8 @@ El comportamiento del agente se define en archivos de texto que Miguel edita sin
 | --- | --- | --- |
 | `knowledge/persona.md` | Rol, tono directo, español, respuestas cortas para móvil, formato compatible con Telegram | Claude Code propone, Miguel revisa |
 | `knowledge/manager.md` | La voz del manager, que es quien habla con el usuario: personalidad, forma de hablar y cómo acompaña. No cambia las reglas de `persona.md` ni los números | Claude Code propone, Miguel revisa |
-| `knowledge/criterios-nutricion.md` | Criterios profesionales del dietista, con sus fuentes | Claude Code, a partir de guías reconocidas; el dietista los adapta a cada persona |
+| `knowledge/voz-entrenador.md`, `knowledge/voz-nutricionista.md` | La voz de cada especialista en su propio chat. No cambia las reglas de `persona.md` ni los números | Claude Code propone, Miguel revisa |
+| `knowledge/criterios-nutricion.md` | Criterios profesionales de la dietista, con sus fuentes | Claude Code, a partir de guías reconocidas; la dietista los adapta a cada persona |
 | `knowledge/entrenador.md` | Papel del entrenador | Claude Code propone, Miguel revisa |
 | `knowledge/criterios-entrenamiento.md` | Criterios profesionales del entrenador, con sus fuentes | Claude Code, a partir de guías reconocidas; el entrenador los adapta a cada persona |
 | `knowledge/fisioterapeuta.md` | Papel del fisioterapeuta y aviso sanitario | Claude Code propone, Miguel revisa |
@@ -564,7 +583,7 @@ Corparex es una calculadora sin publicar y no guarda datos: en lugar de conectar
 - `src/domain/body.ts` calcula IMC, gasto en reposo y diario (con `corparex-formulas`), grasa estimada (fórmula de Palafolls, con IMC y cintura), masa magra e índices de cintura. Una medición de grasa del usuario de los últimos 60 días tiene prioridad sobre la estimación. La estimación se presenta como tal y no se califica: sale alta en casi cualquier persona con peso normal.
 - La masa magra es el peso menos la grasa, para que sumen 100 %. El rango saludable de grasa depende del sexo y la edad (Gallagher et al., 2000), y el índice cintura-altura usa los tramos de NICE.
 - El informe llega al guardar medidas, al pedirlo y con `/cuerpo`, sin modelo. La cintura y la cadera cuentan durante 14 días. Con embarazo o señales de un trastorno alimentario, el manager lo pone en pausa y el código no guarda medidas ni envía el informe, tampoco con `/cuerpo`. No se registra en `documents`: se regenera desde los datos.
-- El dietista recibe la evolución en su contexto, calculada por código.
+- La dietista recibe la evolución en su contexto, calculada por código.
 
 ## Correo
 
@@ -629,6 +648,7 @@ El agente corre en el VPS como un único servicio de Docker Compose, sin puertos
 | Variable | Uso |
 | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | Token que entrega BotFather |
+| `TELEGRAM_BOT_TOKEN_TRAINER`, `TELEGRAM_BOT_TOKEN_DIETITIAN` | Tokens de los bots del entrenador y de la nutricionista; opcionales: sin ellos, todo se atiende en el principal. No pueden repetirse |
 | `TELEGRAM_ALLOWED_USER_ID` | ID numérico de Telegram de Miguel |
 | `LLM_MODEL` | Proveedor y modelo de texto; valor inicial: Claude Sonnet 5.5 (claude-sonnet-5-5) |
 | `LLM_MODEL_MANAGER`, `LLM_MODEL_DIETITIAN`, `LLM_MODEL_TRAINER`, `LLM_MODEL_PHYSIO`, `LLM_MODEL_TRANSLATOR` | Modelo de cada agente, opcional; si falta, se usa `LLM_MODEL`. Para el traductor se recomienda `anthropic:claude-haiku-5-5` |
@@ -657,7 +677,7 @@ La actualización es automática: un temporizador del VPS (`deploy/`) despliega 
 
 ## Fases de implementación
 
-La implementación va en nueve fases, de la 0 a la 8, y deja la 9 para más adelante; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
+La implementación va en fases, de la 0 a la 11; ninguna empieza hasta que la anterior cumple su criterio de aceptación.
 
 | Fase | Entrega | Criterio de aceptación |
 | --- | --- | --- |
@@ -671,6 +691,8 @@ La implementación va en nueve fases, de la 0 a la 8, y deja la 9 para más adel
 | 7. Proactividad | Programador, recordatorios, franja de silencio y check-in semanal coordinado por el manager | Un recordatorio llega a su hora en Europe/Madrid y sobrevive a un reinicio; el check-in consulta a los especialistas y queda guardado |
 | 8. Operación | Copias, `/exportar`, límites de gasto y logs | Restaurar una copia en una instalación limpia funciona; el tope diario corta las llamadas |
 | 9. Informe corporal | Medidas, `BodyProgressSource`, informe en PDF con el diseño de Corparex y `/cuerpo` | Al dar las medidas llega el PDF; con la segunda fecha, muestra la evolución |
+| 10. Un chat para cada especialista | Bots del entrenador y de la nutricionista, con su voz, historial por chat y memoria compartida | Sin los tokens nuevos nada cambia; en el chat del entrenador se registra un entreno y se activa una rutina sin llamar al manager, y lo equivalente con la dieta y las comidas; lo contado en un chat llega a los otros; las protecciones valen en los tres |
+| 11. Consultas entre especialistas | Una consulta de solo lectura por mensaje entre el entrenador y la dietista | «Mañana hago pierna, ¿qué ceno?» se responde en el chat del entrenador con datos de la dietista; no hay una segunda consulta, el consultado no escribe y su fallo no tumba la respuesta |
 
 Reglas de trabajo para Claude Code:
 
