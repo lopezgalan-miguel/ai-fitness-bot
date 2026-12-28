@@ -58,7 +58,12 @@ describe("one conversation per chat", () => {
     db.prepare("INSERT INTO messages (user_id, role, content, created_at) VALUES (?, 'user', ?, ?)").run(USER_ID, JSON.stringify({ role: "user", content: "hola" }), at);
     db.prepare("INSERT INTO conversation_summary (user_id, text, covers_up_to_id, updated_at) VALUES (?, 'lo de antes', 0, ?)").run(USER_ID, at);
     db.prepare("INSERT INTO plans (user_id, type, version, status, content, reason, created_at) VALUES (?, 'diet', 1, 'draft', '{}', 'x', ?)").run(USER_ID, at);
-    expect(migrate(db)).toEqual([24]);
+    db.prepare(
+      `INSERT INTO goals (user_id, agent, phase_index, metric, start_value, target_value, unit, deadline, status, proposed_at)
+       VALUES (?, 'manager', 0, 'weight', 80, 76, 'kg', '2027-02-26', 'proposed', ?)`,
+    ).run(USER_ID, at);
+    expect(migrate(db)).toEqual([24, 25]);
+    expect(new ProposalsRepo(db, USER_ID).shown("goal", 1)).toEqual({ changedAt: at, chat: "manager", shownAt: at });
     expect(new MessageRepo(db, USER_ID).unsummarized()).toHaveLength(1);
     expect(new MessageRepo(db, USER_ID).getSummary()?.text).toBe("lo de antes");
     expect(new MessageRepo(db, USER_ID, "trainer").getSummary()).toBeNull();

@@ -344,7 +344,9 @@ export function createCoach(opts: {
       chat: "trainer",
       messages: histories.trainer,
       agent: createTrainerChat({
-        ...trainerDeps, ...chatDeps, chat: "trainer", knowledge: loadTrainerKnowledge(knowledgeDir, "chat"),
+        ...trainerDeps, ...chatDeps, chat: "trainer",
+        dietitian: createDietitian({ ...dietitianDeps, readOnly: true, knowledge: loadDietitianKnowledge(knowledgeDir, "consult") }),
+        knowledge: loadTrainerKnowledge(knowledgeDir, "chat"),
         messages: histories.trainer, otherChats: otherChats("trainer"),
       }),
     }),
@@ -353,7 +355,9 @@ export function createCoach(opts: {
       chat: "dietitian",
       messages: histories.dietitian,
       agent: createDietitianChat({
-        ...dietitianDeps, ...chatDeps, chat: "dietitian", knowledge: loadDietitianKnowledge(knowledgeDir, "chat"),
+        ...dietitianDeps, ...chatDeps, chat: "dietitian",
+        trainer: createTrainer({ ...trainerDeps, readOnly: true, knowledge: loadTrainerKnowledge(knowledgeDir, "consult") }),
+        knowledge: loadDietitianKnowledge(knowledgeDir, "chat"),
         messages: histories.dietitian, otherChats: otherChats("dietitian"),
       }),
     }),

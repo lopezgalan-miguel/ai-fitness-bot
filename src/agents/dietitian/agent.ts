@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { isStepCount, ToolLoopAgent, type LanguageModel } from "ai";
 import { activeRoutineSection } from "../shared/active-plans.ts";
+import { onlyTools } from "../shared/consult.ts";
 import { systemMessages } from "../shared/model.ts";
 import type { GoalPhases } from "../../domain/goal-phases.ts";
 import { localIsoDate } from "../../domain/dates.ts";
@@ -8,20 +9,20 @@ import { weeklyPace, type Goal } from "../../domain/goals.ts";
 import type { Profile } from "../../domain/profile.ts";
 import type { PlansRepo } from "../../storage/repos/plans-repo.ts";
 import { evolutionLines, fullHistory } from "../../progress/evolution.ts";
-import { buildInstructions, loadAgentKnowledge, profileSection, type AgentKnowledge, type Section } from "../shared/context.ts";
+import { buildInstructions, loadAgentKnowledge, MODE_PROMPTS, profileSection, type AgentKnowledge, type Section, type SpecialistMode } from "../shared/context.ts";
 import { mealSection } from "../shared/meals-section.ts";
 import { createWebSession, SPECIALIST_WEB_SEARCHES, withSources, type WebSources } from "../shared/web-search.ts";
 import { createDietitianTools, type DietitianToolDeps, type StoredDietPlan } from "./tools/index.ts";
 
 /** Shared persona, the author's role file and criteria, and the dietitian's own prompt.md. */
-export function loadDietitianKnowledge(knowledgeDir: string, mode: "request" | "chat" = "request"): AgentKnowledge {
+export function loadDietitianKnowledge(knowledgeDir: string, mode: SpecialistMode = "request"): AgentKnowledge {
   return loadAgentKnowledge({
     knowledgeDir,
     promptPath: fileURLToPath(new URL("./prompt.md", import.meta.url)),
     roleFile: "dietista.md",
     criteriaFile: "criterios-nutricion.md",
     ...(mode === "chat" ? { voiceFile: "voz-nutricionista.md" } : {}),
-    modePaths: (mode === "chat" ? ["../shared/chat.md", "./chat.md"] : ["./request.md"]).map((path) => fileURLToPath(new URL(path, import.meta.url))),
+    modePaths: MODE_PROMPTS[mode].map((path) => fileURLToPath(new URL(path, import.meta.url))),
   });
 }
 
@@ -85,7 +86,15 @@ export type DietitianDeps = Omit<DietitianToolDeps, "web"> & {
   model: LanguageModel;
   knowledge: AgentKnowledge;
   maxSteps: number;
+  /** Consulted by a colleague from its own chat: only the tools that read. */
+  readOnly?: boolean;
 };
+
+/** What it keeps when a colleague consults it: it reads, and at most leaves a food it looked up in the cache. */
+export const DIETITIAN_READ_TOOLS = [
+  "get_profile", "calculate_requirements", "list_foods", "lookup_food", "get_active_plan", "estimate_plan_cost",
+  "find_alternatives", "build_shopping_list", "get_meals", "search_web",
+] as const;
 
 /** What the manager gets back: the dietitian's answer and, from code, the draft it saved and the web pages behind it. */
 export type DietitianAnswer = { reply: string; draftPlanId: number | null; webSources?: WebSources };
@@ -105,7 +114,7 @@ export async function dietitianSections(deps: Omit<DietitianToolDeps, "web">, no
 }
 
 /**
- * The dietitian is a tool of the manager: it gets one request, reads what it needs with its tools
+ * The dietitian as a tool of the manager or, with `readOnly`, consulted by a colleague: it gets one request, reads what it needs with its tools
  * (never the conversation) and answers once. It never calls another agent.
  */
 export function createDietitian(deps: DietitianDeps) {
@@ -127,7 +136,7 @@ export function createDietitian(deps: DietitianDeps) {
       const agent = new ToolLoopAgent({
         model: deps.model,
         instructions: systemMessages(instructions),
-        tools,
+        tools: deps.readOnly === true ? onlyTools(tools, DIETITIAN_READ_TOOLS) : tools,
         stopWhen: isStepCount(deps.maxSteps),
       });
       let result;
@@ -140,6 +149,7 @@ export function createDietitian(deps: DietitianDeps) {
       }
       deps.logger.info("specialist_completed", {
         agent: "dietitian",
+        ...(deps.readOnly === true ? { consulted: true } : {}),
         steps: result.steps.length,
         inputTokens: result.usage.inputTokens,
         cacheReadTokens: result.usage.inputTokenDetails.cacheReadTokens,

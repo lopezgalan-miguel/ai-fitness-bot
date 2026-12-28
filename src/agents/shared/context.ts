@@ -30,6 +30,15 @@ export type KnowledgeSource = {
   modePaths?: string[];
 };
 
+/** Who a specialist talks to: the manager, the user in its own chat, or a colleague that consults it. */
+export type SpecialistMode = "request" | "chat" | "consult";
+/** The prompts of each mode, from the specialist's folder. */
+export const MODE_PROMPTS: Record<SpecialistMode, string[]> = {
+  request: ["./request.md"],
+  chat: ["../shared/chat.md", "./chat.md"],
+  consult: ["../shared/consult.md"],
+};
+
 function readRequired(path: string): string {
   if (!existsSync(path)) throw new Error(`No se encuentra ${path}`);
   return readFileSync(path, "utf8").trim();

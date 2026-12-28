@@ -89,6 +89,7 @@ Ejemplo: «mañana hago pierna, ¿qué ceno?» en el chat del entrenador. Él co
 - Si no puede responder, quien atiende lo dice y contesta lo que sí es suyo.
 - Las cifras, los avisos y las fuentes del consultado llegan intactos.
 - Si basta con el estado compartido, no se consulta.
+- Una consulta que falla también cuenta: no se repite en el mismo mensaje.
 
 ### Lesiones
 
@@ -171,6 +172,7 @@ Una rama y un pull request cada una, en este orden.
 
 - La pregunta de ejemplo se responde en el chat del entrenador con datos de la nutricionista.
 - Los tests prueban que no hay una segunda consulta, que el consultado no puede escribir y que un fallo suyo no tumba la respuesta.
+- Añadido en esta entrega: un objetivo se confirma con la misma regla que lo demás, solo con un «sí» a un mensaje ya entregado.
 
 ## Lo que decide quien lo construya
 

@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Chat } from "./message-repo.ts";
 
-/** What waits for the user's yes: a plan draft, a meal, deleting a meal or the restrictions of an injury. */
-export type ProposalKind = "plan" | "meal" | "meal_deletion" | "injury";
+/** What waits for the user's yes: a plan draft, a meal, deleting a meal, the restrictions of an injury or a goal. */
+export type ProposalKind = "plan" | "meal" | "meal_deletion" | "injury" | "goal";
 
 /** `changedAt`: when it was made or last corrected; a correction is a proposal the user has not seen. */
 export type Proposal = { kind: ProposalKind; id: number; changedAt: string };
@@ -32,7 +32,9 @@ export class ProposalsRepo {
          UNION ALL
          SELECT 'meal_deletion', id, delete_requested_at FROM meals WHERE user_id = ?1 AND delete_requested_at >= ?2
          UNION ALL
-         SELECT 'injury', id, updated_at FROM injuries WHERE user_id = ?1 AND status = 'active' AND restrictions_confirmed = 0 AND updated_at >= ?2`,
+         SELECT 'injury', id, updated_at FROM injuries WHERE user_id = ?1 AND status = 'active' AND restrictions_confirmed = 0 AND updated_at >= ?2
+         UNION ALL
+         SELECT 'goal', id, proposed_at FROM goals WHERE user_id = ?1 AND status = 'proposed' AND proposed_at >= ?2`,
       )
       .all(this.userId, from)
       .map((row) => ({ kind: row.kind as ProposalKind, id: Number(row.id), changedAt: String(row.changed_at) }));
